@@ -194,6 +194,114 @@ export async function verifyProviderActivation(params: {
 	return { ok: true, error: null };
 }
 
+async function applyPaidTelebirrServiceTier(params: {
+	admin: SupabaseClient;
+	txRef: string;
+	providerId: string;
+	userId: string;
+	fromTierMax: number;
+	toTierMax: number;
+	amount: string;
+}): Promise<{ ok: boolean; error: string | null }> {
+	const { admin, txRef, providerId, toTierMax } = params;
+	const amount = Number(params.amount);
+	if (!Number.isFinite(amount) || amount <= 0) {
+		return { ok: false, error: "Invalid tier payment amount" };
+	}
+	const amountStr = amount.toFixed(2);
+	const now = new Date().toISOString();
+
+	const { data: existingPayment } = await admin
+		.from("service_tier_payment")
+		.select("id, to_tier_max")
+		.eq("tx_ref", txRef)
+		.maybeSingle();
+
+	const { data: provider, error: providerErr } = await admin
+		.from("provider")
+		.select("id, user_id, service_tier_max, service_tier_tx_ref, walletAmount")
+		.eq("id", providerId)
+		.maybeSingle();
+	if (providerErr) return { ok: false, error: providerErr.message };
+	if (!provider) return { ok: false, error: "Provider not found" };
+
+	const fromTierMax =
+		Number.isFinite(params.fromTierMax) && params.fromTierMax >= 0
+			? params.fromTierMax
+			: Number(provider.service_tier_max ?? 0) || 0;
+	const userId =
+		params.userId.trim() ||
+		String(provider.user_id ?? providerId).trim() ||
+		providerId;
+
+	if (!existingPayment) {
+		const { error: tierErr } = await admin.from("service_tier_payment").insert({
+			provider_id: providerId,
+			user_id: userId,
+			from_tier_max: fromTierMax,
+			to_tier_max: toTierMax,
+			amount: Number(amountStr),
+			tx_ref: txRef,
+			chapa_status: "success",
+			created_at: now,
+		});
+		if (
+			tierErr &&
+			tierErr.code !== "23505" &&
+			!tierErr.message.toLowerCase().includes("duplicate")
+		) {
+			return { ok: false, error: tierErr.message };
+		}
+	}
+
+	const { data: existingWalletTx } = await admin
+		.from("wallet_transaction")
+		.select("id")
+		.eq("transactionId", txRef)
+		.maybeSingle();
+
+	let nextWallet = String(provider.walletAmount ?? "0");
+	if (!existingWalletTx) {
+		const currentWallet = Number(provider.walletAmount ?? 0) || 0;
+		nextWallet = (currentWallet + amount).toFixed(2);
+		const { error: walletTxErr } = await admin.from("wallet_transaction").insert({
+			id: crypto.randomUUID(),
+			amount: amountStr,
+			createdDate: now,
+			paymentType: "telebirr",
+			transactionId: txRef,
+			userId: providerId,
+			isCredit: true,
+			type: "provider",
+			note:
+				fromTierMax === 0
+					? "Service listing plan activation (Telebirr)"
+					: "Service listing plan upgrade (Telebirr)",
+		});
+		if (walletTxErr) return { ok: false, error: walletTxErr.message };
+	}
+
+	const providerUpdate: Record<string, unknown> = {
+		service_tier_max: toTierMax,
+		service_tier_paid_at: now,
+		service_tier_tx_ref: txRef,
+	};
+	if (!existingWalletTx) providerUpdate.walletAmount = nextWallet;
+	if (toTierMax >= 1) {
+		providerUpdate.activation_paid = true;
+		providerUpdate.activation_paid_at = now;
+		providerUpdate.activation_tx_ref = txRef;
+		providerUpdate.active = true;
+	}
+
+	const { error: updateErr } = await admin
+		.from("provider")
+		.update(providerUpdate)
+		.eq("id", providerId);
+	if (updateErr) return { ok: false, error: updateErr.message };
+	return { ok: true, error: null };
+}
+
 export async function verifyServiceTierPayment(params: {
 	admin: SupabaseClient;
 	txRef: string;
@@ -216,36 +324,17 @@ export async function verifyServiceTierPayment(params: {
 		};
 	}
 
-	const { data, error } = await invokeEdgeFunction<{
-		success?: boolean;
-		message?: string;
-	}>("verify-service-tier-payment", {
+	// ponytail: edge verify-service-tier-payment is Chapa-only (targetTierMax + Chapa verify);
+	// write the audit/activation rows here after Telebirr confirm.
+	return applyPaidTelebirrServiceTier({
+		admin: params.admin,
 		txRef: params.txRef,
 		providerId: params.providerId,
 		userId: params.userId,
 		fromTierMax: params.fromTierMax,
 		toTierMax: params.toTierMax,
 		amount: verified.amount,
-		paymentProvider: "telebirr",
-		skipGatewayVerify: true,
 	});
-
-	if (!error && data?.success !== false) {
-		return { ok: true, error: null };
-	}
-
-	const { error: updateErr } = await params.admin
-		.from("provider")
-		.update({ service_tier_max: params.toTierMax })
-		.eq("id", params.providerId);
-
-	if (updateErr) {
-		return {
-			ok: false,
-			error: error || data?.message || updateErr.message,
-		};
-	}
-	return { ok: true, error: null };
 }
 
 export async function finalizeBookingTelebirrPayment(params: {
