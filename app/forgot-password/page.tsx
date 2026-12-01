@@ -51,7 +51,7 @@ export default function ForgotPasswordPage() {
 		const raw = identifier.trim();
 		if (looksLikePhoneIdentifier(raw)) {
 			setBusy(true);
-			const check = await checkPhoneForPasswordReset(raw);
+			const check = await checkPhoneForPasswordReset(raw, mode);
 			setBusy(false);
 			if (check.error) {
 				setError(te(check.error));

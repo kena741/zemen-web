@@ -45,4 +45,15 @@ describe("friendlyLoginError / toAuthErrorKey", () => {
 			),
 		).toBe("authErrorNotCustomer");
 	});
+
+	it("maps backend PR #9 credential and inactive messages", () => {
+		expect(friendlyLoginError("Invalid email/phone or password.")).toBe(
+			"authErrorCredentials",
+		);
+		expect(
+			friendlyLoginError(
+				"This account has been deactivated. Please contact support.",
+			),
+		).toBe("authErrorAccountDisabled");
+	});
 });

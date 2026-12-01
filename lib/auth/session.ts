@@ -2,7 +2,6 @@ import { assertDataModeConfig, getApiBaseUrl, isBackendMode } from "@/lib/env";
 import { ApiError, formatApiDetail } from "@/lib/backend/errors";
 import {
 	clearTokens,
-	getAccessToken,
 	getRefreshToken,
 	setTokens,
 } from "@/lib/auth/tokenStore";
@@ -74,16 +73,17 @@ export function clearSession(): void {
 	clearTokens();
 }
 
-async function postRestore(bearer: string): Promise<AuthSessionPayload> {
+async function postRefresh(refreshToken: string): Promise<AuthSessionPayload> {
 	assertDataModeConfig();
 	const base =
 		typeof window !== "undefined" ? window.location.origin : getApiBaseUrl();
-	const res = await fetch(`${base}/api/v1/auth/session/restore`, {
+	const res = await fetch(`${base}/api/v1/auth/refresh`, {
 		method: "POST",
 		headers: {
-			Authorization: `Bearer ${bearer}`,
+			"Content-Type": "application/json",
 			Accept: "application/json",
 		},
+		body: JSON.stringify({ refreshToken }),
 	});
 	const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 	if (!res.ok) {
@@ -92,25 +92,18 @@ async function postRestore(bearer: string): Promise<AuthSessionPayload> {
 	return normalizeSession(body);
 }
 
-/**
- * Re-issue tokens via POST /auth/session/restore (requires a still-usable bearer).
- * Concurrent callers share one in-flight promise.
- */
 export async function refreshAccessToken(): Promise<string | null> {
 	if (!isBackendMode()) return null;
 	if (refreshPromise) return refreshPromise;
 
 	refreshPromise = (async () => {
 		try {
-			const access = getAccessToken();
 			const refresh = getRefreshToken();
-			if (!access && !refresh) {
+			if (!refresh) {
 				clearSession();
 				return null;
 			}
-			// Prefer access token (API contract). Fall back to refresh as bearer if access missing.
-			const bearer = access || refresh!;
-			const session = await postRestore(bearer);
+			const session = await postRefresh(refresh);
 			applySession(session);
 			return session.accessToken;
 		} catch {

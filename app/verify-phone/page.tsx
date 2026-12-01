@@ -98,7 +98,7 @@ function VerifyPhoneForm() {
 		setBusy(true);
 		setError(null);
 		if (isReset) {
-			const check = await checkPhoneForPasswordReset(phone);
+			const check = await checkPhoneForPasswordReset(phone, mode);
 			if (check.error) {
 				setBusy(false);
 				setError(te(check.error));
@@ -127,7 +127,7 @@ function VerifyPhoneForm() {
 			setBusy(true);
 			setError(null);
 			if (isReset) {
-				const check = await checkPhoneForPasswordReset(phone);
+				const check = await checkPhoneForPasswordReset(phone, mode);
 				if (check.error) {
 					setBusy(false);
 					setError(te(check.error));

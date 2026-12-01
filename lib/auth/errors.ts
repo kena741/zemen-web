@@ -61,6 +61,7 @@ export function toAuthErrorKey(rawError: string | null | undefined): string {
 	if (
 		lower.includes("invalid login credentials") ||
 		lower.includes("invalid email or password") ||
+		lower.includes("invalid email/phone or password") ||
 		lower.includes("invalid credentials") ||
 		lower.includes("email, phone, or password is incorrect")
 	) {
@@ -116,7 +117,11 @@ export function toAuthErrorKey(rawError: string | null | undefined): string {
 	) {
 		return "authErrorNotCustomer";
 	}
-	if (lower.includes("account is disabled") || lower.includes("disabled")) {
+	if (
+		lower.includes("account is disabled") ||
+		lower.includes("disabled") ||
+		lower.includes("deactivated")
+	) {
 		return "authErrorAccountDisabled";
 	}
 	if (lower.includes("email is required") || lower === "email is required") {

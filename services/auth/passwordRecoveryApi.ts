@@ -18,19 +18,22 @@ function resetRedirectUrl(): string {
 /** POST /auth/password/reset/check-phone — required before OTP on backend. */
 export async function checkPhoneForPasswordReset(
 	phone: string,
+	mode: AppMode = "service",
 ): Promise<{ error: string | null }> {
 	const local = normalizeLocalEthiopianPhone(phone);
 	if (local.length !== 9) return { error: "authErrorPhoneLength" };
 
 	if (!isBackendMode()) {
-		// ponytail: supabase/edge has no check-phone endpoint
 		return { error: null };
 	}
 
 	try {
 		await apiFetch("/auth/password/reset/check-phone", {
 			method: "POST",
-			body: { phone: local },
+			body: {
+				phone: local,
+				role: mode === "provider" ? "provider" : "customer",
+			},
 		});
 		return { error: null };
 	} catch (e) {
@@ -143,6 +146,7 @@ export async function resetPasswordByPhone(params: {
 					phone: normalizeLocalEthiopianPhone(params.phone),
 					code: params.code.trim(),
 					newPassword: params.newPassword,
+					role: params.mode === "provider" ? "provider" : "customer",
 					verificationId: params.verificationId || null,
 				},
 			});
