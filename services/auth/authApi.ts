@@ -8,4 +8,5 @@ export {
 	loginWithEmailOrPhone,
 	restoreSession,
 	signOut,
+	deleteCustomerAccount,
 } from "./index";

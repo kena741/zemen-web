@@ -48,6 +48,13 @@ export function signOut(...args: Parameters<typeof backend.signOut>) {
 	return impl().signOut(...args);
 }
 
+export function deleteCustomerAccount() {
+	if (!isBackendMode()) {
+		return Promise.resolve({ error: "deleteAccountFailed" as string | null });
+	}
+	return backend.deleteCustomerAccount();
+}
+
 export type {
 	AuthUser,
 	CustomerProfile,

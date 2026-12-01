@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import {
 	BellIcon,
 	ChevronRightIcon,
@@ -18,11 +19,23 @@ import {
 
 import { LocaleThemeToggle } from "@/components/app/locale-theme-toggle";
 import { NotificationPermissionControl } from "@/components/push/notification-permission-control";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { isBackendMode } from "@/lib/env";
 import { clearGuestBrowse } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { deleteCustomerAccount } from "@/services/auth";
 import { formatAmount } from "@/services/bookings/types";
 import { useAuth } from "@/store/useAuth";
 
@@ -51,8 +64,11 @@ function MenuLink({
 }
 
 export default function CustomerProfilePage() {
-	const { t } = useLocale();
+	const { t, te } = useLocale();
 	const { user, logout } = useAuth();
+	const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+	const [isDeleting, setIsDeleting] = useState(false);
+	const [deleteError, setDeleteError] = useState<string | null>(null);
 	const customer = user?.customer;
 	const wallet = customer?.walletAmount ?? "0";
 
@@ -61,13 +77,28 @@ export default function CustomerProfilePage() {
 		logout();
 	}
 
-	function onDeleteAccount() {
-		if (!window.confirm(t("deleteAccountConfirm"))) return;
-		window.alert(
-			t("deleteAccountContactSupport", {
-				email: "support@zemenservice.com",
-			}),
-		);
+	async function onConfirmDeleteAccount() {
+		if (isDeleting) return;
+		if (!isBackendMode()) {
+			setIsDeleteOpen(false);
+			window.alert(
+				t("deleteAccountContactSupport", {
+					email: "support@zemenservice.com",
+				}),
+			);
+			clearGuestBrowse();
+			logout();
+			return;
+		}
+		setIsDeleting(true);
+		setDeleteError(null);
+		const res = await deleteCustomerAccount();
+		setIsDeleting(false);
+		if (res.error) {
+			setDeleteError(te(res.error));
+			return;
+		}
+		setIsDeleteOpen(false);
 		clearGuestBrowse();
 		logout();
 	}
@@ -219,11 +250,52 @@ export default function CustomerProfilePage() {
 			<Button
 				variant="ghost"
 				className="mt-2 w-full gap-2 text-destructive"
-				onClick={onDeleteAccount}
+				onClick={() => {
+					setDeleteError(null);
+					setIsDeleteOpen(true);
+				}}
 			>
 				<Trash2Icon className="size-4" />
 				{t("deleteAccount")}
 			</Button>
+
+			<AlertDialog
+				open={isDeleteOpen}
+				onOpenChange={(open) => {
+					if (!isDeleting) {
+						setIsDeleteOpen(open);
+						if (!open) setDeleteError(null);
+					}
+				}}
+			>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>{t("deleteAccount")}</AlertDialogTitle>
+						<AlertDialogDescription>
+							{isBackendMode()
+								? t("deleteAccountDescription")
+								: t("deleteAccountConfirm")}
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					{deleteError ? (
+						<p className="text-sm text-destructive" role="alert">
+							{deleteError}
+						</p>
+					) : null}
+					<AlertDialogFooter>
+						<AlertDialogCancel disabled={isDeleting}>
+							{t("commonCancel")}
+						</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							disabled={isDeleting}
+							onClick={() => void onConfirmDeleteAccount()}
+						>
+							{t("deleteAccount")}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 		</div>
 	);
 }

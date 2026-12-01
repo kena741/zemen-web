@@ -303,3 +303,14 @@ export async function signOut(): Promise<void> {
 	}
 	clearSession();
 }
+
+export async function deleteCustomerAccount(): Promise<{ error: string | null }> {
+	try {
+		await apiFetch("/auth/account", { method: "DELETE", auth: true });
+		clearSession();
+		return { error: null };
+	} catch (e) {
+		const msg = e instanceof Error ? e.message : "deleteAccountFailed";
+		return { error: msg };
+	}
+}

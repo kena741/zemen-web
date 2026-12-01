@@ -489,6 +489,9 @@ export const am: Record<MessageKey, string> = {
 	deleteAccount: "መለያ ሰርዝ",
 	deleteAccountConfirm:
 		"መለያዎን ሰርዝ? ይወጣሉ። ለቋሚ ስረዛ ድጋፍን ያግኙ።",
+	deleteAccountDescription:
+		"ይህ መለያዎን ያሰናክላል እና ወዲያውኑ ያስወጣዎታል። ይህ እርምጃ ሊመለስ አይችልም።",
+	deleteAccountFailed: "መለያዎን መሰረዝ አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
 	deleteAccountContactSupport:
 		"መለያዎን በቋሚነት ለመሰረዝ {email} ይላኩ። አሁን ወጥተዋል።",
 	notificationsPermission: "የግፊት ማሳወቂያዎች",

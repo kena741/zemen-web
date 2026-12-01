@@ -508,6 +508,9 @@ export const en = {
 	deleteAccount: "Delete account",
 	deleteAccountConfirm:
 		"Delete your account? You will be signed out. Contact support to finish permanent deletion.",
+	deleteAccountDescription:
+		"This will deactivate your account and sign you out immediately. This action cannot be undone.",
+	deleteAccountFailed: "Could not delete your account. Please try again.",
 	deleteAccountContactSupport:
 		"To permanently delete your account, email {email}. You are now signed out.",
 	notificationsPermission: "Push notifications",
