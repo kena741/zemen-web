@@ -77,6 +77,7 @@ function HeroMedia({ media }: { media: ServiceHeroMedia }) {
 				title={video.title}
 				caption={video.caption}
 				captionHref={`/videos/${video.slug}`}
+				loadOnInteraction
 				durationSeconds={video.durationSeconds}
 				className={`aspect-[13/18] ${MEDIA_CLASS}`}
 			/>

@@ -15,6 +15,11 @@ function formatTime(seconds: number): string {
  * Vertical short-video player. Autoplays muted (browsers block sound without
  * a tap), loops, and pauses while scrolled out of view. Tapping the video or
  * the play button pauses or resumes it; a user pause sticks until they resume.
+ *
+ * With `loadOnInteraction`, the page first shows only the poster image and
+ * mounts the video on the visitor's first scroll, pointer move, touch or key
+ * press. Crawlers never interact, so they don't see the video on that page and
+ * index it on its watch page instead.
  */
 export function VerticalVideo({
 	src,
@@ -23,6 +28,7 @@ export function VerticalVideo({
 	caption,
 	captionHref,
 	durationSeconds,
+	loadOnInteraction = false,
 	className,
 }: {
 	src: string;
@@ -35,6 +41,8 @@ export function VerticalVideo({
 	captionHref?: string;
 	/** Shown as time left until the file's metadata loads. */
 	durationSeconds?: number;
+	/** Show the poster until the visitor interacts with the page. */
+	loadOnInteraction?: boolean;
 	className?: string;
 }) {
 	const videoRef = useRef<HTMLVideoElement>(null);
@@ -42,14 +50,38 @@ export function VerticalVideo({
 	const [playing, setPlaying] = useState(false);
 	const [muted, setMuted] = useState(true);
 	const [timeLeft, setTimeLeft] = useState(durationSeconds ?? 0);
+	const [active, setActive] = useState(!loadOnInteraction);
 
 	useEffect(() => {
+		if (active) return;
+		const events = [
+			"pointermove",
+			"pointerdown",
+			"touchstart",
+			"wheel",
+			"scroll",
+			"keydown",
+		] as const;
+		function activate() {
+			setActive(true);
+		}
+		for (const name of events)
+			window.addEventListener(name, activate, { once: true, passive: true });
+		return () => {
+			for (const name of events) window.removeEventListener(name, activate);
+		};
+	}, [active]);
+
+	useEffect(() => {
+		if (!active) return;
 		const video = videoRef.current;
 		if (!video) return;
 		// React doesn't render the muted attribute; iOS needs it set before play().
 		video.muted = true;
 
-		const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		const reduceMotion = window.matchMedia(
+			"(prefers-reduced-motion: reduce)",
+		).matches;
 		if (reduceMotion) userPaused.current = true;
 
 		const observer = new IntersectionObserver(
@@ -66,7 +98,11 @@ export function VerticalVideo({
 
 		// Browsers pause muted video in background tabs; resume on return.
 		function onVisibilityChange() {
-			if (document.visibilityState === "visible" && !userPaused.current && video) {
+			if (
+				document.visibilityState === "visible" &&
+				!userPaused.current &&
+				video
+			) {
 				const rect = video.getBoundingClientRect();
 				if (rect.bottom > 0 && rect.top < window.innerHeight) {
 					void video.play().catch(() => setPlaying(false));
@@ -79,9 +115,14 @@ export function VerticalVideo({
 			observer.disconnect();
 			document.removeEventListener("visibilitychange", onVisibilityChange);
 		};
-	}, []);
+	}, [active]);
 
 	function togglePlay() {
+		if (!active) {
+			userPaused.current = false;
+			setActive(true);
+			return;
+		}
 		const video = videoRef.current;
 		if (!video) return;
 		if (video.paused) {
@@ -94,6 +135,7 @@ export function VerticalVideo({
 	}
 
 	function toggleMute() {
+		if (!active) setActive(true);
 		const video = videoRef.current;
 		if (!video) return;
 		video.muted = !video.muted;
@@ -111,24 +153,33 @@ export function VerticalVideo({
 				className,
 			)}
 		>
-			<video
-				ref={videoRef}
-				src={src}
-				poster={poster}
-				aria-label={title}
-				className="absolute inset-0 size-full object-cover"
-				autoPlay
-				muted
-				loop
-				playsInline
-				preload="auto"
-				onPlay={() => setPlaying(true)}
-				onPause={() => setPlaying(false)}
-				onTimeUpdate={(event) => {
-					const video = event.currentTarget;
-					if (video.duration) setTimeLeft(video.duration - video.currentTime);
-				}}
-			/>
+			{active ? (
+				<video
+					ref={videoRef}
+					src={src}
+					poster={poster}
+					aria-label={title}
+					className="absolute inset-0 size-full object-cover"
+					autoPlay
+					muted
+					loop
+					playsInline
+					preload="auto"
+					onPlay={() => setPlaying(true)}
+					onPause={() => setPlaying(false)}
+					onTimeUpdate={(event) => {
+						const video = event.currentTarget;
+						if (video.duration) setTimeLeft(video.duration - video.currentTime);
+					}}
+				/>
+			) : (
+				// eslint-disable-next-line @next/next/no-img-element -- poster stand-in, same file the video uses
+				<img
+					src={poster}
+					alt={title}
+					className="absolute inset-0 size-full object-cover"
+				/>
+			)}
 
 			{/* Whole-video tap target for play/pause */}
 			<button
