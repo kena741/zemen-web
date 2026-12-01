@@ -59,6 +59,7 @@ function LoginForm() {
 	const rawError = error || authError || "";
 	const uiError = rawError ? te(rawError) : "";
 	const nextPath = searchParams.get("next");
+	const isPasswordResetSuccess = searchParams.get("reset") === "1";
 
 	useEffect(() => {
 		setLocalMode(storedMode);
@@ -158,6 +159,12 @@ function LoginForm() {
 				onChange={selectMode}
 				ariaLabel={t("signInAsRole")}
 			/>
+
+			{isPasswordResetSuccess && !uiError ? (
+				<Alert className="mt-4" aria-live="polite">
+					<AlertDescription>{t("passwordResetSuccess")}</AlertDescription>
+				</Alert>
+			) : null}
 
 			{uiError ? (
 				<Alert variant="destructive" className="mt-4" aria-live="polite">

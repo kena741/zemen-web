@@ -26,6 +26,11 @@ const AUTH_KEYS = new Set<string>([
 	"authErrorSocialResetUnavailable",
 	"authErrorUsePhoneReset",
 	"authErrorResetFailed",
+	"authErrorSessionExpired",
+	"authErrorOtpSendFailed",
+	"deleteAccountFailed",
+	"providerPasswordIncorrect",
+	"providerPasswordMustDiffer",
 	"commonError",
 	"noInternet",
 	"invalidCode",
@@ -66,6 +71,36 @@ export function toAuthErrorKey(rawError: string | null | undefined): string {
 		lower.includes("email, phone, or password is incorrect")
 	) {
 		return "authErrorCredentials";
+	}
+	if (lower.includes("incorrect current password")) {
+		return "providerPasswordIncorrect";
+	}
+	if (lower.includes("new password must be different")) {
+		return "providerPasswordMustDiffer";
+	}
+	if (
+		lower.includes("already registered") ||
+		lower.includes("already exists")
+	) {
+		return "signupPhoneAlreadyRegistered";
+	}
+	if (
+		lower.includes("invalid or expired otp") ||
+		lower.includes("invalid otp")
+	) {
+		return "invalidCode";
+	}
+	if (
+		lower.includes("dispatch sms") ||
+		lower.includes("failed to send otp")
+	) {
+		return "authErrorOtpSendFailed";
+	}
+	if (
+		lower.includes("refresh token") ||
+		lower.includes("session expired")
+	) {
+		return "authErrorSessionExpired";
 	}
 	if (
 		lower.includes("no account found for this phone") ||

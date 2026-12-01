@@ -102,7 +102,7 @@ export default function ForgotPasswordPage() {
 			setError(te(result.error));
 			return;
 		}
-		router.replace("/login");
+		router.replace("/login?reset=1");
 	}
 
 	async function resendEmailCode() {

@@ -8,10 +8,12 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useLocale } from "@/lib/i18n";
 import { changeAccountPassword } from "@/services/auth/changePasswordApi";
 import { useAuth } from "@/store/useAuth";
 
 export default function CustomerChangePasswordPage() {
+	const { t, te } = useLocale();
 	const router = useRouter();
 	const { user } = useAuth();
 	const [currentPassword, setCurrentPassword] = useState("");
@@ -27,21 +29,21 @@ export default function CustomerChangePasswordPage() {
 		setSuccess(false);
 
 		if (newPassword.length < 6) {
-			setError("New password must be at least 6 characters.");
+			setError(t("providerPasswordMinLength"));
 			return;
 		}
 		if (newPassword !== confirmPassword) {
-			setError("New password and confirmation do not match.");
+			setError(t("providerPasswordMismatch"));
 			return;
 		}
 		if (newPassword === currentPassword) {
-			setError("New password must be different from the current one.");
+			setError(t("providerPasswordMustDiffer"));
 			return;
 		}
 
 		const email = user?.email ?? user?.customer?.email;
 		if (!email) {
-			setError("No email on this account.");
+			setError(t("providerPasswordNoEmail"));
 			return;
 		}
 
@@ -58,8 +60,8 @@ export default function CustomerChangePasswordPage() {
 		if (result.error) {
 			setError(
 				result.error === "authErrorCredentials"
-					? "Current password is incorrect."
-					: result.error,
+					? t("providerPasswordIncorrect")
+					: te(result.error),
 			);
 			return;
 		}
@@ -73,9 +75,9 @@ export default function CustomerChangePasswordPage() {
 
 	return (
 		<div className="px-4 pt-4 md:mx-auto md:max-w-md md:px-6 md:pt-8">
-			<ProfileBackLink href="/service/profile" label="Profile" />
-			<p className="admin-eyebrow">Security</p>
-			<h1 className="admin-page-title mt-1">Change password</h1>
+			<ProfileBackLink href="/service/profile" label={t("profileTitle")} />
+			<p className="admin-eyebrow">{t("commonSecurity")}</p>
+			<h1 className="admin-page-title mt-1">{t("profileChangePassword")}</h1>
 
 			{error ? (
 				<Alert variant="destructive" className="mt-4">
@@ -84,13 +86,13 @@ export default function CustomerChangePasswordPage() {
 			) : null}
 			{success ? (
 				<Alert className="mt-4">
-					<AlertDescription>Password updated.</AlertDescription>
+					<AlertDescription>{t("providerPasswordUpdated")}</AlertDescription>
 				</Alert>
 			) : null}
 
 			<form onSubmit={handleSubmit} className="mt-6 space-y-3">
 				<div className="space-y-1.5">
-					<Label htmlFor="current">Current password</Label>
+					<Label htmlFor="current">{t("providerCurrentPassword")}</Label>
 					<Input
 						id="current"
 						type="password"
@@ -101,7 +103,7 @@ export default function CustomerChangePasswordPage() {
 					/>
 				</div>
 				<div className="space-y-1.5">
-					<Label htmlFor="next">New password</Label>
+					<Label htmlFor="next">{t("newPassword")}</Label>
 					<Input
 						id="next"
 						type="password"
@@ -112,7 +114,7 @@ export default function CustomerChangePasswordPage() {
 					/>
 				</div>
 				<div className="space-y-1.5">
-					<Label htmlFor="confirm">Confirm new password</Label>
+					<Label htmlFor="confirm">{t("providerConfirmNewPassword")}</Label>
 					<Input
 						id="confirm"
 						type="password"
@@ -123,7 +125,7 @@ export default function CustomerChangePasswordPage() {
 					/>
 				</div>
 				<Button type="submit" disabled={busy} className="w-full">
-					{busy ? "Updating…" : "Update password"}
+					{busy ? t("commonUpdating") : t("providerUpdatePassword")}
 				</Button>
 			</form>
 		</div>

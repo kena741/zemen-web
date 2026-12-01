@@ -55,5 +55,25 @@ describe("friendlyLoginError / toAuthErrorKey", () => {
 				"This account has been deactivated. Please contact support.",
 			),
 		).toBe("authErrorAccountDisabled");
+		expect(
+			friendlyLoginError(
+				"A customer account with this email or phone is already registered.",
+			),
+		).toBe("signupPhoneAlreadyRegistered");
+		expect(friendlyLoginError("Invalid or expired OTP code.")).toBe(
+			"invalidCode",
+		);
+		expect(friendlyLoginError("Incorrect current password.")).toBe(
+			"providerPasswordIncorrect",
+		);
+		expect(
+			friendlyLoginError(
+				"New password must be different from the current password.",
+			),
+		).toBe("providerPasswordMustDiffer");
+		expect(friendlyLoginError("Refresh token has been revoked.")).toBe(
+			"authErrorSessionExpired",
+		);
+		expect(toAuthErrorKey("deleteAccountFailed")).toBe("deleteAccountFailed");
 	});
 });

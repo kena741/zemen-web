@@ -191,7 +191,7 @@ function VerifyPhoneForm() {
 				setError(te(result.error));
 				return;
 			}
-			router.replace("/login");
+			router.replace("/login?reset=1");
 			return;
 		}
 
@@ -252,6 +252,10 @@ function VerifyPhoneForm() {
 			{error ? (
 				<Alert variant="destructive" className="mt-6">
 					<AlertDescription>{error}</AlertDescription>
+				</Alert>
+			) : verificationId ? (
+				<Alert className="mt-6">
+					<AlertDescription>{t("otpCodeSent")}</AlertDescription>
 				</Alert>
 			) : null}
 			<div className="mt-6 flex flex-col gap-4">
