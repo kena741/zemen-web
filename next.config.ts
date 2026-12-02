@@ -95,6 +95,15 @@ const nextConfig: NextConfig = {
 			})),
 		];
 	},
+	// Telebirr H5 paygate rejects empty Referer (60320006); keep origin on cross-origin nav.
+	async headers() {
+		return [
+			{
+				source: "/:path*",
+				headers: [{ key: "Referrer-Policy", value: "origin" }],
+			},
+		];
+	},
 	images: {
 		qualities: [65, 70, 75],
 		remotePatterns: [

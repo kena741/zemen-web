@@ -21,11 +21,19 @@ export type LaunchTelebirrPaymentResult =
 
 export { getTelebirrPayMode, isTelebirrMiniApp };
 
-/** Telebirr H5 paygate rejects missing Referer (and `location.href` in some WebViews). */
+/**
+ * Telebirr H5 paygate returns 60320006 without a Referer.
+ * Same-tab assign sends Referer in Safari/desktop; SuperApp WebView keeps `<a>` + origin policy.
+ */
 function openCheckoutUrl(url: string): void {
+	if (!isTelebirrMiniApp()) {
+		window.location.assign(url);
+		return;
+	}
 	const a = document.createElement("a");
 	a.href = url;
 	a.rel = "noopener";
+	a.referrerPolicy = "origin";
 	a.style.display = "none";
 	document.body.appendChild(a);
 	a.click();
