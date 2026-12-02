@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/input-group";
 import { homePathForMode, type AppMode } from "@/lib/brand";
 import { useLocale } from "@/lib/i18n";
+import { validateLoginPhoneNumber } from "@/lib/phone";
 import { syntheticEmailFromPhone } from "@/lib/synthetic-email";
 import { sendPhoneOtp, verifyPhoneOtp } from "@/services/sms/smsApi";
 import {
@@ -75,8 +76,9 @@ function VerifyPhoneForm() {
 
 	async function guardSignupPhone(): Promise<boolean> {
 		if (!isSignup) return true;
-		if (!phone.trim()) {
-			setError(t("commonError"));
+		const phoneErr = validateLoginPhoneNumber(phone);
+		if (phoneErr) {
+			setError(phoneErr);
 			return false;
 		}
 		const check = await phoneAlreadyRegistered(phone, mode);
@@ -94,6 +96,12 @@ function VerifyPhoneForm() {
 	async function sendCode() {
 		setBusy(true);
 		setError(null);
+		const phoneErr = validateLoginPhoneNumber(phone);
+		if (phoneErr) {
+			setBusy(false);
+			setError(phoneErr);
+			return;
+		}
 		const allowed = await guardSignupPhone();
 		if (!allowed) {
 			setBusy(false);
@@ -114,6 +122,12 @@ function VerifyPhoneForm() {
 		void (async () => {
 			setBusy(true);
 			setError(null);
+			const phoneErr = validateLoginPhoneNumber(phone);
+			if (phoneErr) {
+				setBusy(false);
+				setError(phoneErr);
+				return;
+			}
 			if (isSignup) {
 				const check = await phoneAlreadyRegistered(phone, mode);
 				if (check.taken == null) {
@@ -142,6 +156,11 @@ function VerifyPhoneForm() {
 		if (!verificationId) return;
 		setBusy(true);
 		setError(null);
+		if (!code.trim()) {
+			setBusy(false);
+			setError(t("invalidCode"));
+			return;
+		}
 		const verified = await verifyPhoneOtp(phone, code, verificationId);
 		if (!verified.success) {
 			setBusy(false);
@@ -236,7 +255,13 @@ function VerifyPhoneForm() {
 				<FieldGroup>
 					<Field>
 						<FieldLabel>{t("otp")}</FieldLabel>
-						<Input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" />
+						<Input
+							required
+							value={code}
+							onChange={(e) => setCode(e.target.value)}
+							inputMode="numeric"
+							autoComplete="one-time-code"
+						/>
 					</Field>
 					{isReset ? (
 						<>
@@ -247,6 +272,7 @@ function VerifyPhoneForm() {
 										type={showPassword ? "text" : "password"}
 										autoComplete="new-password"
 										required
+										minLength={6}
 										value={newPassword}
 										onChange={(e) => setNewPassword(e.target.value)}
 									/>
@@ -276,6 +302,7 @@ function VerifyPhoneForm() {
 										type={showConfirmPassword ? "text" : "password"}
 										autoComplete="new-password"
 										required
+										minLength={6}
 										value={confirmPassword}
 										onChange={(e) => setConfirmPassword(e.target.value)}
 									/>

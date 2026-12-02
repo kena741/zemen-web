@@ -12,6 +12,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { type AppMode } from "@/lib/brand";
 import { useLocale } from "@/lib/i18n";
+import { validateEmail, validateLoginPhoneNumber } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { sanitizeSignupRef } from "@/lib/signup-ref";
 import {
@@ -46,6 +47,23 @@ function SignupForm() {
 	async function handleSubmit(e: React.FormEvent) {
 		e.preventDefault();
 		setError(null);
+		if (!firstName.trim() || !lastName.trim()) {
+			setError(`${t("firstName")} / ${t("lastName")}: ${t("commonRequired")}`);
+			return;
+		}
+		const phoneErr = validateLoginPhoneNumber(phone);
+		if (phoneErr) {
+			setError(phoneErr);
+			return;
+		}
+		const emailTrimmed = email.trim();
+		if (mode === "provider" || emailTrimmed) {
+			const emailErr = validateEmail(emailTrimmed);
+			if (emailErr) {
+				setError(emailErr);
+				return;
+			}
+		}
 		if (!terms) {
 			setError(t("signupAcceptTerms"));
 			return;
@@ -77,10 +95,10 @@ function SignupForm() {
 			sessionStorage.setItem(
 				"zemen_signup_draft",
 				JSON.stringify({
-					firstName,
-					lastName,
+					firstName: firstName.trim(),
+					lastName: lastName.trim(),
 					email: email.trim(),
-					phone,
+					phone: phone.trim(),
 					password,
 					signupSource,
 				}),
@@ -103,10 +121,10 @@ function SignupForm() {
 				return;
 			}
 			const result = await signUpProvider({
-				firstName,
-				lastName,
-				email,
-				phone,
+				firstName: firstName.trim(),
+				lastName: lastName.trim(),
+				email: email.trim(),
+				phone: phone.trim(),
 				password,
 				signupSource,
 			});
@@ -192,11 +210,23 @@ function SignupForm() {
 					)}
 					<Field>
 						<FieldLabel>{t("password")}</FieldLabel>
-						<Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+						<Input
+							type="password"
+							required
+							minLength={6}
+							value={password}
+							onChange={(e) => setPassword(e.target.value)}
+						/>
 					</Field>
 					<Field>
 						<FieldLabel>{t("confirmPassword")}</FieldLabel>
-						<Input type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+						<Input
+							type="password"
+							required
+							minLength={6}
+							value={confirm}
+							onChange={(e) => setConfirm(e.target.value)}
+						/>
 					</Field>
 				</FieldGroup>
 				<label className="flex items-start gap-2 text-sm text-muted-foreground">

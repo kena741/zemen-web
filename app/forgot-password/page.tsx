@@ -79,12 +79,16 @@ export default function ForgotPasswordPage() {
 
 	async function handleVerifyEmail(e: React.FormEvent) {
 		e.preventDefault();
+		setError(null);
+		if (newPassword.length < 6) {
+			setError(t("passwordMinLength"));
+			return;
+		}
 		if (newPassword !== confirm) {
 			setError(t("passwordMismatch"));
 			return;
 		}
 		setBusy(true);
-		setError(null);
 		const result = await resetPasswordWithEmailOtp({
 			email,
 			token: code,

@@ -20,6 +20,7 @@ import {
 import { BRAND_NAME, homePathForMode, type AppMode } from "@/lib/brand";
 import { clearGuestBrowse, enableGuestBrowse } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
+import { validateEmailOrPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/store/useAuth";
 
@@ -81,6 +82,16 @@ function LoginForm() {
 	async function handleLogin(e: React.FormEvent) {
 		e.preventDefault();
 		setError("");
+
+		const identifierError = validateEmailOrPhone(emailOrPhone);
+		if (identifierError) {
+			setError(identifierError);
+			return;
+		}
+		if (password.length < 6) {
+			setError(t("passwordMinLength"));
+			return;
+		}
 
 		const success = await login(emailOrPhone, password, mode);
 		if (!success) return;
@@ -231,6 +242,7 @@ function LoginForm() {
 									type={showPassword ? "text" : "password"}
 									autoComplete="current-password"
 									required
+									minLength={6}
 									placeholder={t("passwordPlaceholder")}
 									value={password}
 									onChange={(e) => setPassword(e.target.value)}
