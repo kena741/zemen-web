@@ -679,11 +679,16 @@ function BookServiceForm() {
 					{t("bookServiceTitle")}
 				</button>
 			) : (
-				<ProfileBackLink
-					href={`/service/services/${service.id}`}
-					label={t("bookServiceTitle")}
-					className="mb-1"
-				/>
+				<button
+					type="button"
+					onClick={() =>
+						router.replace(`/service/services/${service.id}`)
+					}
+					className="-ml-2 mb-1 inline-flex h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-black/5"
+				>
+					<ArrowLeftIcon className="size-4" />
+					{t("bookServiceTitle")}
+				</button>
 			)}
 
 			<section className="mt-1 flex items-center gap-3 rounded-2xl bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/5">
