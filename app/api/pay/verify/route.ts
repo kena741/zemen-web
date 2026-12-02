@@ -144,9 +144,7 @@ export async function POST(request: Request) {
 					}
 					const { data: booking, error: bookingError } = await admin
 						.from("booked_service")
-						.select(
-							"customer_id, customerId, customer_user_id, customerUserId",
-						)
+						.select("customer_id, customer_user_id")
 						.eq("id", bookingId)
 						.maybeSingle();
 					if (bookingError) {
@@ -163,10 +161,10 @@ export async function POST(request: Request) {
 					}
 					const bookingRow = booking as Record<string, unknown>;
 					const bookingCustomerId = String(
-						bookingRow.customer_id ?? bookingRow.customerId ?? "",
+						bookingRow.customer_id ?? "",
 					).trim();
 					const bookingCustomerUserId = String(
-						bookingRow.customer_user_id ?? bookingRow.customerUserId ?? "",
+						bookingRow.customer_user_id ?? "",
 					).trim();
 					let ownsBooking =
 						bookingCustomerId === auth.userId ||

@@ -358,18 +358,19 @@ export async function finalizeBookingTelebirrPayment(params: {
 		};
 	}
 
-	const { data: booking } = await params.admin
+	const { data: booking, error: bookingError } = await params.admin
 		.from("booked_service")
 		.select(
-			"id, customer_id, customerId, paymentCompleted, totalAmount, subTotal, status",
+			"id, customer_id, paymentCompleted, totalAmount, subTotal, status",
 		)
 		.eq("id", params.bookingId)
 		.maybeSingle();
 
+	if (bookingError) return { ok: false, error: bookingError.message };
 	if (!booking) return { ok: false, error: "Booking not found" };
 
 	const row = booking as Record<string, unknown>;
-	const customerId = String(row.customer_id ?? row.customerId ?? "").trim();
+	const customerId = String(row.customer_id ?? "").trim();
 	const paidAmount = Number(params.fallbackAmount);
 	const isTopUp =
 		params.remainingBalance === true || params.extraPayment === true;
