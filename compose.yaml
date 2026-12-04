@@ -14,6 +14,8 @@ services:
         NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
         # GA4 web stream "Zemen Service" (public ID, safe to commit).
         NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-G-12MCV17KTL}
+        # Microsoft Clarity project ID (public; Clarity is off when empty).
+        NEXT_PUBLIC_CLARITY_PROJECT_ID: ${NEXT_PUBLIC_CLARITY_PROJECT_ID:-}
     environment:
       NODE_ENV: production
       PORT: 3000
