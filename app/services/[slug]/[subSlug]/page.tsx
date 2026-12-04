@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 
 import { ServiceSubCategoryView } from "@/components/marketing/service-seo-pages";
 import {
 	buildPageMetadata,
+	getSeoCopyForPath,
 	getSubCategorySeoCopy,
 } from "@/lib/seo-services";
 import {
@@ -43,12 +44,22 @@ export async function generateMetadata({
 		category.categoryName,
 		category.slug,
 	);
-	return buildPageMetadata({
+	const path = `/services/${category.slug}/${subcategory.slug}`;
+	const metadata = buildPageMetadata({
 		title: copy.title,
 		description: copy.description,
-		path: `/services/${category.slug}/${subcategory.slug}`,
+		path,
 		keywords: copy.keywords,
 	});
+	// No listings and only template copy: a thin page. Keep it out of the index
+	// (links still followed) until a provider lists here; the sitemap agrees.
+	if (!getSeoCopyForPath(path.replace("/services/", ""))) {
+		const listings = await fetchPublicServicesForSubCategory(subcategory, 1);
+		if (!listings.length) {
+			return { ...metadata, robots: { index: false, follow: true } };
+		}
+	}
+	return metadata;
 }
 
 export default async function ServiceSubCategoryPage({
@@ -61,6 +72,9 @@ export default async function ServiceSubCategoryPage({
 	if (!match) notFound();
 
 	const { category, subcategory } = match;
+	if (category.slug !== slug) {
+		permanentRedirect(`/services/${category.slug}/${subcategory.slug}`);
+	}
 	const [services, siblings] = await Promise.all([
 		fetchPublicServicesForSubCategory(subcategory, 12),
 		fetchPublicSubCategories(category.id, category.slug),

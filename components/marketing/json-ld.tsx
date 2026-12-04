@@ -13,8 +13,8 @@ import {
 	getMetadataBaseUrl,
 	SEO_DESCRIPTION,
 	SEO_GEO,
-	SEO_TITLE_DEFAULT,
 } from "@/lib/seo";
+import { serializeJsonLd } from "@/components/marketing/seo-json-ld";
 
 export function OrganizationJsonLd() {
 	const base = getMetadataBaseUrl().origin;
@@ -104,7 +104,8 @@ export function OrganizationJsonLd() {
 				name: BRAND_NAME,
 				description: SEO_DESCRIPTION,
 				publisher: { "@id": `${base}/#organization` },
-				inLanguage: ["en", "am"],
+				// Public pages are English only (the Amharic UI has no separate URLs).
+				inLanguage: "en",
 			},
 			{
 				"@type": "MobileApplication",
@@ -128,23 +129,13 @@ export function OrganizationJsonLd() {
 				installUrl: PROVIDER_APP_STORE_URL,
 				publisher: { "@id": `${base}/#organization` },
 			},
-			{
-				"@type": "WebPage",
-				"@id": `${base}/#webpage`,
-				url: base,
-				name: SEO_TITLE_DEFAULT,
-				isPartOf: { "@id": `${base}/#website` },
-				about: { "@id": `${base}/#organization` },
-				description: SEO_DESCRIPTION,
-				inLanguage: "en",
-			},
 		],
 	};
 
 	return (
 		<script
 			type="application/ld+json"
-			dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+			dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
 		/>
 	);
 }

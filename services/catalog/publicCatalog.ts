@@ -158,22 +158,72 @@ export async function fetchPublicSubCategoryBySlugs(
 	return { category, subcategory };
 }
 
+/** Every subcategory (real and virtual) under the active categories. */
+export async function fetchAllPublicSubCategories(
+	categories?: PublicCategory[],
+): Promise<PublicSubCategory[]> {
+	const list = categories ?? (await fetchPublicCategories());
+	const nested = await Promise.all(
+		list.map((category) => fetchPublicSubCategories(category.id, category.slug)),
+	);
+	return nested.flat();
+}
+
 export async function fetchAllPublicSubCategoryParams(): Promise<
 	{ slug: string; subSlug: string }[]
 > {
-	const categories = await fetchPublicCategories();
-	const pairs: { slug: string; subSlug: string }[] = [];
+	const subs = await fetchAllPublicSubCategories();
+	return subs.map((sub) => ({ slug: sub.categorySlug, subSlug: sub.slug }));
+}
 
-	await Promise.all(
-		categories.map(async (category) => {
-			const subs = await fetchPublicSubCategories(category.id, category.slug);
-			for (const sub of subs) {
-				pairs.push({ slug: category.slug, subSlug: sub.slug });
+export type PublicListingDates = {
+	/** Newest visible listing overall. */
+	latest: Date | null;
+	byCategoryId: Map<string, Date>;
+	bySubCategoryId: Map<string, Date>;
+};
+
+/**
+ * When the newest visible listing in each category/subcategory was created.
+ * Category and subcategory rows have no timestamps, and their pages are built
+ * around these listings, so this is the most honest "last modified" we have.
+ */
+export async function fetchPublicListingDates(): Promise<PublicListingDates> {
+	const result: PublicListingDates = {
+		latest: null,
+		byCategoryId: new Map(),
+		bySubCategoryId: new Map(),
+	};
+	const pageSize = 1000;
+	for (let from = 0; from < 20_000; from += pageSize) {
+		const { data, error } = await getPublicSupabase()
+			.from("service")
+			.select("categoryId, subCategoryId, createdAt")
+			.eq("status", true)
+			.eq("approved", true)
+			.order("createdAt", { ascending: false })
+			.range(from, from + pageSize - 1);
+		if (error) {
+			console.error("fetchPublicListingDates", error);
+			break;
+		}
+		for (const row of (data ?? []) as Record<string, unknown>[]) {
+			const created = row.createdAt ? new Date(String(row.createdAt)) : null;
+			if (!created || Number.isNaN(created.getTime())) continue;
+			// Rows arrive newest first, so the first date seen per key is the max.
+			if (!result.latest) result.latest = created;
+			const categoryId = row.categoryId ? String(row.categoryId) : "";
+			const subCategoryId = row.subCategoryId ? String(row.subCategoryId) : "";
+			if (categoryId && !result.byCategoryId.has(categoryId)) {
+				result.byCategoryId.set(categoryId, created);
 			}
-		}),
-	);
-
-	return pairs;
+			if (subCategoryId && !result.bySubCategoryId.has(subCategoryId)) {
+				result.bySubCategoryId.set(subCategoryId, created);
+			}
+		}
+		if (!data || data.length < pageSize) break;
+	}
+	return result;
 }
 
 export async function fetchPublicServicesByCategory(

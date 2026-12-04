@@ -400,18 +400,52 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
 		faqs: [],
 	},
 	electrician: {
-		title: "Premium Electricians in Addis Ababa",
-		h1: "Trusted Electricians in Addis Ababa",
+		title: "Electricians in Addis Ababa | Home Electrical Repairs",
+		h1: "Electricians in Addis Ababa",
 		description:
-			"Book trusted electricians in Addis Ababa, Ethiopia for home electrical work through Zemen Service.",
+			"Book a verified electrician in Addis Ababa, Ethiopia for faulty sockets and switches, lighting, breakers, wiring faults, and appliance connections. Compare listings and prices on Zemen Service.",
 		intro:
-			"Find verified electricians for home electrical needs in Addis Ababa and book through Zemen Service.",
+			"Need an electrician in Addis Ababa? Zemen Service lists verified electricians for everyday home electrical work: sockets and switches that stopped working, new lights and fixtures, tripping breakers, wiring faults, and connecting appliances. Compare listing prices, then book online, in the app, or through our call center.",
 		offered: [
-			"Electrical repairs and support",
-			"Verified local professionals",
-			"Transparent booking flow",
+			"Socket, switch, and lighting repairs",
+			"Light fitting and fixture installation",
+			"Breaker and wiring fault-finding",
+			"Appliance and water heater connections",
 		],
-		faqs: [],
+		includes: [
+			"Diagnosis and repair as listed by the provider",
+			"Common residential electrical tasks",
+		],
+		excludes: [
+			"New-building wiring or Ethiopian Electric Utility (EEU) meter work unless listed",
+			"Parts and materials unless included in the listing price",
+		],
+		pricingNote:
+			"Electrician prices vary by job type and materials. Compare listing rates, describe the problem when you book, and confirm the scope with the provider.",
+		keywords: [
+			"electrician Addis Ababa",
+			"electricians in Addis Ababa",
+			"home electrical repair Addis Ababa",
+			"electrical wiring repair Ethiopia",
+			"ኤሌክትሪሻን አዲስ አበባ",
+		],
+		faqs: [
+			{
+				question: "How do I book an electrician in Addis Ababa?",
+				answer:
+					"Browse Electrician listings on Zemen Service, compare verified providers and their prices, and book through the website or app. You can also call short code 8323 or WhatsApp for help.",
+			},
+			{
+				question: "What should I tell the electrician when I book?",
+				answer:
+					"Describe the problem (for example a dead socket, a breaker that keeps tripping, or a light to install), your location in Addis Ababa, and a good time to visit. Photos help the provider bring the right parts.",
+			},
+			{
+				question: "Are parts included in the price?",
+				answer:
+					"Only if the listing says so. Most electrical jobs are priced for labor, with parts agreed with the provider before the work starts.",
+			},
+		],
 	},
 	moving: {
 		title: "Movers in Addis Ababa | Furniture Moving Services",
@@ -1143,18 +1177,42 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
 		faqs: [],
 	},
 	domestic: {
-		title: "Premium Domestic Help in Addis Ababa",
-		h1: "Trusted Domestic Help in Addis Ababa",
+		title: "Domestic Help in Addis Ababa | Housemaids, Cleaners & Nannies",
+		h1: "Domestic Help in Addis Ababa",
 		description:
-			"Book trusted domestic help and housemaid services in Addis Ababa, Ethiopia through Zemen Service.",
+			"Book verified domestic help in Addis Ababa, Ethiopia: housemaids, home and office cleaners, deep cleaning, cooks, and nannies or babysitters. Compare listings and prices on Zemen Service.",
 		intro:
-			"Find verified domestic help professionals for your home in Addis Ababa through Zemen Service.",
+			"Zemen Service brings domestic help in Addis Ababa into one place: housemaids for daily housework, cleaners for one-time or regular cleans, deep cleaning, home cooks, and nannies and babysitters for childcare. Every provider is verified before they can list, and you can compare prices before you book online, in the app, or through our call center.",
 		offered: [
-			"Domestic help and home support",
-			"Verified local providers",
-			"Flexible booking options",
+			"Housemaids for daily housework",
+			"Home, office, and deep cleaning",
+			"Home cooks for daily meals or events",
+			"Nannies and babysitters",
 		],
-		faqs: [],
+		keywords: [
+			"domestic help Addis Ababa",
+			"housemaid services Addis Ababa",
+			"cleaning services Ethiopia",
+			"nanny Addis Ababa",
+			"የቤት ሰራተኛ አዲስ አበባ",
+		],
+		faqs: [
+			{
+				question: "What kinds of domestic help can I book in Addis Ababa?",
+				answer:
+					"Housemaids, home and office cleaners, deep cleaning, home cooks, and nannies or babysitters. Open a service below to see its listings and prices.",
+			},
+			{
+				question: "How are domestic workers on Zemen Service verified?",
+				answer:
+					"Providers go through identity checks and document review before they can list, and our team follows up after placement.",
+			},
+			{
+				question: "How do I book?",
+				answer:
+					"Choose a service, compare verified listings, and book through the website or app. You can also call short code 8323 or WhatsApp for help.",
+			},
+		],
 	},
 };
 

@@ -7,11 +7,16 @@ const AREA_SERVED = [
 	{ "@type": "Country", name: "Ethiopia" },
 ];
 
+/** JSON for a <script> tag: `<` is escaped so content such as a blog title cannot close the tag. */
+export function serializeJsonLd(data: unknown): string {
+	return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
 export function JsonLd({ data }: { data: Record<string, unknown> | Record<string, unknown>[] }) {
 	return (
 		<script
 			type="application/ld+json"
-			dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+			dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
 		/>
 	);
 }

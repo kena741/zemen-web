@@ -14,8 +14,14 @@ services:
         NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
         # GA4 web stream "Zemen Service" (public ID, safe to commit).
         NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-G-12MCV17KTL}
-        # Microsoft Clarity project ID (public; Clarity is off when empty).
-        NEXT_PUBLIC_CLARITY_PROJECT_ID: ${NEXT_PUBLIC_CLARITY_PROJECT_ID:-}
+        # Microsoft Clarity project "Zemen Service" (public ID, safe to commit).
+        NEXT_PUBLIC_CLARITY_PROJECT_ID: ${NEXT_PUBLIC_CLARITY_PROJECT_ID:-znwz8ytebd}
+        # Search engine ownership meta tags (public values; empty = no tag).
+        # Needed at build time because static pages are prerendered.
+        BING_SITE_VERIFICATION: ${BING_SITE_VERIFICATION:-}
+        GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+        NEXT_PUBLIC_BING_SITE_VERIFICATION: ${NEXT_PUBLIC_BING_SITE_VERIFICATION:-}
+        NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION: ${NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION:-}
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -25,6 +31,12 @@ services:
       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
       EDGE_FUNCTIONS_BASE_URL: ${EDGE_FUNCTIONS_BASE_URL:-}
       PASSWORD_RESET_REDIRECT_URL: ${PASSWORD_RESET_REDIRECT_URL:-}
+      # Also read at runtime when ISR re-renders a page.
+      BING_SITE_VERIFICATION: ${BING_SITE_VERIFICATION:-}
+      GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+      # IndexNow (see README "Bing Webmaster Tools and IndexNow"). Runtime only.
+      INDEXNOW_KEY: ${INDEXNOW_KEY:-}
+      INDEXNOW_WEBHOOK_SECRET: ${INDEXNOW_WEBHOOK_SECRET:-}
     expose:
       - "3000"
     ports:

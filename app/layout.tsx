@@ -11,6 +11,7 @@ import {
 	buildOpenGraph,
 	buildTwitter,
 	getMetadataBaseUrl,
+	getSiteVerification,
 	SEO_DESCRIPTION,
 	SEO_GEO_META,
 	SEO_KEYWORDS,
@@ -48,12 +49,7 @@ export const metadata: Metadata = {
 	// No default canonical: pages set their own, so a 404 or app page never
 	// claims to be the home page.
 	other: SEO_GEO_META,
-	verification: {
-		google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || undefined,
-		other: process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION
-			? { "msvalidate.01": process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION }
-			: undefined,
-	},
+	verification: getSiteVerification(),
 	openGraph: buildOpenGraph({
 		title: SEO_TITLE_DEFAULT,
 		description: SEO_OG_DESCRIPTION,

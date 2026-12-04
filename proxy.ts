@@ -6,11 +6,27 @@ function requestLogsEnabled(): boolean {
 	return value === "1" || value === "true" || value === "yes";
 }
 
+/** IndexNow key from the runtime env (same rule as lib/indexnow.ts). */
+function indexNowKey(): string | null {
+	const key = process.env.INDEXNOW_KEY?.trim();
+	return key && /^[a-zA-Z0-9-]{8,128}$/.test(key) ? key : null;
+}
+
 export function proxy(request: NextRequest) {
 	if (requestLogsEnabled()) {
 		console.log(
 			`${request.method} ${request.nextUrl.pathname}${request.nextUrl.search}`,
 		);
+	}
+	// IndexNow ownership file at the site root: /<INDEXNOW_KEY>.txt holds the key.
+	const key = indexNowKey();
+	if (key && request.nextUrl.pathname === `/${key}.txt`) {
+		return new NextResponse(key, {
+			headers: {
+				"Content-Type": "text/plain; charset=utf-8",
+				"Cache-Control": "public, max-age=3600",
+			},
+		});
 	}
 	return NextResponse.next();
 }
