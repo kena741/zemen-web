@@ -251,7 +251,7 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
 		],
 	},
 	babysitting: {
-		title: "Nanny & Babysitting Services in Ethiopia | Addis Ababa",
+		title: "Nanny & Babysitting Services in Addis Ababa | Ethiopia",
 		h1: "Nanny Suppliers and Babysitting in Addis Ababa, Ethiopia",
 		description:
 			"Find nanny suppliers in Ethiopia and trusted babysitting near you in Addis Ababa. Book verified childcare professionals through Zemen Service.",
@@ -312,7 +312,7 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
 		],
 	},
 	nanny: {
-		title: "Nanny Suppliers in Ethiopia | Trusted Nannies Addis Ababa",
+		title: "Nanny Suppliers in Addis Ababa | Trusted Nannies Ethiopia",
 		h1: "Nanny Suppliers in Ethiopia",
 		description:
 			"Find nanny suppliers in Ethiopia and book trusted nannies in Addis Ababa through verified Zemen Service professionals.",
@@ -816,7 +816,7 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
 		faqs: [],
 	},
 	housemaid: {
-		title: "Maid Agency Near Me | Housemaid Services Addis Ababa",
+		title: "Housemaid Services in Addis Ababa | Maid Agency Near Me",
 		h1: "Maid Agency and Housemaid Services in Addis Ababa",
 		description:
 			"Find verified maids and housemaids in Addis Ababa, Ethiopia. Compare domestic help with clear listing prices and book online, in the app, or by calling 8323.",
@@ -917,7 +917,7 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
 		],
 	},
 	maid: {
-		title: "Maid Agency Near Me | Maid Services Addis Ababa, Ethiopia",
+		title: "Maid Services in Addis Ababa, Ethiopia | Maid Agency Near Me",
 		h1: "Maid Services and Maid Agency in Addis Ababa",
 		description:
 			"Find a maid agency near you in Addis Ababa, Ethiopia. Book trusted maid services and domestic help with verified Zemen Service providers.",
@@ -974,7 +974,7 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
 		faqs: [],
 	},
 	"deep-cleaning": {
-		title: "Kitchen Deep Cleaning Services Near Me | Addis Ababa",
+		title: "Kitchen Deep Cleaning Services in Addis Ababa | Near Me",
 		h1: "Kitchen Deep Cleaning Services Near You in Addis Ababa",
 		description:
 			"Book kitchen deep cleaning services near you in Addis Ababa, Ethiopia. Verified cleaners for kitchens, bathrooms, move-in, move-out, and post-construction deep cleans with Zemen Service.",
