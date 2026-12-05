@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
 	BellIcon,
 	ChevronRightIcon,
+	ClipboardListIcon,
 	HeartIcon,
 	HistoryIcon,
 	KeyRoundIcon,
@@ -40,7 +41,7 @@ function MenuLink({
 	return (
 		<Link
 			href={href}
-			className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/40"
+			className="flex min-h-12 items-center gap-3 px-4 py-3.5 transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-muted/40 active:bg-muted/70"
 		>
 			<Icon className="size-[22px] shrink-0 text-foreground" />
 			<span className="min-w-0 flex-1 text-sm">{label}</span>
@@ -138,6 +139,12 @@ export default function CustomerProfilePage() {
 						href="/service/wallet"
 						icon={HistoryIcon}
 						label={t("profileWalletHistory")}
+					/>
+					<div className="mx-4 border-t border-border/60" />
+					<MenuLink
+						href="/service/requests"
+						icon={ClipboardListIcon}
+						label={t("requestsTitle")}
 					/>
 					<div className="mx-4 border-t border-border/60" />
 					<MenuLink

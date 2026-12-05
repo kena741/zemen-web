@@ -6,8 +6,8 @@ import {
 	BellIcon,
 	BriefcaseIcon,
 	CalendarDaysIcon,
-	ClipboardListIcon,
 	HomeIcon,
+	LayoutGridIcon,
 	LogInIcon,
 	MessagesSquareIcon,
 	TagIcon,
@@ -37,19 +37,51 @@ function withLabels<const T extends readonly NavItem[]>(
 	return items.map((item) => ({ ...item, label: t(item.labelKey) }));
 }
 
-export function useServiceTabNavItems(guest = false): NavItemWithLabel[] {
+export type ServiceTabKey = "home" | "services" | "bookings" | "messages" | "account";
+
+export interface ServiceTabItem extends NavItemWithLabel {
+	key: ServiceTabKey;
+	/** Other paths that belong to this tab (active state). */
+	match: string[];
+}
+
+/** Customer app tabs (bottom bar on phones, top nav on desktop). */
+export function useServiceTabNavItems(guest = false): ServiceTabItem[] {
 	const { t } = useLocale();
-	return withLabels(
-		[
-			{ href: "/", labelKey: "navHome", icon: HomeIcon },
-			{ href: "/service/bookings", labelKey: "navBookings", icon: CalendarDaysIcon },
-			{ href: "/service/requests", labelKey: "navRequests", icon: ClipboardListIcon },
-			guest
-				? { href: "/login", labelKey: "signIn", icon: LogInIcon }
-				: { href: "/service/profile", labelKey: "navProfile", icon: UserIcon },
-		] as const,
-		t,
-	);
+	const items: Omit<ServiceTabItem, "label">[] = [
+		{ key: "home", href: "/", labelKey: "navHome", icon: HomeIcon, match: ["/service"] },
+		{
+			key: "services",
+			href: "/service/services",
+			labelKey: "navServices",
+			icon: LayoutGridIcon,
+			match: ["/service/categories", "/service/offers", "/service/favorites"],
+		},
+		{
+			key: "bookings",
+			href: "/service/bookings",
+			labelKey: "navBookings",
+			icon: CalendarDaysIcon,
+			match: ["/service/requests"],
+		},
+		{
+			key: "messages",
+			href: "/service/inbox",
+			labelKey: "navMessages",
+			icon: MessagesSquareIcon,
+			match: ["/service/notifications"],
+		},
+		guest
+			? { key: "account", href: "/service/profile", labelKey: "signIn", icon: LogInIcon, match: [] }
+			: {
+					key: "account",
+					href: "/service/profile",
+					labelKey: "navAccount",
+					icon: UserIcon,
+					match: ["/service/addresses", "/service/wallet", "/service/contact", "/service/my-services"],
+				},
+	];
+	return items.map((item) => ({ ...item, label: t(item.labelKey) }));
 }
 
 export function useProviderSidebarNavItems(): NavItemWithLabel[] {

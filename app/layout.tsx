@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 
 import { Clarity } from "@/components/analytics/clarity";
@@ -32,6 +32,17 @@ const geistMono = Geist_Mono({
 	variable: "--font-geist-mono",
 	subsets: ["latin"],
 });
+
+export const viewport: Viewport = {
+	width: "device-width",
+	initialScale: 1,
+	// Draw under the notch/home indicator; layouts pad with env(safe-area-inset-*).
+	viewportFit: "cover",
+	// Android Chrome: the keyboard shrinks the layout, so fixed bottom bars sit above it.
+	interactiveWidget: "resizes-content",
+	themeColor: "#ffffff",
+	colorScheme: "light",
+};
 
 export const metadata: Metadata = {
 	metadataBase: getMetadataBaseUrl(),

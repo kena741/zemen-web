@@ -239,3 +239,35 @@ export async function fetchCustomerNotifications(
 		error: null,
 	};
 }
+
+/** Unread chat messages addressed to this user (head count, no rows). */
+export async function fetchUnreadChatCount(currentUserId: string): Promise<number> {
+	if (!currentUserId) return 0;
+	const { count, error } = await getSupabase()
+		.from("chat")
+		.select("chatID", { count: "exact", head: true })
+		.eq("receiverId", currentUserId)
+		.eq("seen", false);
+	if (error) {
+		console.error("fetchUnreadChatCount", error);
+		return 0;
+	}
+	return count ?? 0;
+}
+
+/** Unread notifications for a customer (head count, no rows). */
+export async function fetchUnreadCustomerNotificationCount(
+	customerId: string,
+): Promise<number> {
+	if (!customerId) return 0;
+	const { count, error } = await getSupabase()
+		.from("notification")
+		.select("id", { count: "exact", head: true })
+		.eq("customer_id", customerId)
+		.eq("is_read", false);
+	if (error) {
+		console.error("fetchUnreadCustomerNotificationCount", error);
+		return 0;
+	}
+	return count ?? 0;
+}

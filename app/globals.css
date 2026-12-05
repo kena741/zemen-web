@@ -52,6 +52,33 @@
   --shadow-lg: 0 10px 15px -3px hsl(110 30% 10% / 0.08), 0 4px 6px -4px hsl(110 30% 10% / 0.05);
   --shadow-xl: 0 20px 25px -5px hsl(110 30% 10% / 0.08), 0 8px 10px -6px hsl(110 30% 10% / 0.04);
   --shadow-2xl: 0 25px 50px -12px hsl(110 30% 10% / 0.18);
+
+  /* App shell design tokens (mobile app experience). */
+  --app-bg: #f6faf4;
+  --app-surface: #ffffff;
+  --app-header-h: 3.5rem;
+  --app-nav-h: 3.75rem;
+  --app-cta-h: 4.5rem;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --touch-min: 44px;
+  --control-h: 2.75rem;
+  --control-h-lg: 3rem;
+  --icon-sm: 1rem;
+  --icon-md: 1.25rem;
+  --icon-lg: 1.5rem;
+  --dur-press: 90ms;
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --z-header: 30;
+  --z-nav: 40;
+  --z-sheet: 60;
+  --z-toast: 70;
 }
 
 .dark {
@@ -129,16 +156,95 @@
   --shadow-lg: var(--shadow-lg);
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
+
+  --color-app-bg: var(--app-bg);
+  --color-app-surface: var(--app-surface);
+  --ease-sheet: var(--ease-sheet);
+}
+
+/* Space for the fixed bottom tab bar, including the home indicator. */
+@utility pb-app-nav {
+  padding-bottom: calc(var(--app-nav-h) + var(--safe-bottom) + 1rem);
+}
+
+/* Space for a fixed bottom call-to-action bar. */
+@utility pb-app-cta {
+  padding-bottom: calc(var(--app-cta-h) + var(--safe-bottom) + 1rem);
+}
+
+@utility pt-safe {
+  padding-top: var(--safe-top);
+}
+
+@utility pb-safe {
+  padding-bottom: var(--safe-bottom);
+}
+
+@utility min-h-app {
+  min-height: 100svh;
+  min-height: 100dvh;
+}
+
+/* Native-style press feedback: immediate, small, no layout change. */
+@utility pressable {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    opacity var(--dur-press) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+  &:active {
+    transform: scale(0.97);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &:active {
+      transform: none;
+      opacity: 0.75;
+    }
+  }
+}
+
+@utility touch-target {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
   body {
     @apply bg-background text-foreground;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* Clip (not hide) so position: sticky keeps working. */
+    overflow-x: clip;
+  }
+  a,
+  button,
+  [role="button"],
+  label,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* iOS Safari zooms into inputs with text under 16px; keep them at 16px on phones. */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: max(16px, 1em);
+    }
+  }
+  /* Keep focused fields clear of the sticky header and fixed bottom bars. */
+  input,
+  select,
+  textarea {
+    scroll-margin-top: calc(var(--app-header-h) + var(--safe-top) + 0.75rem);
+    scroll-margin-bottom: calc(var(--app-cta-h) + var(--safe-bottom) + 0.75rem);
   }
   h1,
   h2,
@@ -560,3 +666,75 @@
     }
   }
 }
+
+/* App shell motion (sheets, toasts, skeletons). */
+@keyframes app-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes app-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes app-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes app-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+@keyframes app-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes app-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.app-skeleton {
+  background: linear-gradient(90deg, #edf2ea 0%, #f6f9f4 50%, #edf2ea 100%);
+  background-size: 200% 100%;
+  animation: app-shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-skeleton {
+    animation: none;
+  }
+}
+

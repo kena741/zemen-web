@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeftIcon, SendIcon } from "lucide-react";
 
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { refreshUnreadCounts } from "@/lib/use-unread-counts";
 import { cn } from "@/lib/utils";
 import {
 	fetchChatMessages,
@@ -70,6 +71,7 @@ export function ChatThread({
 			else if (!opts?.quiet) setError(null);
 			setLoading(false);
 			await markChatSeen({ currentUserId: userId, peerId });
+			refreshUnreadCounts();
 		},
 		[userId, peerId, defaultPeerName],
 	);

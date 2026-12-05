@@ -6,6 +6,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import appIcon from "@/assets/images/app_icon.png";
+import { BottomTabBar, isServiceTabActive } from "@/components/mobile/bottom-tab-bar";
+import { ScrollMemory } from "@/components/mobile/scroll-memory";
 import { ServiceLoading } from "@/components/service/service-loading";
 import { BRAND_NAME } from "@/lib/brand";
 import {
@@ -14,30 +16,26 @@ import {
 	loginPathForGuest,
 } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
-import { useServiceTabNavItems } from "@/lib/i18n/nav";
+import { useServiceTabNavItems, type ServiceTabItem } from "@/lib/i18n/nav";
+import { useUnreadCounts } from "@/lib/use-unread-counts";
 import { cn } from "@/lib/utils";
 import { selectAuthSessionPending } from "@/store/authSlice";
 import { useAppSelector } from "@/store/hooks";
 import { useAuth } from "@/store/useAuth";
 
-function isHomePath(pathname: string | null) {
-	return pathname === "/" || pathname === "/service";
-}
-
-function isTabActive(pathname: string | null, href: string) {
-	if (href === "/") return isHomePath(pathname);
-	return Boolean(pathname?.startsWith(href));
-}
-
-function showBottomNav(
-	pathname: string | null,
-	tabs: ReturnType<typeof useServiceTabNavItems>,
-) {
+/**
+ * The tab bar shows on top-level screens only. Focused screens (service
+ * details with a booking bar, checkout, a conversation, forms) hide it.
+ */
+function showBottomNav(pathname: string | null, tabs: ServiceTabItem[]) {
 	if (!pathname) return false;
-	return tabs.some((tab) =>
-		tab.href === "/" ? isHomePath(pathname) : pathname === tab.href,
+	return tabs.some(
+		(tab) => pathname === tab.href || tab.match.includes(pathname),
 	);
 }
+
+/** Guests are sent to sign in for tabs that need an account. */
+const GUEST_LOGIN_TABS = new Set(["bookings", "messages"]);
 
 export function ServiceAppLayout({
 	children,
@@ -53,6 +51,12 @@ export function ServiceAppLayout({
 	const tabNav = useServiceTabNavItems(guest);
 	const bottomVisible = showBottomNav(pathname, tabNav);
 	const guestOk = guest && isGuestAllowedPath(pathname);
+	const unread = useUnreadCounts(
+		user?.mode === "service" ? user.id : null,
+		user?.mode === "service" ? user.customer?.id : null,
+	);
+	const hrefFor = (item: ServiceTabItem) =>
+		guest && GUEST_LOGIN_TABS.has(item.key) ? loginPathForGuest(item.href) : item.href;
 
 	useEffect(() => {
 		if (sessionPending) return;
@@ -78,7 +82,7 @@ export function ServiceAppLayout({
 	}
 
 	return (
-		<div className="min-h-svh bg-[#f6faf4]">
+		<div className="min-h-app bg-app-bg">
 			<header className="sticky top-0 z-30 hidden border-b border-border/60 bg-white/90 backdrop-blur-md md:block">
 				<div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3">
 					<Link href="/" className="flex items-center gap-2.5">
@@ -100,12 +104,13 @@ export function ServiceAppLayout({
 					</Link>
 					<nav className="flex items-center gap-1">
 						{tabNav.map((item) => {
-							const active = isTabActive(pathname, item.href);
+							const active = isServiceTabActive(pathname, item);
 							const Icon = item.icon;
 							return (
 								<Link
-									key={item.href}
-									href={item.href}
+									key={item.key}
+									href={hrefFor(item)}
+									aria-current={active ? "page" : undefined}
 									className={cn(
 										"inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
 										active
@@ -115,6 +120,11 @@ export function ServiceAppLayout({
 								>
 									<Icon className="size-4" />
 									{item.label}
+									{item.key === "messages" && unread.messages > 0 ? (
+										<span className="rounded-full bg-[#d93025] px-1.5 text-[10px] font-semibold text-white">
+											{unread.messages > 99 ? "99+" : unread.messages}
+										</span>
+									) : null}
 								</Link>
 							);
 						})}
@@ -131,61 +141,21 @@ export function ServiceAppLayout({
 			<main
 				className={cn(
 					"mx-auto w-full max-w-6xl",
-					bottomVisible
-						? "pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-8"
-						: "pb-8",
+					bottomVisible ? "pb-app-nav md:pb-8" : "pb-8",
 				)}
 			>
 				{children}
 			</main>
 
 			{bottomVisible ? (
-				<nav
-					className="fixed inset-x-0 bottom-0 z-40 border-t border-border/50 bg-[#f6faf4] md:hidden"
-					style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-				>
-					<div className="flex items-stretch">
-						{tabNav.map((item) => {
-							const active = isTabActive(pathname, item.href);
-							const Icon = item.icon;
-							return (
-								<Link
-									key={item.href}
-									href={item.href}
-									className="flex flex-1 flex-col items-center gap-1 py-1.5"
-								>
-									<span
-										className={cn(
-											"flex h-7 items-center justify-center rounded-full transition-all duration-200",
-											active
-												? "w-[60px] bg-primary text-primary-foreground"
-												: "w-7 text-[#9CA3AF]",
-										)}
-									>
-										<Icon
-											className={cn(
-												"transition-all",
-												active ? "size-[17px]" : "size-[20px]",
-											)}
-											strokeWidth={active ? 2.25 : 1.75}
-										/>
-									</span>
-									<span
-										className={cn(
-											"text-[12px] leading-none transition-colors",
-											active
-												? "font-semibold text-primary"
-												: "font-normal text-[#9CA3AF]",
-										)}
-									>
-										{item.label}
-									</span>
-								</Link>
-							);
-						})}
-					</div>
-				</nav>
+				<BottomTabBar
+					items={tabNav}
+					pathname={pathname}
+					hrefFor={hrefFor}
+					badges={{ messages: unread.messages }}
+				/>
 			) : null}
+			<ScrollMemory />
 		</div>
 	);
 }
