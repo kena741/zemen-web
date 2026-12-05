@@ -40,14 +40,14 @@ export async function updateProviderProfile(params: {
 	if (isBackendMode()) {
 		try {
 			const data = await apiFetch<Record<string, unknown>>("/providers/me", {
-				method: "PATCH",
+				method: "PUT",
 				auth: true,
 				body: {
-					first_name: firstName,
-					last_name: lastName,
-					phone_number: params.phoneNumber.trim() || null,
+					firstName,
+					lastName,
+					phoneNumber: params.phoneNumber.trim() || null,
 					address: params.address.trim() || null,
-					profile_image: profileImage ?? undefined,
+					...(profileImage ? { profileImage } : {}),
 				},
 			});
 			return { provider: mapProviderRow(data), error: null };

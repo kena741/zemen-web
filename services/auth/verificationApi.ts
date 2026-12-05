@@ -50,6 +50,39 @@ export async function uploadVerifyDocument(params: {
 	file: File;
 	previousImageUrl?: string | null;
 }): Promise<{ error: string | null }> {
+	if (isBackendMode()) {
+		const form = new FormData();
+		form.append("file", params.file);
+		form.append("folder", `documentImage/${params.documentId}`);
+		try {
+			const uploaded = await apiFetch<{ url?: string; publicUrl?: string }>(
+				"/storage/upload",
+				{ method: "POST", auth: true, formData: form },
+			);
+			const imageUrl = uploaded.url ?? uploaded.publicUrl;
+			if (!imageUrl) return { error: "Upload returned no URL" };
+			await apiFetch("/providers/me/documents", {
+				method: "PUT",
+				auth: true,
+				body: {
+					documents: [
+						{
+							documentId: params.documentId,
+							documentImage: String(imageUrl),
+						},
+					],
+					providerName: params.providerName ?? null,
+					providerEmail: params.providerEmail ?? null,
+				},
+			});
+			return { error: null };
+		} catch (e) {
+			return {
+				error: e instanceof Error ? e.message : "Document upload failed",
+			};
+		}
+	}
+
 	const supabase = getSupabase();
 	const {
 		data: { user },
@@ -99,18 +132,22 @@ export async function saveFcmToken(params: {
 	token: string;
 }): Promise<void> {
 	if (isBackendMode()) {
-		const path =
-			params.mode === "provider"
-				? "/providers/me/fcm-token"
-				: "/customers/me/fcm-token";
 		try {
-			await apiFetch(path, {
-				method: "PUT",
-				auth: true,
-				body: { fcmToken: params.token },
-			});
+			if (params.mode === "provider") {
+				await apiFetch("/providers/me", {
+					method: "PUT",
+					auth: true,
+					body: { fcmToken: params.token },
+				});
+			} else {
+				await apiFetch("/customers/me/fcm-token", {
+					method: "PUT",
+					auth: true,
+					body: { fcmToken: params.token },
+				});
+			}
 		} catch {
-			// ponytail: push sync is best-effort; don't crash the shell
+			/* ponytail: push sync is best-effort */
 		}
 		return;
 	}

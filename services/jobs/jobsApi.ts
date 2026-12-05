@@ -778,7 +778,7 @@ export async function placeJobBid(params: {
 			await apiFetch(`/jobs/${params.jobId}/bid`, {
 				method: "POST",
 				auth: true,
-				body: { price: amount },
+				body: { bidPrice: price },
 			});
 			return { ok: true, error: null };
 		} catch (e) {

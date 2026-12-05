@@ -355,6 +355,30 @@ export async function acceptJobBid(params: {
 	providerId: string;
 	bidPrice: string;
 }): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			await (
+				await import("@/lib/backend/client")
+			).apiFetch("/jobs", {
+				method: "POST",
+				auth: true,
+				body: {
+					id: params.jobId,
+					accepted: true,
+					status: "accepted",
+					providerId: params.providerId,
+					bidPrice: params.bidPrice,
+				},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Failed to accept bid",
+			};
+		}
+	}
+
 	const { error } = await getSupabase()
 		.from("job_request")
 		.update({
@@ -504,7 +528,9 @@ export async function createJobRequest(params: {
 					title: params.title.trim(),
 					description: params.description.trim(),
 					price: params.price?.trim() || null,
-					service_model_list: params.serviceModelList ?? null,
+					serviceModelList: params.serviceModelList ?? [],
+					accepted: false,
+					status: "accepted",
 				},
 			});
 			return {

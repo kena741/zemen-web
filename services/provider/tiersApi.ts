@@ -205,13 +205,61 @@ export type FreeServiceCategories = {
 /** Fallback when app_settings has no free_service_categories list. */
 const DEFAULT_FREE_CATEGORY_NAMES = ["cleaning", "chef", "cook"];
 
+function parseFreeServiceCategories(raw: unknown): FreeServiceCategories {
+	const ids: string[] = [];
+	const names: string[] = [];
+
+	if (Array.isArray(raw)) {
+		for (const item of raw) {
+			if (typeof item === "string") {
+				const s = item.trim();
+				if (!s) continue;
+				if (
+					/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+						s,
+					)
+				) {
+					ids.push(s);
+				} else {
+					names.push(s.toLowerCase());
+				}
+				continue;
+			}
+			if (item && typeof item === "object") {
+				const row = item as Record<string, unknown>;
+				if (row.id != null) ids.push(String(row.id).trim());
+				const label = row.categoryName ?? row.category_name ?? row.name;
+				if (label != null) names.push(String(label).trim().toLowerCase());
+			}
+		}
+	}
+
+	if (ids.length === 0 && names.length === 0) {
+		return { ids: [], names: [...DEFAULT_FREE_CATEGORY_NAMES] };
+	}
+	return { ids, names: names.filter(Boolean) };
+}
+
 /**
  * Free listing categories from `app_settings.constant`:
  * `free_service_categories` | `free_services` (ids and/or names).
  */
 export async function fetchFreeServiceCategories(): Promise<FreeServiceCategories> {
-	// ponytail: no backend free-categories config yet — keep mobile defaults
 	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<Record<string, unknown>>(
+				"/config/settings/constant",
+			);
+			const root = parseObjectValue(row.data ?? row);
+			const raw =
+				root.free_service_categories ??
+				root.freeServiceCategories ??
+				root.free_services ??
+				root.freeServices;
+			if (raw != null) return parseFreeServiceCategories(raw);
+		} catch {
+			/* fall through to defaults */
+		}
 		return { ids: [], names: [...DEFAULT_FREE_CATEGORY_NAMES] };
 	}
 
@@ -234,34 +282,7 @@ export async function fetchFreeServiceCategories(): Promise<FreeServiceCategorie
 		root.free_services ??
 		root.freeServices;
 
-	const ids: string[] = [];
-	const names: string[] = [];
-
-	if (Array.isArray(raw)) {
-		for (const item of raw) {
-			if (typeof item === "string") {
-				const s = item.trim();
-				if (!s) continue;
-				if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) {
-					ids.push(s);
-				} else {
-					names.push(s.toLowerCase());
-				}
-				continue;
-			}
-			if (item && typeof item === "object") {
-				const row = item as Record<string, unknown>;
-				if (row.id != null) ids.push(String(row.id).trim());
-				const label = row.categoryName ?? row.category_name ?? row.name;
-				if (label != null) names.push(String(label).trim().toLowerCase());
-			}
-		}
-	}
-
-	if (ids.length === 0 && names.length === 0) {
-		return { ids: [], names: [...DEFAULT_FREE_CATEGORY_NAMES] };
-	}
-	return { ids, names: names.filter(Boolean) };
+	return parseFreeServiceCategories(raw);
 }
 
 export function isFreeServiceCategory(

@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { getSupabase } from "@/lib/supabase/client";
+import { apiFetch } from "@/lib/backend/client";
 import { parseObjectValue } from "@/lib/chapa";
+import { isBackendMode } from "@/lib/env";
+import { getSupabase } from "@/lib/supabase/client";
 
 export type PolicySlug = "privacy" | "terms" | "about";
 
@@ -25,13 +27,46 @@ function normalizePolicyHtml(raw: string): string {
 	const html = trimmed.startsWith("<")
 		? trimmed
 		: trimmed
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&amp;/g, "&")
-		.replace(/&quot;/g, '"');
-	// Stored policies are full documents; keep only the body for embedding.
+				.replace(/&lt;/g, "<")
+				.replace(/&gt;/g, ">")
+				.replace(/&amp;/g, "&")
+				.replace(/&quot;/g, '"');
 	const body = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html);
 	return (body ? body[1] : html).trim();
+}
+
+async function fetchPolicyFromBackend(
+	slug: PolicySlug,
+): Promise<{ title: string; html: string; error: string | null }> {
+	const titles: Record<PolicySlug, string> = {
+		privacy: "Privacy Policy",
+		terms: "Terms of Service",
+		about: "About Zemen",
+	};
+
+	for (const settingId of ["constant", "settings", "policy"]) {
+		try {
+			const row = await apiFetch<{ data?: unknown }>(
+				`/config/settings/${settingId}`,
+			);
+			const html = pickHtml(parseObjectValue(row.data), slug);
+			if (html) {
+				return {
+					title: titles[slug],
+					html: normalizePolicyHtml(html),
+					error: null,
+				};
+			}
+		} catch {
+			/* try next id */
+		}
+	}
+
+	return {
+		title: titles[slug],
+		html: "",
+		error: "Content not available yet.",
+	};
 }
 
 export async function fetchPolicyHtml(
@@ -43,6 +78,8 @@ export async function fetchPolicyHtml(
 		terms: "Terms of Service",
 		about: "About Zemen",
 	};
+
+	if (isBackendMode()) return fetchPolicyFromBackend(slug);
 
 	const { data: constantRow } = await supabase
 		.from("settings")

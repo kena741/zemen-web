@@ -2,6 +2,44 @@ import { apiFetch } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 
+export interface ProviderCompany {
+	id: string | null;
+	companyName: string;
+	name: string;
+	headquarters: string;
+	website: string;
+	profileBio: string;
+}
+
+export async function fetchProviderCompany(): Promise<{
+	company: ProviderCompany | null;
+	error: string | null;
+}> {
+	if (!isBackendMode()) return { company: null, error: null };
+	try {
+		const row = await apiFetch<Record<string, unknown>>(
+			"/providers/me/company",
+			{ auth: true },
+		);
+		return {
+			company: {
+				id: row.id != null ? String(row.id) : null,
+				companyName: String(row.companyName ?? row.company_name ?? ""),
+				name: String(row.name ?? ""),
+				headquarters: String(row.headquarters ?? ""),
+				website: String(row.website ?? ""),
+				profileBio: String(row.profileBio ?? row.profile_bio ?? ""),
+			},
+			error: null,
+		};
+	} catch (e) {
+		return {
+			company: null,
+			error: e instanceof Error ? e.message : "Failed to load company",
+		};
+	}
+}
+
 export async function saveProviderCompany(params: {
 	providerId: string;
 	companyName: string;

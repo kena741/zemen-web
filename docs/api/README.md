@@ -11,11 +11,14 @@ Pulled from [kena741/zemen_backend](https://github.com/kena741/zemen_backend) li
 - Prefix: `/api/v1/...`
 - Supabase inventory (shared DB): [schema_inventory.json](./schema_inventory.json) (`project_ref=rffptyqhqvzrpmyxlwwu`)
 
-Refresh:
+Refresh (files are gitignored; keep a local copy for diffs):
 
 ```bash
-curl -sS "$API_BASE/openapi.json" -o docs/api/openapi-staging.json
+STAGING_API=https://zemen-service-backend-staging-558278833956.europe-west4.run.app
+curl -sS "$STAGING_API/openapi.json" -o docs/api/openapi-staging.json
 ```
+
+Last pulled staging OpenAPI: 270 paths (auth role login `/auth/login/customer|provider`, jobs bid/upsert, `/config/settings/{id}`, `/bookings/recurring-cycle-due/scan`).
 
 ## Production frontend flip gate
 
