@@ -167,7 +167,7 @@ export async function updateBookingStatus(params: {
 	if (isBackendMode()) {
 		try {
 			await apiFetch(`/bookings/${params.bookingId}/status`, {
-				method: "PATCH",
+				method: "POST",
 				auth: true,
 				body: payload,
 			});
@@ -259,10 +259,11 @@ export async function updateBookingFields(params: {
 }): Promise<{ ok: boolean; error: string | null }> {
 	if (isBackendMode()) {
 		try {
-			await apiFetch(`/bookings/${params.bookingId}`, {
-				method: "PATCH",
+			// ponytail: no generic PATCH; upsert via setOrder (POST /bookings)
+			await apiFetch(`/bookings`, {
+				method: "POST",
 				auth: true,
-				body: params.fields,
+				body: { id: params.bookingId, ...params.fields },
 			});
 			return { ok: true, error: null };
 		} catch (e) {
@@ -342,6 +343,22 @@ export async function saveBookingServiceProof(params: {
 		description,
 		image: params.imageUrls.slice(0, 5),
 	};
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/bookings/${params.bookingId}/service-proof`, {
+				method: "POST",
+				auth: true,
+				body: { serviceProof: proof },
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Update failed",
+			};
+		}
+	}
+
 	return updateBookingFields({
 		bookingId: params.bookingId,
 		fields: { service_proof: proof },

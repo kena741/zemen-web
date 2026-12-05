@@ -162,10 +162,16 @@ export async function phoneAlreadyRegistered(
 	try {
 		if (mode === "provider") {
 			try {
-				await apiFetch("/providers/by-phone", { query: { phone: local } });
+				// BE has no /providers/by-phone; reuse auth reset check-phone
+				await apiFetch("/auth/password/reset/check-phone", {
+					method: "POST",
+					body: { phone: local, role: "provider" },
+				});
 				return { taken: true };
 			} catch (e) {
-				if (e instanceof ApiError && e.status === 404) return { taken: false };
+				// not registered → taken false; other 4xx treated as free for signup UX
+				if (e instanceof ApiError && e.status >= 400 && e.status < 500)
+					return { taken: false };
 				throw e;
 			}
 		}

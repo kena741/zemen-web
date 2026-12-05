@@ -164,7 +164,8 @@ export async function completeCustomerBooking(
 	bookingId: string,
 ): Promise<{ ok: boolean; error: string | null }> {
 	try {
-		await apiFetch(`/bookings/${bookingId}/complete`, {
+		// BE: POST /payments/bookings/{id}/complete (provider payout path)
+		await apiFetch(`/payments/bookings/${bookingId}/complete`, {
 			method: "POST",
 			auth: true,
 			body: {},
