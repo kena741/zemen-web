@@ -1,3 +1,5 @@
+import { apiFetch } from "@/lib/backend/client";
+import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import {
 	formatOfferPrice,
@@ -42,6 +44,21 @@ export async function fetchCustomerOffers(
 ): Promise<{ offers: ServiceOffer[]; error: string | null }> {
 	if (!customerId) return { offers: [], error: "Missing customer id" };
 
+	if (isBackendMode()) {
+		try {
+			const page = await apiFetch<
+				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
+			>("/offers", { auth: true, query: { as: "customer" } });
+			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			return { offers: rows.map((r) => mapOffer(r)), error: null };
+		} catch (e) {
+			return {
+				offers: [],
+				error: e instanceof Error ? e.message : "Failed to load offers",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("service_offer")
 		.select("*")
@@ -68,7 +85,6 @@ export async function createCustomerServiceOffer(params: {
 	address: string;
 	description: string;
 	message?: string;
-	/** Job bid / accepted bid — may book custom price without allows_custom_offer. */
 	fromBid?: boolean;
 }): Promise<{ offer: ServiceOffer | null; error: string | null }> {
 	if (params.offeredPrice <= 0) {
@@ -79,6 +95,30 @@ export async function createCustomerServiceOffer(params: {
 	}
 	if (!params.address.trim()) {
 		return { offer: null, error: "Address is required." };
+	}
+
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<Record<string, unknown>>("/offers", {
+				method: "POST",
+				auth: true,
+				body: {
+					serviceId: params.serviceId,
+					providerId: params.providerId,
+					offeredPrice: params.offeredPrice,
+					message: params.message?.trim() || null,
+					bookingDate: params.bookingDate,
+					bookingAddress: { address: params.address.trim() },
+					serviceDescription: params.description.trim(),
+				},
+			});
+			return { offer: mapOffer(row), error: null };
+		} catch (e) {
+			return {
+				offer: null,
+				error: e instanceof Error ? e.message : "Failed to create offer",
+			};
+		}
 	}
 
 	const supabase = getSupabase();
@@ -158,6 +198,22 @@ export async function attachOfferToBooking(params: {
 	offerId: string;
 	bookingId: string;
 }): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/offers/${params.offerId}/attach-booking`, {
+				method: "POST",
+				auth: true,
+				body: { bookingId: params.bookingId },
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Failed to attach offer",
+			};
+		}
+	}
+
 	const supabase = getSupabase();
 	const rpc = await supabase.rpc("attach_service_offer_booking", {
 		p_offer_id: params.offerId,
@@ -183,6 +239,22 @@ export async function attachOfferToBooking(params: {
 export async function cancelCustomerOffer(
 	offerId: string,
 ): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/offers/${offerId}/cancel`, {
+				method: "POST",
+				auth: true,
+				body: {},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Cancel failed",
+			};
+		}
+	}
+
 	const { error } = await getSupabase()
 		.from("service_offer")
 		.update({
@@ -202,6 +274,24 @@ export async function cancelCustomerOffer(
 export async function fetchOfferByBookingId(
 	bookingId: string,
 ): Promise<{ offer: ServiceOffer | null; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<Record<string, unknown> | null>(
+				`/offers/by-booking/${bookingId}`,
+				{ auth: true },
+			);
+			return {
+				offer: row ? mapOffer(row) : null,
+				error: null,
+			};
+		} catch (e) {
+			return {
+				offer: null,
+				error: e instanceof Error ? e.message : "Failed to load offer",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("service_offer")
 		.select("*")

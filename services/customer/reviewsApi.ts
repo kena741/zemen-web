@@ -1,3 +1,5 @@
+import { apiFetch } from "@/lib/backend/client";
+import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 
 export type ServiceReview = {
@@ -47,6 +49,23 @@ function mapReview(row: Record<string, unknown>): ServiceReview {
 export async function fetchServiceReviews(
 	serviceId: string,
 ): Promise<{ reviews: ServiceReview[]; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const page = await apiFetch<
+				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
+			>("/reviews", {
+				query: { serviceId, limit: 50 },
+			});
+			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			return { reviews: rows.map(mapReview), error: null };
+		} catch (e) {
+			return {
+				reviews: [],
+				error: e instanceof Error ? e.message : "Failed to load reviews",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("review_customer")
 		.select("*")
@@ -94,9 +113,7 @@ export async function fetchServiceReviews(
 		const first = String(row.first_name ?? row.firstName ?? "").trim();
 		const last = String(row.last_name ?? row.lastName ?? "").trim();
 		const full = String(row.fullName ?? row.full_name ?? "").trim();
-		const userName = String(
-			row.user_name ?? row.userName ?? "",
-		).trim();
+		const userName = String(row.user_name ?? row.userName ?? "").trim();
 		return (
 			full ||
 			[first, last].filter(Boolean).join(" ").trim() ||
@@ -114,10 +131,7 @@ export async function fetchServiceReviews(
 	}
 
 	if (ids.length > 0) {
-		const byId = await getSupabase()
-			.from("customer")
-			.select("*")
-			.in("id", ids);
+		const byId = await getSupabase().from("customer").select("*").in("id", ids);
 		for (const row of byId.data ?? []) {
 			rememberCustomer(row as Record<string, unknown>);
 		}
@@ -134,7 +148,6 @@ export async function fetchServiceReviews(
 		}
 	}
 
-	// Booking rows are usually readable; use them when customer RLS hides names.
 	const stillNeedBooking = reviews.some(
 		(r) =>
 			!(r.customerName?.trim() ||
@@ -174,6 +187,24 @@ export async function fetchServiceReviews(
 export async function fetchReviewForBooking(
 	bookingId: string,
 ): Promise<{ review: ServiceReview | null; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<Record<string, unknown> | null>(
+				`/reviews/by-booking/${bookingId}`,
+				{ auth: true },
+			);
+			return {
+				review: row ? mapReview(row) : null,
+				error: null,
+			};
+		} catch (e) {
+			return {
+				review: null,
+				error: e instanceof Error ? e.message : "Failed to load review",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("review_customer")
 		.select("*")
@@ -210,8 +241,29 @@ export async function submitServiceReview(params: {
 	comment: string;
 }): Promise<{ ok: boolean; error: string | null }> {
 	const rating = Math.min(5, Math.max(1, Math.round(params.rating)));
+
+	if (isBackendMode()) {
+		try {
+			await apiFetch("/reviews", {
+				method: "POST",
+				auth: true,
+				body: {
+					serviceId: params.serviceId,
+					bookingId: params.bookingId,
+					rating,
+					comment: params.comment.trim(),
+				},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Failed to submit review",
+			};
+		}
+	}
+
 	const id = crypto.randomUUID();
-	// review_customer has no customerName column — names hydrate on read.
 	const payload: Record<string, unknown> = {
 		id,
 		rating: String(rating),

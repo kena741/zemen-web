@@ -28,15 +28,12 @@ export async function fetchBankMethods(params: {
 }): Promise<{ banks: BankMethod[]; error: string | null }> {
 	if (isBackendMode()) {
 		try {
-			const page = await apiFetch<
-				| { items?: Record<string, unknown>[]; data?: Record<string, unknown>[] }
-				| Record<string, unknown>[]
-			>("/wallet/payment-methods", { auth: true });
-			const rows = Array.isArray(page)
-				? page
-				: (page.items ?? page.data ?? []);
+			const rows = await apiFetch<Record<string, unknown>[]>(
+				"/providers/me/payment-methods",
+				{ auth: true },
+			);
 			return {
-				banks: rows.map((row) => mapApiBank(row)),
+				banks: (rows ?? []).map((row) => mapApiBank(row)),
 				error: null,
 			};
 		} catch (e) {
@@ -93,24 +90,33 @@ export async function saveBankMethod(params: {
 	const setAsDefault = params.setAsDefault ?? !params.id;
 
 	if (isBackendMode()) {
+		const body = {
+			methodType: "bank",
+			methodCode,
+			methodName,
+			bankName: bankName || null,
+			accountNumber,
+			holderName: params.holderName.trim(),
+			swiftCode: params.swiftCode?.trim() || null,
+			branchCity: params.branchCity?.trim() || null,
+			branchCountry: params.branchCountry?.trim() || null,
+			isDefault: setAsDefault,
+			isActive: true,
+		};
 		try {
-			await apiFetch("/wallet/payment-methods", {
-				method: "POST",
-				auth: true,
-				body: {
-					bankName: bankName || null,
-					accountNumber,
-					holderName: params.holderName.trim(),
-					swiftCode: params.swiftCode?.trim() || null,
-					branchCity: params.branchCity?.trim() || null,
-					branchCountry: params.branchCountry?.trim() || null,
-					methodType: "bank",
-					methodCode,
-					methodName,
-					isDefault: setAsDefault,
-					isActive: true,
-				},
-			});
+			if (params.id) {
+				await apiFetch(`/providers/me/payment-methods/${params.id}`, {
+					method: "PATCH",
+					auth: true,
+					body,
+				});
+			} else {
+				await apiFetch("/providers/me/payment-methods", {
+					method: "PUT",
+					auth: true,
+					body,
+				});
+			}
 			return { ok: true, error: null };
 		} catch (e) {
 			return {
@@ -184,7 +190,6 @@ export async function setDefaultBankMethod(params: {
 	bankId: string;
 }): Promise<{ ok: boolean; error: string | null }> {
 	if (isBackendMode()) {
-		// ponytail: wallet payment-methods API has no dedicated default PATCH; recreate via POST body.
 		try {
 			const { banks, error } = await fetchBankMethods({
 				authUserId: params.authUserId,
@@ -232,7 +237,7 @@ export async function deleteBankMethod(
 ): Promise<{ ok: boolean; error: string | null }> {
 	if (isBackendMode()) {
 		try {
-			await apiFetch(`/wallet/payment-methods/${bankId}`, {
+			await apiFetch(`/providers/me/payment-methods/${bankId}`, {
 				method: "DELETE",
 				auth: true,
 			});

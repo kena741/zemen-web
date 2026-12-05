@@ -1,3 +1,4 @@
+import { isBackendMode } from "@/lib/env";
 import { addBillingInterval } from "@/lib/recurring";
 import { getSupabase } from "@/lib/supabase/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -62,5 +63,8 @@ export async function advanceRecurringBookingPeriodClient(params: {
 	billingInterval?: string | null;
 	billingIntervalCount?: number | null;
 }): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		return { ok: true, error: null };
+	}
 	return advanceWithClient(getSupabase(), params);
 }

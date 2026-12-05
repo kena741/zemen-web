@@ -1,3 +1,5 @@
+import { apiFetch } from "@/lib/backend/client";
+import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 
 export interface CustomerServiceDetail {
@@ -9,6 +11,39 @@ export interface CustomerServiceDetail {
 	categoryId: string | null;
 	subCategoryId: string | null;
 	serviceImages: string[];
+}
+
+type SavedServicesPayload = {
+	customerId?: string;
+	serviceDetailsList?: Record<string, unknown>[];
+};
+
+function mapSavedDetail(
+	row: Record<string, unknown>,
+	customerServiceId = "",
+): CustomerServiceDetail {
+	const imagesRaw = row.serviceImage ?? row.service_image ?? row.service_images;
+	const images = Array.isArray(imagesRaw) ? imagesRaw.map(String) : [];
+	return {
+		id: String(row.id ?? ""),
+		customerServiceId,
+		serviceName: String(row.serviceName ?? row.service_name ?? ""),
+		description: String(row.description ?? ""),
+		price: Number(row.price ?? 0) || 0,
+		categoryId:
+			row.categoryId != null
+				? String(row.categoryId)
+				: row.category_id != null
+					? String(row.category_id)
+					: null,
+		subCategoryId:
+			row.subCategoryId != null
+				? String(row.subCategoryId)
+				: row.sub_category_id != null
+					? String(row.sub_category_id)
+					: null,
+		serviceImages: images,
+	};
 }
 
 async function ensureCustomerServiceParent(
@@ -30,7 +65,10 @@ async function ensureCustomerServiceParent(
 		.single();
 
 	if (error || !inserted) {
-		return { parentId: null, error: error?.message ?? "Could not create service list" };
+		return {
+			parentId: null,
+			error: error?.message ?? "Could not create service list",
+		};
 	}
 	return { parentId: String(inserted.id), error: null };
 }
@@ -38,6 +76,27 @@ async function ensureCustomerServiceParent(
 export async function fetchCustomerServiceDetails(
 	customerId: string,
 ): Promise<{ services: CustomerServiceDetail[]; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const payload = await apiFetch<SavedServicesPayload>(
+				"/customers/me/service-details",
+				{ auth: true },
+			);
+			const list = payload.serviceDetailsList ?? [];
+			return {
+				services: list.map((row) =>
+					mapSavedDetail(row, String(payload.customerId ?? customerId)),
+				),
+				error: null,
+			};
+		} catch (e) {
+			return {
+				services: [],
+				error: e instanceof Error ? e.message : "Failed to load services",
+			};
+		}
+	}
+
 	const parent = await ensureCustomerServiceParent(customerId);
 	if (!parent.parentId) return { services: [], error: parent.error };
 
@@ -79,6 +138,46 @@ export async function upsertCustomerServiceDetail(params: {
 	subCategoryId?: string;
 	serviceImages?: string[];
 }): Promise<{ id: string | null; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const current = await fetchCustomerServiceDetails(params.customerId);
+			if (current.error) return { id: null, error: current.error };
+			const id = params.id?.trim() || crypto.randomUUID();
+			const next = current.services.filter((s) => s.id !== id);
+			next.unshift({
+				id,
+				customerServiceId: params.customerId,
+				serviceName: params.serviceName.trim(),
+				description: params.description.trim(),
+				price: params.price,
+				categoryId: params.categoryId ?? null,
+				subCategoryId: params.subCategoryId ?? null,
+				serviceImages: params.serviceImages ?? [],
+			});
+			await apiFetch("/customers/me/service-details", {
+				method: "PUT",
+				auth: true,
+				body: {
+					serviceDetailsList: next.map((s) => ({
+						id: s.id,
+						serviceName: s.serviceName,
+						description: s.description,
+						price: s.price,
+						serviceImage: s.serviceImages,
+						categoryId: s.categoryId,
+						subCategoryId: s.subCategoryId,
+					})),
+				},
+			});
+			return { id, error: null };
+		} catch (e) {
+			return {
+				id: null,
+				error: e instanceof Error ? e.message : "Failed to save service",
+			};
+		}
+	}
+
 	const parent = await ensureCustomerServiceParent(params.customerId);
 	if (!parent.parentId) return { id: null, error: parent.error };
 
@@ -106,6 +205,21 @@ export async function upsertCustomerServiceDetail(params: {
 export async function deleteCustomerServiceDetail(
 	id: string,
 ): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/customers/me/service-details/${id}`, {
+				method: "DELETE",
+				auth: true,
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Delete failed",
+			};
+		}
+	}
+
 	const { error } = await getSupabase()
 		.from("customer_service_details")
 		.delete()
@@ -118,6 +232,26 @@ export async function uploadCustomerServiceImage(params: {
 	customerId: string;
 	file: File;
 }): Promise<{ url: string | null; error: string | null }> {
+	if (isBackendMode()) {
+		const form = new FormData();
+		form.append("file", params.file);
+		form.append("folder", `customer-services/${params.customerId}`);
+		try {
+			const uploaded = await apiFetch<{ url?: string; publicUrl?: string }>(
+				"/storage/upload",
+				{ method: "POST", auth: true, formData: form },
+			);
+			const url = uploaded.url ?? uploaded.publicUrl;
+			if (!url) return { url: null, error: "Upload returned no URL" };
+			return { url: String(url), error: null };
+		} catch (e) {
+			return {
+				url: null,
+				error: e instanceof Error ? e.message : "Upload failed",
+			};
+		}
+	}
+
 	const ext = params.file.name.split(".").pop() || "jpg";
 	const path = `customer-services/${params.customerId}/${Date.now()}.${ext}`;
 	const { error } = await getSupabase()

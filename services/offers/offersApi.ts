@@ -120,7 +120,7 @@ export async function fetchProviderOffers(
 		try {
 			const page = await apiFetch<
 				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
-			>("/offers", { auth: true });
+			>("/offers", { auth: true, query: { as: "provider" } });
 			const rows = Array.isArray(page) ? page : (page.items ?? []);
 			return { offers: rows.map((r) => mapOffer(r)), error: null };
 		} catch (e) {

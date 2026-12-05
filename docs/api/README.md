@@ -20,6 +20,8 @@ curl -sS "$STAGING_API/openapi.json" -o docs/api/openapi-staging.json
 
 Last pulled staging OpenAPI: 270 paths (auth role login `/auth/login/customer|provider`, jobs bid/upsert, `/config/settings/{id}`, `/bookings/recurring-cycle-due/scan`).
 
+FE sync (staging/`DATA_MODE=backend`): provider profile/docs/company/banks, customer reviews/offers/saved-services, contact/policy/recurring, accept-bid, recurring scan. Still intentional gaps: public blog (admin-only APIs), payment methods forced Telebirr-only, pay-verify hybrid admin routes.
+
 ## Production frontend flip gate
 
 Do **not** set `NEXT_PUBLIC_DATA_MODE=backend` on production until prod OpenAPI includes:
