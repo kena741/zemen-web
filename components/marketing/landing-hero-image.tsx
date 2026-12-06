@@ -12,8 +12,8 @@ export function LandingHeroImage() {
 			preload
 			fetchPriority="high"
 			quality={70}
-			sizes="(max-width: 768px) 100vw, (max-width: 1280px) 100vw, 1280px"
-			className="object-cover object-[center_35%] md:object-center"
+			sizes="(max-width: 640px) 1px, (max-width: 1024px) 448px, 600px"
+			className="object-contain mix-blend-multiply"
 		/>
 	);
 }

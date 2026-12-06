@@ -109,7 +109,7 @@ export function AboutPage() {
 					aria-hidden
 					className="pointer-events-none absolute -bottom-28 -left-20 size-72 rounded-full bg-[#c8e6b8]/50 blur-3xl"
 				/>
-				<div className="relative mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+				<div className="relative mx-auto max-w-[1200px] px-4 py-16 sm:px-6 sm:py-20">
 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
 						About {BRAND_NAME}
 					</p>
@@ -168,7 +168,7 @@ export function AboutPage() {
 
 			{/* Opening story + imagery */}
 			<section className="bg-white py-14 sm:py-16">
-				<div className="mx-auto grid max-w-6xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-14">
+				<div className="mx-auto grid max-w-[1200px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-14">
 					<div>
 						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
 							Where did {BRAND_NAME} begin?
@@ -216,7 +216,7 @@ export function AboutPage() {
 
 			{/* Why trust */}
 			<section className="border-y border-primary/8 bg-[#f4f8f1] py-14 sm:py-16">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
 						Why trust {BRAND_NAME}?
 					</p>
@@ -249,7 +249,7 @@ export function AboutPage() {
 				id="mission"
 				className="scroll-mt-20 bg-white py-14 sm:py-16"
 			>
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
 						What are we here to change?
 					</p>
@@ -301,7 +301,7 @@ export function AboutPage() {
 				id="story"
 				className="scroll-mt-20 bg-[#eef5ea] py-14 sm:py-16"
 			>
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
 						Our Story
 					</p>
@@ -336,7 +336,7 @@ export function AboutPage() {
 
 			{/* Team / responsibility */}
 			<section className="bg-white py-14 sm:py-16">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
 						Who is responsible for the experience?
 					</p>
@@ -380,7 +380,7 @@ export function AboutPage() {
 				id="office"
 				className="scroll-mt-20 border-t border-primary/8 bg-[#f4f8f1] py-14 sm:py-16"
 			>
-				<div className="mx-auto grid max-w-6xl items-center gap-8 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:gap-12">
+				<div className="mx-auto grid max-w-[1200px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:gap-12">
 					<div>
 						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
 							Visit us
@@ -445,7 +445,7 @@ export function AboutPage() {
 
 			{/* CTA */}
 			<section className="px-4 pb-14 sm:px-6 sm:pb-16">
-				<div className="mx-auto max-w-6xl overflow-hidden rounded-[1.75rem] bg-primary px-6 py-10 text-primary-foreground sm:px-10 sm:py-12">
+				<div className="mx-auto max-w-[1200px] overflow-hidden rounded-[1.75rem] bg-primary px-6 py-10 text-primary-foreground sm:px-10 sm:py-12">
 					<div className="max-w-xl">
 						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary-foreground/70">
 							Ready to experience {BRAND_NAME}?

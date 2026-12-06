@@ -90,7 +90,7 @@ export function BlogIndexPage({ posts }: { posts: PublicBlogPost[] }) {
 					className="pointer-events-none absolute inset-x-0 top-0 h-[28rem] bg-[radial-gradient(ellipse_at_top,_#e8f5e3_0%,_#f4f8f1_55%,_transparent_80%)]"
 				/>
 
-				<div className="relative mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+				<div className="relative mx-auto max-w-[1200px] px-4 py-14 sm:px-6 sm:py-20">
 					<header className="max-w-2xl">
 						<p className="text-xs font-semibold tracking-[0.14em] text-[#1f5a0b] uppercase">
 							{BRAND_NAME} Blog

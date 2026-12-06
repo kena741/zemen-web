@@ -95,7 +95,7 @@ function ConsentBanner() {
 		<div
 			role="region"
 			aria-label="Analytics consent"
-			className="fixed inset-x-3 bottom-3 z-50 rounded-2xl bg-white p-4 text-sm text-[#0f1a0c] shadow-[0_14px_40px_rgba(23,67,9,0.18)] ring-1 ring-black/5 sm:right-auto sm:left-4 sm:max-w-sm"
+			className="fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-50 rounded-2xl bg-white p-4 md:bottom-3 text-sm text-[#0f1a0c] shadow-[0_14px_40px_rgba(23,67,9,0.18)] ring-1 ring-black/5 sm:right-auto sm:left-4 sm:max-w-sm"
 		>
 			<p className="leading-snug text-[#52634c]">
 				We use Microsoft Clarity to see how visitors use this site (heatmaps and session recordings)

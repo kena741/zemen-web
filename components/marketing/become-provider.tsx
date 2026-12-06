@@ -82,7 +82,7 @@ export function BecomeProviderView() {
 			<JsonLd data={faqJsonLd(FAQS) ?? {}} />
 
 			<section className="bg-[#eef5ea] py-12 sm:py-16">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<MarketingBreadcrumbs
 						items={[{ label: "Home", href: "/" }, { label: "Become a provider" }]}
 					/>
@@ -116,7 +116,7 @@ export function BecomeProviderView() {
 			</section>
 
 			<section className="bg-white py-12 sm:py-14">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 						How to join, step by step
 					</h2>
@@ -140,7 +140,7 @@ export function BecomeProviderView() {
 			</section>
 
 			<section className="bg-[#f4f8f1] py-12 sm:py-14">
-				<div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-2">
+				<div className="mx-auto grid max-w-[1200px] gap-10 px-4 sm:px-6 lg:grid-cols-2">
 					<div>
 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 							What you need

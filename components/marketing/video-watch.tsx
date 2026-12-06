@@ -38,7 +38,7 @@ export function VideoWatchView({ video }: { video: ServiceVideo }) {
 			/>
 
 			<section className="bg-[#eef5ea] py-10 sm:py-14">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<MarketingBreadcrumbs
 						items={[
 							{ label: "Home", href: "/" },
