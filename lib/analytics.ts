@@ -5,7 +5,10 @@ type GtagParams = Record<string, string | number | boolean | undefined>;
 
 declare global {
 	interface Window {
-		gtag?: (command: "event" | "config" | "js", target: string | Date, params?: GtagParams) => void;
+		gtag?: {
+			(command: "event" | "config" | "js", target: string | Date, params?: GtagParams): void;
+			(command: "set", params: Record<string, unknown>): void;
+		};
 	}
 }
 
@@ -14,6 +17,33 @@ export function trackEvent(name: string, params: GtagParams = {}) {
 	if (typeof window === "undefined" || !window.gtag) return;
 	window.gtag("event", name, params);
 }
+
+/**
+ * Ties later GA4 hits to the signed-in account (GA4 User-ID), so one person
+ * is counted once across the website and the mobile app, which sends the same
+ * Supabase user id. Pass `null` on sign-out. The id is an opaque UUID, never
+ * an email or phone number.
+ */
+export function setAnalyticsUser(userId: string | null, role?: "customer" | "provider") {
+	if (typeof window === "undefined" || !GA_MEASUREMENT_ID) return;
+	const call = ++analyticsUserCall;
+	const apply = (attempt: number) => {
+		// A newer sign-in/sign-out superseded this one.
+		if (call !== analyticsUserCall) return;
+		if (!window.gtag) {
+			// gtag.js loads after hydration; the session can be restored first.
+			if (attempt < 20) window.setTimeout(() => apply(attempt + 1), 500);
+			return;
+		}
+		window.gtag("set", {
+			user_id: userId,
+			user_properties: { user_role: userId ? (role ?? null) : null },
+		});
+	};
+	apply(0);
+}
+
+let analyticsUserCall = 0;
 
 /* ---------------------------------------------------------------- Clarity */
 
