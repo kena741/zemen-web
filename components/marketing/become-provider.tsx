@@ -84,7 +84,7 @@ export function BecomeProviderView() {
 			<section className="bg-[#eef5ea] py-12 sm:py-16">
 				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<MarketingBreadcrumbs
-						items={[{ label: "Home", href: "/" }, { label: "Become a provider" }]}
+						items={[{ label: "Home", href: "/home" }, { label: "Become a provider" }]}
 					/>
 					<h1 className="mt-4 max-w-3xl text-[clamp(2rem,4.4vw,3.25rem)] font-bold leading-[1.05] tracking-[-0.03em] text-[#0f1a0c] text-balance">
 						Become a service provider in Addis Ababa

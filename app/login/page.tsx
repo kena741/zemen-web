@@ -35,9 +35,16 @@ function LoginForm() {
 		loginPending,
 		error: authError,
 		user,
-		mode,
+		mode: storedMode,
 		setMode,
 	} = useAuth();
+	const requestedMode = searchParams.get("mode");
+	const [selectedMode, setLocalMode] = useState<AppMode | null>(null);
+	const mode =
+		selectedMode ??
+		(requestedMode === "provider" || requestedMode === "service"
+			? requestedMode
+			: storedMode);
 	const [emailOrPhone, setEmailOrPhone] = useState("");
 	const [password, setPassword] = useState("");
 	const [showPassword, setShowPassword] = useState(false);
@@ -69,7 +76,7 @@ function LoginForm() {
 		if (!user) return;
 		clearGuestBrowse();
 		const dest =
-			nextPath && nextPath.startsWith("/")
+			nextPath && nextPath.startsWith("/") && nextPath !== "/"
 				? nextPath
 				: homePathForMode(user.mode);
 		router.replace(dest);
@@ -113,13 +120,17 @@ function LoginForm() {
 		}
 		clearGuestBrowse();
 		const dest =
-			nextPath && nextPath.startsWith("/") && mode === "service"
+			nextPath &&
+			nextPath.startsWith("/") &&
+			nextPath !== "/" &&
+			mode === "service"
 				? nextPath
 				: homePathForMode(mode);
 		router.push(dest);
 	}
 
 	function selectMode(next: AppMode) {
+		setLocalMode(next);
 		setMode(next);
 		setError("");
 	}
@@ -127,7 +138,7 @@ function LoginForm() {
 	function continueAsGuest() {
 		enableGuestBrowse();
 		setMode("service");
-		router.push("/");
+		router.push("/service");
 	}
 
 	return (

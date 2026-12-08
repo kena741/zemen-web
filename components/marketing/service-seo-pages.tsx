@@ -132,7 +132,7 @@ export function ServicesHubView({
 	categories: PublicCategory[];
 }) {
 	const crumbs = [
-		{ label: "Home", href: "/" },
+		{ label: "Home", href: "/home" },
 		{ label: "Services" },
 	];
 
@@ -250,7 +250,7 @@ export function ServiceCategoryView({
 }) {
 	const path = `/services/${category.slug}`;
 	const crumbs = [
-		{ label: "Home", href: "/" },
+		{ label: "Home", href: "/home" },
 		{ label: "Services", href: "/services" },
 		{ label: category.categoryName },
 	];
@@ -528,7 +528,7 @@ export function ServiceSubCategoryView({
 }) {
 	const path = `/services/${category.slug}/${subcategory.slug}`;
 	const crumbs = [
-		{ label: "Home", href: "/" },
+		{ label: "Home", href: "/home" },
 		{ label: "Services", href: "/services" },
 		{ label: category.categoryName, href: `/services/${category.slug}` },
 		{ label: subcategory.subCategoryName },
@@ -901,7 +901,7 @@ export function LocationAddisView({
 				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<MarketingBreadcrumbs
 						items={[
-							{ label: "Home", href: "/" },
+							{ label: "Home", href: "/home" },
 							{ label: "Addis Ababa" },
 						]}
 					/>

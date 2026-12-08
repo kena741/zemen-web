@@ -29,7 +29,7 @@ export default function CustomerInboxPage() {
 			emptyTitle={t("inboxEmpty")}
 			emptyHint={t("inboxEmptyHint")}
 			mediaLabel={t("inboxMedia")}
-			backSlot={<ProfileBackLink href="/" label={t("navHome")} />}
+			backSlot={<ProfileBackLink href="/service" label={t("navHome")} />}
 		/>
 	);
 }

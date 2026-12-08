@@ -85,7 +85,7 @@ export function ServiceAppLayout({
 		<div className="min-h-app bg-app-bg">
 			<header className="sticky top-0 z-30 hidden border-b border-border/60 bg-white/90 backdrop-blur-md md:block">
 				<div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3">
-					<Link href="/" className="flex items-center gap-2.5">
+					<Link href="/service" className="flex items-center gap-2.5">
 						<Image
 							src={appIcon}
 							alt=""

@@ -41,7 +41,7 @@ export function VideoWatchView({ video }: { video: ServiceVideo }) {
 				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<MarketingBreadcrumbs
 						items={[
-							{ label: "Home", href: "/" },
+							{ label: "Home", href: "/home" },
 							{ label: video.serviceLabel, href: video.servicePath },
 							{ label: "Video" },
 						]}

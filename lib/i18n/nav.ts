@@ -49,7 +49,7 @@ export interface ServiceTabItem extends NavItemWithLabel {
 export function useServiceTabNavItems(guest = false): ServiceTabItem[] {
 	const { t } = useLocale();
 	const items: Omit<ServiceTabItem, "label">[] = [
-		{ key: "home", href: "/", labelKey: "navHome", icon: HomeIcon, match: ["/service"] },
+		{ key: "home", href: "/service", labelKey: "navHome", icon: HomeIcon, match: ["/"] },
 		{
 			key: "services",
 			href: "/service/services",
