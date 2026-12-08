@@ -406,7 +406,7 @@
   }
 
   .blog-prose {
-    max-width: 42rem;
+    max-width: 46rem;
     color: #2a3a26;
     font-size: 1.125rem;
     line-height: 1.8;
@@ -415,6 +415,28 @@
 
   .blog-prose > * + * {
     margin-top: 1.35em;
+  }
+
+  /* Amharic (Ge'ez script): system Ethiopic faces, looser leading, no negative tracking. */
+  :lang(am) .blog-prose,
+  .blog-prose:lang(am),
+  .blog-title:lang(am) {
+    font-family: var(--font-sans-app), "Noto Sans Ethiopic", Kefa, Nyala, "Abyssinica SIL", sans-serif;
+    letter-spacing: 0;
+  }
+
+  .blog-prose:lang(am) {
+    line-height: 1.95;
+  }
+
+  .blog-prose:lang(am) h2,
+  .blog-prose:lang(am) h3 {
+    letter-spacing: 0;
+    line-height: 1.5;
+  }
+
+  .blog-title:lang(am) {
+    line-height: 1.35;
   }
 
   .blog-prose > :first-child {
