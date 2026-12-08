@@ -1,18 +1,26 @@
 import Image from "next/image";
 import Link from "next/link";
 import {
-	ArrowDownIcon,
 	ArrowRightIcon,
-	CheckIcon,
+	BadgeCheckIcon,
+	BriefcaseBusinessIcon,
+	ClipboardCheckIcon,
+	ClockIcon,
+	EyeIcon,
+	FileCheckIcon,
+	HeadsetIcon,
+	IdCardIcon,
 	MapPinIcon,
 	NavigationIcon,
 	PhoneIcon,
+	ShieldCheckIcon,
+	StethoscopeIcon,
+	UsersIcon,
+	type LucideIcon,
 } from "lucide-react";
 
-import marketing1 from "@/assets/images/optimized/why_1.jpg";
-import marketing2 from "@/assets/images/optimized/why_2.jpg";
-import marketing3 from "@/assets/images/optimized/why_3.jpg";
-import marketing4 from "@/assets/images/optimized/why_4.jpg";
+import teamPhoto from "@/assets/images/optimized/why_1.jpg";
+import homePhoto from "@/assets/images/optimized/why_2.jpg";
 import { buttonVariants } from "@/components/ui/button";
 import { OfficeMap } from "@/components/marketing/office-map";
 import { MarketingShell } from "@/components/marketing/site-chrome";
@@ -20,410 +28,358 @@ import { BRAND_NAME } from "@/lib/brand";
 import { OFFICE, SHORT_CODE, TRUST_STATS, WHATSAPP_URL } from "@/lib/marketing";
 import { cn } from "@/lib/utils";
 
-const ABOUT_IMAGES = [
-	{ image: marketing1, alt: "Zemen Service home professionals in Addis Ababa" },
-	{ image: marketing2, alt: "Verified domestic help and care in Addis Ababa" },
-	{ image: marketing3, alt: "Home repair and maintenance with Zemen Service" },
-	{ image: marketing4, alt: "Premium cleaning services in Addis Ababa, Ethiopia" },
+type IconItem = { icon: LucideIcon; title: string; desc?: string };
+
+/** Merges the old mission, standards and customer-experience blocks. */
+const COMMITMENTS: IconItem[] = [
+	{
+		icon: BadgeCheckIcon,
+		title: "Professional Service",
+		desc: "The same checks for every provider.",
+	},
+	{
+		icon: ShieldCheckIcon,
+		title: "Customer Safety",
+		desc: "Verified providers and escrow payments.",
+	},
+	{
+		icon: HeadsetIcon,
+		title: "Reliable Support",
+		desc: "Help by phone, chat and app, with follow-up.",
+	},
+];
+
+/** The vetting process as practiced today (same steps as the home page). */
+const VERIFICATION: IconItem[] = [
+	{ icon: IdCardIcon, title: "Identity verification" },
+	{ icon: FileCheckIcon, title: "Document verification" },
+	{ icon: ClipboardCheckIcon, title: "Skills assessment" },
+	{ icon: BriefcaseBusinessIcon, title: "Experience verification" },
+	{ icon: StethoscopeIcon, title: "Medical checks, where required" },
+	{ icon: EyeIcon, title: "Ongoing supervision" },
+];
+
+/** Milestones from the existing company story. No dates: none are published. */
+const JOURNEY = [
+	{
+		title: "The Beginning",
+		body: "Finding reliable help at home in Addis Ababa shouldn't feel like a gamble.",
+	},
+	{
+		title: "Building Our Provider Network",
+		body: "Cleaners, cooks, nannies, plumbers, electricians and more joined one platform.",
+	},
+	{
+		title: "Launching Our Digital Platform",
+		body: "Booking moved to our app, website and call center.",
+	},
+	{
+		title: "Improving Customer Experience",
+		body: "Customers asked for reliable quality and support when things go wrong.",
+	},
+	{
+		title: "Where We Are Today",
+		body: `${TRUST_STATS[0].value} years, ${TRUST_STATS[1].value} service providers and ${TRUST_STATS[2].value} services delivered across Addis Ababa.`,
+	},
 ] as const;
 
-const TRUST_POINTS = [
+/** Teams named in the existing company copy; no individual profiles. */
+const TEAMS: IconItem[] = [
 	{
-		label: "Verified",
-		title: "Identity & documents checked",
-		desc: "We confirm who each provider is before they can take jobs.",
+		icon: HeadsetIcon,
+		title: "Customer Support",
+		desc: `Answers ${SHORT_CODE}, WhatsApp and Telegram.`,
 	},
 	{
-		label: "Trained",
-		title: "Training & experience verified",
-		desc: "Documented training or work history is reviewed for fit.",
+		icon: BadgeCheckIcon,
+		title: "Provider Verification",
+		desc: "Checks every provider before approval.",
 	},
 	{
-		label: "Supported",
-		title: "Supervised on the job",
-		desc: "We keep monitoring performance and gathering feedback after placement.",
+		icon: UsersIcon,
+		title: "Operations",
+		desc: "Runs bookings and payments.",
 	},
 	{
-		label: "Guaranteed",
-		title: "Satisfaction on every visit",
-		desc: "Easy booking, dedicated support, and a clear path when something needs attention.",
+		icon: EyeIcon,
+		title: "Service Supervision",
+		desc: "Follows performance after placement.",
 	},
-] as const;
+];
 
-const PRINCIPLES = [
-	{
-		eyebrow: "1 Standard",
-		title: "The same care, every time.",
-		desc: "Every provider is vetted against the same checks: identity, documents, skills, and relevant experience.",
-	},
-	{
-		eyebrow: "1 Experience",
-		title: "Clear from booking to finish.",
-		desc: "Book on the app, website, or call center. Pricing, communication, and follow-up stay consistent.",
-	},
-	{
-		eyebrow: "1 Customer",
-		title: "Your home comes first.",
-		desc: "Dedicated support and post-service follow-up so you always know who to call when you need help.",
-	},
-] as const;
-
-const STORY = [
-	{
-		title: "Where it began",
-		question: "Why build Zemen Service?",
-		body: "Finding reliable people for home work in Addis Ababa should not feel like a gamble. Zemen Service started to make quality local services easier to access and more dependable to use.",
-	},
-	{
-		title: "Building the network",
-		question: "How did we grow?",
-		body: "We registered providers across plumbing, electrical, painting, cooking, cleaning, and more, then brought them onto one platform customers could trust.",
-	},
-	{
-		title: "Going mobile & web",
-		question: "How do people book?",
-		body: "Customers book through our app, website, or call center. Providers manage jobs in the same Zemen ecosystem.",
-	},
-	{
-		title: "Learning what trust means",
-		question: "What did customers teach us?",
-		body: "People do not simply need more choices. They need quality they can rely on, people they can trust in their home, and support when something does not go as expected.",
-	},
-	{
-		title: "Focusing the promise",
-		question: "Where are we today?",
-		body: "With 1.5+ years of experience, 5k+ providers, and over 10k services delivered, we carefully vet and upskill trusted professionals for cleaning, cooking, babysitting, housemaid support, and skilled home services across Addis Ababa—with satisfaction support on every visit.",
-	},
-] as const;
+const CONTAINER = "mx-auto max-w-[1200px] px-4 sm:px-6";
+const SECTION = "scroll-mt-20 py-12 lg:py-20";
+const LABEL = "text-sm font-semibold uppercase tracking-[0.12em] text-primary";
+const HEADING =
+	"text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-[#0f1a0c] text-balance";
+const BODY = "text-[17px] leading-relaxed text-[#3d5240]";
 
 export function AboutPage() {
 	return (
 		<MarketingShell active="about">
-			{/* Hero */}
-			<section className="relative overflow-hidden bg-[#eef5ea]">
+			{/* ── Hero ── */}
+			<section className="bg-white">
 				<div
-					aria-hidden
-					className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-primary/10 blur-3xl"
-				/>
-				<div
-					aria-hidden
-					className="pointer-events-none absolute -bottom-28 -left-20 size-72 rounded-full bg-[#c8e6b8]/50 blur-3xl"
-				/>
-				<div className="relative mx-auto max-w-[1200px] px-4 py-16 sm:px-6 sm:py-20">
-					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-						About {BRAND_NAME}
-					</p>
-					<h1 className="mt-4 max-w-3xl text-[clamp(2rem,5vw,3.25rem)] font-bold tracking-tight text-[#0f1a0c]">
-						Premium home services in Addis Ababa, built on trust
-					</h1>
-					<p className="mt-4 max-w-2xl text-lg font-medium text-[#142610]">
-						What would it feel like to know your home is in good hands?
-					</p>
-					<p className="mt-5 max-w-2xl text-[16px] leading-relaxed text-[#3d5240]">
-						At {BRAND_NAME}, good service is more than getting the job done. It
-						is about feeling confident in who you welcome into your home,
-						knowing what to expect, and having support when you need it. With{" "}
-						{TRUST_STATS[0].value} years of experience, {TRUST_STATS[1].value}{" "}
-						providers, and {TRUST_STATS[2].value} services delivered across Addis
-						Ababa, we keep that promise practical.
-					</p>
-					<dl className="mt-8 grid max-w-xl grid-cols-3 gap-3">
-						{TRUST_STATS.map((stat) => (
-							<div
-								key={stat.label}
-								className="rounded-2xl bg-white/80 px-3 py-3 text-center ring-1 ring-black/5"
-							>
-								<dt className="text-lg font-bold tabular-nums text-primary sm:text-xl">
-									{stat.value}
-								</dt>
-								<dd className="mt-0.5 text-[11px] leading-snug text-[#52634c] sm:text-xs">
-									{stat.label}
-								</dd>
-							</div>
-						))}
-					</dl>
-					<div className="mt-8 flex flex-wrap gap-3">
-						<a
-							href="#mission"
-							className={cn(
-								buttonVariants({ size: "lg" }),
-								"h-11 rounded-full px-6",
-							)}
-						>
-							Our Mission
-							<ArrowDownIcon className="ml-1.5 size-4" />
-						</a>
-						<a
-							href="#story"
-							className={cn(
-								buttonVariants({ variant: "outline", size: "lg" }),
-								"h-11 rounded-full border-primary/25 bg-white/80 px-6",
-							)}
-						>
-							Our Story
-						</a>
-					</div>
-				</div>
-			</section>
-
-			{/* Opening story + imagery */}
-			<section className="bg-white py-14 sm:py-16">
-				<div className="mx-auto grid max-w-[1200px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-14">
+					className={cn(
+						CONTAINER,
+						"grid items-center gap-8 py-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14 lg:py-16",
+					)}
+				>
 					<div>
-						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-							Where did {BRAND_NAME} begin?
-						</p>
-						<h2 className="mt-3 text-[clamp(1.6rem,3.5vw,2.2rem)] font-bold tracking-tight text-[#0f1a0c]">
-							It started with a simple need for reliable help.
-						</h2>
-						<p className="mt-4 text-[15px] leading-relaxed text-[#3d5240]">
-							Finding dependable people for home services should not mean
-							asking around endlessly or hoping for the best. That need became
-							the beginning of {BRAND_NAME}: a marketplace built to make quality
-							services easier to access and more dependable to use.
-						</p>
-						<p className="mt-4 text-[15px] leading-relaxed text-[#3d5240]">
-							Over time we learned that customers do not simply need more
-							choices.{" "}
-							<span className="font-semibold text-[#142610]">
-								They need quality they can rely on, people they can trust, and
-								support when something does not go as expected.
+						<p className={LABEL}>About {BRAND_NAME}</p>
+						<h1 className="mt-4">
+							<span className="block text-[clamp(2.4rem,5vw,3.75rem)] font-bold leading-[1.05] tracking-[-0.035em] text-primary text-balance">
+								Your Home. Our Responsibility.
+							</span>{" "}
+							<span className="mt-3 block text-[clamp(1.15rem,2vw,1.4rem)] font-semibold tracking-tight text-[#0f1a0c]">
+								Home services in Addis Ababa, built on trust
 							</span>
+						</h1>
+						<p className={cn(BODY, "mt-4 max-w-xl")}>
+							{BRAND_NAME} connects families and businesses in Addis Ababa with
+							verified, skilled professionals they can trust.
 						</p>
-					</div>
-					<div className="grid grid-cols-2 gap-3">
-						{ABOUT_IMAGES.map((img, i) => (
-							<div
-								key={img.alt}
+						<div className="mt-8 flex gap-3">
+							<Link
+								href="/services"
 								className={cn(
-									"relative overflow-hidden rounded-2xl bg-[#e8f5e3]",
-									i % 2 === 1 ? "mt-6" : "",
-									"aspect-[4/5]",
+									buttonVariants({ size: "lg" }),
+									"h-12 flex-1 rounded-full px-5 text-base sm:flex-none sm:px-7",
 								)}
 							>
-								<Image
-									src={img.image}
-									alt={img.alt}
-									fill
-									sizes="(max-width: 1024px) 45vw, 260px"
-									className="object-cover"
-								/>
-							</div>
-						))}
-					</div>
-				</div>
-			</section>
-
-			{/* Why trust */}
-			<section className="border-y border-primary/8 bg-[#f4f8f1] py-14 sm:py-16">
-				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
-					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-						Why trust {BRAND_NAME}?
-					</p>
-					<h2 className="mt-2 max-w-xl text-[clamp(1.6rem,3.5vw,2.2rem)] font-bold tracking-tight text-[#0f1a0c]">
-						Vetting that does not stop at hiring
-					</h2>
-					<div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-						{TRUST_POINTS.map((item) => (
-							<div
-								key={item.label}
-								className="rounded-2xl bg-white p-5 shadow-[0_6px_24px_rgba(23,67,9,0.06)] ring-1 ring-black/5"
+								Explore Services
+								<ArrowRightIcon className="ml-1.5 size-4" aria-hidden />
+							</Link>
+							<a
+								href="#story"
+								className={cn(
+									buttonVariants({ variant: "outline", size: "lg" }),
+									"h-12 flex-1 rounded-full border-primary/25 bg-white px-5 text-base text-primary sm:flex-none sm:px-7",
+								)}
 							>
-								<p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
-									{item.label}
-								</p>
-								<p className="mt-2 text-[15px] font-semibold text-[#0f1a0c]">
-									{item.title}
-								</p>
-								<p className="mt-1.5 text-sm leading-relaxed text-[#52634c]">
-									{item.desc}
-								</p>
-							</div>
-						))}
-					</div>
-				</div>
-			</section>
-
-			{/* Mission */}
-			<section
-				id="mission"
-				className="scroll-mt-20 bg-white py-14 sm:py-16"
-			>
-				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
-					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-						What are we here to change?
-					</p>
-					<h2 className="mt-2 max-w-2xl text-[clamp(1.6rem,3.5vw,2.2rem)] font-bold tracking-tight text-[#0f1a0c]">
-						Raise the standard of home services in Ethiopia
-					</h2>
-					<p className="mt-5 max-w-2xl text-[15px] leading-relaxed text-[#3d5240]">
-						{BRAND_NAME} connects households with vetted local professionals so
-						customers can confidently welcome help into their homes, and skilled
-						providers can build meaningful work with clear bookings and support.
-					</p>
-					<p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-[#3d5240]">
-						Through cleaning, cooking, babysitting, and skilled trades, we put
-						quality, care, professionalism, and reliability into practice every
-						day.
-					</p>
-
-					<div className="mt-10">
-						<p className="text-sm font-semibold text-[#142610]">
-							How do we hold ourselves to that standard?
-						</p>
-						<p className="mt-1 text-sm text-[#52634c]">
-							Our promise for service excellence:
-						</p>
-						<div className="mt-6 grid gap-4 md:grid-cols-3">
-							{PRINCIPLES.map((p) => (
-								<div
-									key={p.eyebrow}
-									className="rounded-2xl border border-primary/10 bg-[#f7faf5] p-6"
-								>
-									<p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">
-										{p.eyebrow}
-									</p>
-									<h3 className="mt-3 text-lg font-bold tracking-tight text-[#0f1a0c]">
-										{p.title}
-									</h3>
-									<p className="mt-2 text-sm leading-relaxed text-[#52634c]">
-										{p.desc}
-									</p>
-								</div>
-							))}
+								Our Story
+							</a>
 						</div>
 					</div>
+					<figure className="relative aspect-[5/4] overflow-hidden rounded-2xl bg-[#174309] lg:aspect-[4/3]">
+						<Image
+							src={teamPhoto}
+							alt="Zemen Service professionals in uniform: technicians, a nanny, a cook and a painter"
+							fill
+							priority
+							quality={72}
+							sizes="(max-width: 1024px) 92vw, 570px"
+							className="object-cover object-[center_60%]"
+						/>
+					</figure>
 				</div>
 			</section>
 
-			{/* Story timeline */}
-			<section
-				id="story"
-				className="scroll-mt-20 bg-[#eef5ea] py-14 sm:py-16"
-			>
-				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
-					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-						Our Story
-					</p>
-					<h2 className="mt-2 text-[clamp(1.6rem,3.5vw,2.2rem)] font-bold tracking-tight text-[#0f1a0c]">
-						How {BRAND_NAME} took shape
-					</h2>
-					<ol className="mt-10 space-y-6">
-						{STORY.map((step, i) => (
-							<li
-								key={step.title}
-								className="grid gap-3 rounded-2xl bg-white p-5 shadow-[0_6px_24px_rgba(23,67,9,0.05)] ring-1 ring-black/5 sm:grid-cols-[auto_1fr] sm:gap-6 sm:p-6"
-							>
-								<span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
-									{i + 1}
-								</span>
-								<div>
-									<p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">
-										{step.title}
-									</p>
-									<h3 className="mt-1 text-lg font-bold text-[#0f1a0c]">
-										{step.question}
-									</h3>
-									<p className="mt-2 text-[15px] leading-relaxed text-[#3d5240]">
-										{step.body}
-									</p>
-								</div>
-							</li>
-						))}
-					</ol>
+			{/* ── Stats strip ── */}
+			<section aria-label={`${BRAND_NAME} in numbers`} className="bg-[#f4f8f1]">
+				<dl className={cn(CONTAINER, "grid grid-cols-3 divide-x divide-black/[0.08] py-6 sm:py-8")}>
+					{TRUST_STATS.map((stat) => (
+						<div key={stat.label} className="flex flex-col-reverse items-center px-2 text-center">
+							<dt className="mt-1 text-sm leading-snug text-[#3d5240]">{stat.label}</dt>
+							<dd className="text-[clamp(1.5rem,3.2vw,2.5rem)] font-bold leading-none tabular-nums text-primary">
+								{stat.value}
+							</dd>
+						</div>
+					))}
+				</dl>
+			</section>
+
+			{/* ── Our story ── */}
+			<section id="story" className={cn(SECTION, "bg-white")}>
+				<div className={cn(CONTAINER, "grid items-center gap-8 lg:grid-cols-2 lg:gap-16")}>
+					<figure className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-[#e8f5e3] lg:aspect-[5/4]">
+						<Image
+							src={homePhoto}
+							alt="A Zemen Service nanny caring for a child at home in Addis Ababa"
+							fill
+							loading="lazy"
+							quality={70}
+							sizes="(max-width: 1024px) 92vw, 570px"
+							className="object-cover object-[center_35%]"
+						/>
+					</figure>
+					<div>
+						<p className={LABEL}>Our story</p>
+						<h2 className={cn(HEADING, "mt-3")}>It Started With a Need for Reliable Help.</h2>
+						<p className={cn(BODY, "mt-4")}>
+							{BRAND_NAME} was created to make finding trustworthy home service
+							professionals easier, safer, and more convenient for families and
+							businesses in Ethiopia.
+						</p>
+						<p className={cn(BODY, "mt-4")}>
+							We learned that people don&apos;t just need more choices. They need
+							someone they can trust in their home, and support when something
+							doesn&apos;t go as expected.
+						</p>
+					</div>
 				</div>
 			</section>
 
-			{/* Team / responsibility */}
-			<section className="bg-white py-14 sm:py-16">
-				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
-					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-						Who is responsible for the experience?
-					</p>
-					<h2 className="mt-2 text-[clamp(1.6rem,3.5vw,2.2rem)] font-bold tracking-tight text-[#0f1a0c]">
-						All of us.
-					</h2>
-					<p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-[#3d5240]">
-						Great service cannot depend on the person providing it alone. Our
-						operations, support, and product teams are equally responsible for
-						the experience a customer receives, from first call to final
-						follow-up.
-					</p>
-					<ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-						{[
-							"Provider vetting & approval",
-							"Booking & call-center support",
-							"On-the-job supervision",
-							"Customer satisfaction follow-up",
-							"Payments & partner integrations",
-							"App and web experience",
-						].map((item) => (
-							<li
-								key={item}
-								className="flex items-center gap-3 rounded-xl bg-[#f7faf5] px-4 py-3 text-sm font-medium text-[#142610]"
-							>
-								<span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-white ring-1 ring-primary/15">
-									<CheckIcon
-										className="size-3.5 text-primary"
-										strokeWidth={2.75}
-									/>
-								</span>
-								{item}
+			{/* ── Mission and commitments ── */}
+			<section id="mission" className={cn(SECTION, "bg-[#f7faf5]")}>
+				<div className={CONTAINER}>
+					<div className="max-w-2xl">
+						<p className={LABEL}>Our mission</p>
+						<h2 className={cn(HEADING, "mt-3")}>
+							Raising the Standard of Home Services in Ethiopia.
+						</h2>
+						<p className={cn(BODY, "mt-4")}>
+							We make professional home services more accessible through verified
+							providers, transparent booking, and dedicated customer support.
+						</p>
+					</div>
+					<ul className="mt-10 grid gap-8 md:grid-cols-3 md:gap-10">
+						{COMMITMENTS.map(({ icon: Icon, title, desc }) => (
+							<li key={title} className="border-t-2 border-primary pt-6">
+								<Icon className="size-7 text-primary" strokeWidth={1.75} aria-hidden />
+								<h3 className="mt-4 text-xl font-semibold text-[#0f1a0c]">{title}</h3>
+								<p className="mt-2 text-base leading-relaxed text-[#3d5240]">{desc}</p>
 							</li>
 						))}
 					</ul>
 				</div>
 			</section>
 
-			{/* Office */}
-			<section
-				id="office"
-				className="scroll-mt-20 border-t border-primary/8 bg-[#f4f8f1] py-14 sm:py-16"
-			>
-				<div className="mx-auto grid max-w-[1200px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:gap-12">
-					<div>
-						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-							Visit us
-						</p>
-						<h2 className="mt-2 text-[clamp(1.6rem,3.5vw,2.2rem)] font-bold tracking-tight text-[#0f1a0c]">
-							Our office in Addis Ababa
+			{/* ── Verification ── */}
+			<section id="verification" className={cn(SECTION, "bg-[#174309] text-white")}>
+				<div className={CONTAINER}>
+					<div className="flex flex-wrap items-end justify-between gap-4">
+						<h2 className="max-w-xl text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-balance">
+							Verified Professionals. Greater Peace of Mind.
 						</h2>
-						<p className="mt-4 text-[15px] leading-relaxed text-[#3d5240]">
-							Meet the {BRAND_NAME} team in person, or call us first and we&apos;ll
-							help you over the phone.
+						<Link
+							href="/home#verification"
+							className="inline-flex min-h-11 items-center gap-1 text-base font-semibold text-white underline decoration-white/40 underline-offset-4 hover:decoration-white"
+						>
+							Learn more
+							<ArrowRightIcon className="size-4" aria-hidden />
+						</Link>
+					</div>
+					<ul className="mt-10 grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 lg:grid-cols-6">
+						{VERIFICATION.map(({ icon: Icon, title }) => (
+							<li key={title} className="flex flex-col gap-3">
+								<span className="flex size-12 items-center justify-center rounded-xl bg-white/10">
+									<Icon className="size-6" strokeWidth={1.75} aria-hidden />
+								</span>
+								<span className="text-base font-semibold leading-snug">{title}</span>
+							</li>
+						))}
+					</ul>
+				</div>
+			</section>
+
+			{/* ── Journey timeline ── */}
+			<section id="journey" className={cn(SECTION, "bg-white")}>
+				<div className={CONTAINER}>
+					<p className={LABEL}>Our journey</p>
+					<h2 className={cn(HEADING, "mt-3")}>The {BRAND_NAME} Journey.</h2>
+					<ol className="relative mt-10 grid gap-8 border-l-2 border-primary/20 pl-6 lg:grid-cols-5 lg:gap-6 lg:border-t-2 lg:border-l-0 lg:pt-8 lg:pl-0">
+						{JOURNEY.map((step, i) => (
+							<li key={step.title} className="relative">
+								<span
+									aria-hidden
+									className={cn(
+										"absolute -left-[33px] top-1 size-4 rounded-full border-2 border-white lg:-top-[41px] lg:left-0",
+										i === JOURNEY.length - 1 ? "bg-primary" : "bg-[#9cc48a]",
+									)}
+								/>
+								<h3 className="text-lg font-semibold leading-snug text-[#0f1a0c]">{step.title}</h3>
+								<p className="mt-2 text-base leading-relaxed text-[#3d5240]">{step.body}</p>
+							</li>
+						))}
+					</ol>
+				</div>
+			</section>
+
+			{/* ── People ── */}
+			<section id="team" className={cn(SECTION, "bg-[#f7faf5]")}>
+				<div className={cn(CONTAINER, "grid gap-10 lg:grid-cols-[1fr_1.4fr] lg:gap-16")}>
+					<div>
+						<p className={LABEL}>The people behind {BRAND_NAME}</p>
+						<h2 className={cn(HEADING, "mt-3")}>Real People. Real Responsibility.</h2>
+						<p className={cn(BODY, "mt-4")}>
+							Our own teams stand behind every booking, from first call to
+							follow-up.
 						</p>
-						<address className="mt-6 flex items-start gap-3 not-italic">
-							<span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-primary/15">
-								<MapPinIcon className="size-5 text-primary" />
-							</span>
-							<span className="text-[15px] leading-relaxed text-[#142610]">
-								<span className="block font-semibold">{BRAND_NAME}</span>
-								{OFFICE.building}
-								<br />
-								{OFFICE.city} {OFFICE.postalCode}, {OFFICE.country}
-							</span>
-						</address>
-						<div className="mt-7 flex flex-wrap gap-3">
+					</div>
+					<ul className="grid gap-x-8 gap-y-8 sm:grid-cols-2">
+						{TEAMS.map(({ icon: Icon, title, desc }) => (
+							<li key={title} className="flex gap-4">
+								<span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-white text-primary ring-1 ring-primary/15">
+									<Icon className="size-6" strokeWidth={1.75} aria-hidden />
+								</span>
+								<div>
+									<h3 className="text-lg font-semibold text-[#0f1a0c]">{title}</h3>
+									<p className="mt-1 text-base leading-relaxed text-[#3d5240]">{desc}</p>
+								</div>
+							</li>
+						))}
+					</ul>
+				</div>
+			</section>
+
+			{/* ── Office ── */}
+			<section id="office" className={cn(SECTION, "bg-white")}>
+				<div className={cn(CONTAINER, "grid items-center gap-8 lg:grid-cols-[1fr_1.3fr] lg:gap-14")}>
+					<div>
+						<h2 className={HEADING}>Visit Our Office in Addis Ababa.</h2>
+						<dl className="mt-8 space-y-5 text-base text-[#142610]">
+							<div className="flex gap-3">
+								<dt>
+									<MapPinIcon className="mt-0.5 size-5 text-primary" aria-hidden />
+									<span className="sr-only">Address</span>
+								</dt>
+								<dd>
+									<address className="not-italic leading-relaxed">
+										<span className="block font-semibold">{BRAND_NAME}</span>
+										{OFFICE.building}, {OFFICE.city} {OFFICE.postalCode}, {OFFICE.country}
+									</address>
+								</dd>
+							</div>
+							<div className="flex gap-3">
+								<dt>
+									<ClockIcon className="mt-0.5 size-5 text-primary" aria-hidden />
+									<span className="sr-only">Opening hours</span>
+								</dt>
+								{/* Matches the Google Business Profile and the LocalBusiness JSON-LD */}
+								<dd>Open 24 hours, every day</dd>
+							</div>
+							<div className="flex gap-3">
+								<dt>
+									<PhoneIcon className="mt-0.5 size-5 text-primary" aria-hidden />
+									<span className="sr-only">Phone</span>
+								</dt>
+								<dd>
+									<a href={`tel:${SHORT_CODE}`} className="font-semibold text-primary underline-offset-4 hover:underline">
+										{SHORT_CODE}
+									</a>{" "}
+									short code
+								</dd>
+							</div>
+						</dl>
+						<div className="mt-8 flex flex-wrap gap-3">
 							<a
 								href={OFFICE.mapsUrl}
 								target="_blank"
 								rel="noopener noreferrer"
-								className={cn(
-									buttonVariants({ size: "lg" }),
-									"h-11 rounded-full px-6",
-								)}
+								className={cn(buttonVariants({ size: "lg" }), "h-12 rounded-full px-6 text-base")}
 							>
-								<NavigationIcon className="mr-1.5 size-4" />
-								Get directions
+								<NavigationIcon className="mr-1.5 size-4" aria-hidden />
+								Get Directions
 							</a>
 							<a
 								href={`tel:${SHORT_CODE}`}
 								className={cn(
 									buttonVariants({ variant: "outline", size: "lg" }),
-									"h-11 rounded-full border-primary/25 bg-white px-5",
+									"h-12 rounded-full border-primary/25 bg-white px-5 text-base text-primary",
 								)}
 							>
-								<PhoneIcon className="mr-1.5 size-4" />
+								<PhoneIcon className="mr-1.5 size-4" aria-hidden />
 								Call {SHORT_CODE}
 							</a>
 							<a
@@ -432,68 +388,42 @@ export function AboutPage() {
 								rel="noopener noreferrer"
 								className={cn(
 									buttonVariants({ variant: "outline", size: "lg" }),
-									"h-11 rounded-full border-[#25D366]/40 bg-white px-5 text-[#128C7E]",
+									"h-12 rounded-full border-primary/25 bg-white px-5 text-base text-primary",
 								)}
 							>
 								WhatsApp
 							</a>
 						</div>
 					</div>
-					<OfficeMap className="aspect-[4/3] w-full rounded-[1.5rem] shadow-[0_18px_48px_rgba(23,67,9,0.12)] ring-1 ring-black/5 sm:aspect-[16/10]" />
+					<OfficeMap className="aspect-[4/3] w-full rounded-2xl ring-1 ring-black/[0.08] sm:aspect-[16/10]" />
 				</div>
 			</section>
 
-			{/* CTA */}
-			<section className="px-4 pb-14 sm:px-6 sm:pb-16">
-				<div className="mx-auto max-w-[1200px] overflow-hidden rounded-[1.75rem] bg-primary px-6 py-10 text-primary-foreground sm:px-10 sm:py-12">
+			{/* ── Final call to action ── */}
+			<section className="bg-[#174309] py-12 text-white lg:py-20">
+				<div className={cn(CONTAINER, "flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between")}>
 					<div className="max-w-xl">
-						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary-foreground/70">
-							Ready to experience {BRAND_NAME}?
-						</p>
-						<h2 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
-							Book premium, verified help for your home
+						<h2 className="text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-balance">
+							Your Home Deserves Professional Care.
 						</h2>
-						<p className="mt-2 text-sm leading-relaxed text-primary-foreground/80">
-							Start on the web, download the app, or call{" "}
-							<a
-								href={`tel:${SHORT_CODE}`}
-								className="font-semibold text-white underline-offset-4 hover:underline"
-							>
-								{SHORT_CODE}
-							</a>{" "}
-							or{" "}
-							<a
-								href={WHATSAPP_URL}
-								target="_blank"
-								rel="noreferrer"
-								className="font-semibold text-white underline-offset-4 hover:underline"
-							>
-								WhatsApp
-							</a>
-							.
+						<p className="mt-3 text-[17px] text-white/85">
+							Find and book verified service professionals with {BRAND_NAME}.
 						</p>
-						<div className="mt-6 flex flex-wrap gap-3">
-							<Link
-								href="/services"
-								className={cn(
-									buttonVariants({ size: "lg", variant: "secondary" }),
-									"h-11 rounded-full bg-white px-6 text-primary hover:bg-white/90",
-								)}
-							>
-								Browse services
-								<ArrowRightIcon className="ml-1.5 size-4" />
-							</Link>
-							<a
-								href={`tel:${SHORT_CODE}`}
-								className={cn(
-									buttonVariants({ size: "lg", variant: "outline" }),
-									"h-11 rounded-full border-white/30 bg-transparent px-6 text-white hover:bg-white/10 hover:text-white",
-								)}
-							>
-								<PhoneIcon className="mr-1.5 size-4" />
-								Call {SHORT_CODE}
-							</a>
-						</div>
+					</div>
+					<div className="flex gap-3">
+						<Link
+							href="/services"
+							className="inline-flex h-12 flex-1 items-center justify-center rounded-full bg-white px-7 text-base font-semibold text-primary transition-colors hover:bg-white/90 sm:flex-none"
+						>
+							Book a Service
+						</Link>
+						<a
+							href={`tel:${SHORT_CODE}`}
+							className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full border border-white/40 px-6 text-base font-semibold text-white transition-colors hover:bg-white/10 sm:flex-none"
+						>
+							<PhoneIcon className="size-4" aria-hidden />
+							Call {SHORT_CODE}
+						</a>
 					</div>
 				</div>
 			</section>
