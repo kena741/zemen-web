@@ -18,9 +18,9 @@ import {
 	InputGroupInput,
 } from "@/components/ui/input-group";
 import { BRAND_NAME, homePathForMode, type AppMode } from "@/lib/brand";
+import { createLoginSchema } from "@/lib/auth-validation";
 import { clearGuestBrowse, enableGuestBrowse } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
-import { validateEmailOrPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/store/useAuth";
 
@@ -83,17 +83,20 @@ function LoginForm() {
 		e.preventDefault();
 		setError("");
 
-		const identifierError = validateEmailOrPhone(emailOrPhone);
-		if (identifierError) {
-			setError(identifierError);
-			return;
-		}
-		if (password.length < 6) {
-			setError(t("passwordMinLength"));
+		const validation = createLoginSchema(t("passwordMinLength")).safeParse({
+			emailOrPhone,
+			password,
+		});
+		if (!validation.success) {
+			setError(validation.error.issues[0]?.message ?? t("commonError"));
 			return;
 		}
 
-		const success = await login(emailOrPhone, password, mode);
+		const success = await login(
+			validation.data.emailOrPhone,
+			validation.data.password,
+			mode,
+		);
 		if (!success) return;
 
 		try {
