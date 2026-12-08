@@ -172,8 +172,9 @@ export function LandingPage({
 	const services = initialServices;
 
 	useEffect(() => {
-		if (!user) return;
-		router.replace(homePathForMode(user.mode));
+		if (user?.mode === "provider") {
+			router.replace(homePathForMode("provider"));
+		}
 	}, [user, router]);
 
 	function categoryHref(category: LandingCategory) {
