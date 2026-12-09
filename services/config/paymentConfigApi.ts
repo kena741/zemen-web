@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import { parseObjectValue } from "@/lib/chapa";
@@ -22,17 +23,44 @@ export interface PaymentMethodsConfig {
 	flutterWaveName: string;
 }
 
-export async function fetchPaymentMethodsConfig(): Promise<PaymentMethodsConfig> {
-	// Product: Telebirr-only web checkout (Chapa disabled).
-	const telebirrOnly: PaymentMethodsConfig = {
-		chapaEnabled: false,
-		telebirrEnabled: true,
-		flutterWaveEnabled: false,
+interface PaymentSettingsOut {
+	chapaPublicKey?: string;
+	isTest?: boolean;
+	currency?: string;
+	paymentMethods?: string[];
+}
+
+const FALLBACK: PaymentMethodsConfig = {
+	chapaEnabled: false,
+	telebirrEnabled: true,
+	flutterWaveEnabled: false,
+	telebirrName: "Telebirr",
+	flutterWaveName: "Flutterwave",
+};
+
+/** Map staging `/payments/settings`.paymentMethods → UI toggles. */
+export function paymentMethodsFromSettingsList(
+	methods: string[] | undefined,
+): PaymentMethodsConfig {
+	const set = new Set((methods ?? []).map((m) => m.trim().toLowerCase()));
+	return {
+		chapaEnabled: set.has("chapa"),
+		telebirrEnabled: set.has("telebirr") || set.size === 0,
+		flutterWaveEnabled: set.has("flutterwave") || set.has("flutter_wave"),
 		telebirrName: "Telebirr",
 		flutterWaveName: "Flutterwave",
 	};
+}
 
-	if (isBackendMode()) return telebirrOnly;
+export async function fetchPaymentMethodsConfig(): Promise<PaymentMethodsConfig> {
+	if (isBackendMode()) {
+		try {
+			const cfg = await apiFetch<PaymentSettingsOut>("/payments/settings");
+			return paymentMethodsFromSettingsList(cfg.paymentMethods);
+		} catch {
+			return FALLBACK;
+		}
+	}
 
 	try {
 		const { data } = await getSupabase()
@@ -56,6 +84,6 @@ export async function fetchPaymentMethodsConfig(): Promise<PaymentMethodsConfig>
 			flutterWaveName: flutterWave.name?.trim() || "Flutterwave",
 		};
 	} catch {
-		return telebirrOnly;
+		return FALLBACK;
 	}
 }

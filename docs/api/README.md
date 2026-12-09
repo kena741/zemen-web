@@ -20,7 +20,7 @@ curl -sS "$STAGING_API/openapi.json" -o docs/api/openapi-staging.json
 
 Last pulled staging OpenAPI: 270 paths (auth role login `/auth/login/customer|provider`, jobs bid/upsert, `/config/settings/{id}`, `/bookings/recurring-cycle-due/scan`).
 
-FE sync (staging/`DATA_MODE=backend`): provider profile/docs/company/banks, customer reviews/offers/saved-services, contact/policy/recurring, accept-bid, recurring scan. Still intentional gaps: public blog (admin-only APIs), payment methods forced Telebirr-only, pay-verify hybrid admin routes.
+FE sync (staging/`DATA_MODE=backend`): provider profile/docs/company/banks, customer reviews/offers/saved-services, contact/policy/recurring, accept-bid, recurring scan/advance via setOrder, `/payments/settings` → gateway toggles. Still intentional gaps: public blog (admin-only APIs), customer-complete payout (provider-owned `/payments/bookings/{id}/complete`; customer falls back to setOrder status), pay-verify hybrid Next routes.
 
 ## Production frontend flip gate
 

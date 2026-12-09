@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { addBillingInterval } from "@/lib/recurring";
 import { getSupabase } from "@/lib/supabase/client";
@@ -64,7 +65,42 @@ export async function advanceRecurringBookingPeriodClient(params: {
 	billingIntervalCount?: number | null;
 }): Promise<{ ok: boolean; error: string | null }> {
 	if (isBackendMode()) {
-		return { ok: true, error: null };
+		try {
+			const row = await apiFetch<Record<string, unknown>>(
+				`/bookings/${params.bookingId}`,
+				{ auth: true },
+			);
+			const periodEndRaw =
+				row.currentPeriodEnd ??
+				row.current_period_end ??
+				row.currentPeriodStart ??
+				row.current_period_start;
+			const oldEnd = periodEndRaw ? new Date(String(periodEndRaw)) : new Date();
+			const nextStart = oldEnd;
+			const nextEnd = addBillingInterval(
+				nextStart,
+				params.billingInterval,
+				params.billingIntervalCount ?? 1,
+			);
+			// ponytail: no dedicated advance endpoint; setOrder upsert carries period fields
+			await apiFetch("/bookings", {
+				method: "POST",
+				auth: true,
+				body: {
+					id: params.bookingId,
+					currentPeriodStart: nextStart.toISOString(),
+					currentPeriodEnd: nextEnd.toISOString(),
+					nextCycleDue: false,
+					paymentCompleted: true,
+				},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Advance failed",
+			};
+		}
 	}
 	return advanceWithClient(getSupabase(), params);
 }
