@@ -28,7 +28,11 @@ import {
 	queryTelebirrOrderStatus,
 	sanitizeMerchOrderId,
 } from "@/lib/telebirr";
+import { isBookingCheckoutDraft } from "@/lib/booking-checkout-draft";
+import { loadChapaSecretKey, verifyChapaTransaction } from "@/lib/chapa";
 import { advanceRecurringBookingPeriod } from "@/services/customer/recurringBookingsApi";
+import { createBookingFromInitialPayment } from "@/services/payments/createBookingFromInitialPayment";
+import { verifyTelebirrPaid } from "@/services/payments/telebirrServer";
 
 export const runtime = "nodejs";
 
@@ -49,6 +53,8 @@ interface VerifyBody {
 	extraPayment?: boolean;
 	billingInterval?: string;
 	billingIntervalCount?: number;
+	/** Client Checkout Draft for Initial Payment (create-on-verify). */
+	bookingDraft?: Record<string, unknown>;
 }
 
 async function sleep(ms: number) {
@@ -295,19 +301,20 @@ export async function POST(request: Request) {
 			return normalizeBackendResponse(res, txRef, purpose);
 		}
 
-		// Telebirr booking: confirm with Telebirr, then mark paid on BE.
+		// Telebirr booking: confirm with Telebirr, then create-or-mark paid on BE.
 		// ponytail: getSupabaseAdmin() is a stub in backend mode — never finalize via Supabase.
 		if (gateway === "telebirr" && purpose === "booking") {
 			const bookingId = body.bookingId?.trim() || "";
+			const draft = body.bookingDraft;
 			if (!txRef) {
 				return NextResponse.json(
 					{ error: "tx_ref is required" },
 					{ status: 400 },
 				);
 			}
-			if (!bookingId) {
+			if (!bookingId && !draft) {
 				return NextResponse.json(
-					{ error: "bookingId is required" },
+					{ error: "bookingId or bookingDraft is required" },
 					{ status: 400 },
 				);
 			}
@@ -353,6 +360,89 @@ export async function POST(request: Request) {
 					{ error: "API_BASE_URL not configured" },
 					{ status: 500 },
 				);
+			}
+
+			// Initial Payment: create paid Booking from Checkout Draft (ADR 0001).
+			if (!bookingId && draft) {
+				try {
+					const createRes = await fetch(
+						`${base}/api/v1/bookings/create-from-payment`,
+						{
+							method: "POST",
+							headers: {
+								Accept: "application/json",
+								"Content-Type": "application/json",
+								...(auth ? { Authorization: auth } : {}),
+							},
+							body: JSON.stringify({
+								txRef,
+								amount: Number(paidAmount),
+								gateway: "telebirr",
+								booking: {
+									providerId: draft.providerId,
+									serviceId: draft.serviceId,
+									firstName: draft.firstName,
+									lastName: draft.lastName,
+									phoneNumber: draft.phoneNumber,
+									bookingDate: draft.bookingDate,
+									startTime: draft.startTime,
+									quantity: draft.quantity ?? 1,
+									description: draft.description ?? "",
+									bookingAddress: draft.address
+										? {
+												address: draft.address,
+												location: draft.location ?? null,
+											}
+										: null,
+									paymentType: "telebirr",
+									price: draft.price,
+									subTotal: draft.subTotal ?? null,
+									totalAmount: Number(paidAmount),
+									discount:
+										draft.discount != null ? String(draft.discount) : null,
+									postJob: draft.postJob ?? false,
+									serviceDetails: draft.serviceDetails ?? null,
+									coupon: draft.coupon ?? null,
+								},
+							}),
+						},
+					);
+					const createData = (await createRes.json().catch(() => ({}))) as {
+						bookingId?: string;
+						error?: string;
+						detail?: string;
+					};
+					if (!createRes.ok || !createData.bookingId) {
+						return NextResponse.json(
+							{
+								status: "error",
+								error:
+									createData.error ||
+									createData.detail ||
+									"Telebirr paid, but Booking was not created",
+								tx_ref: txRef,
+							},
+							{ status: 502 },
+						);
+					}
+					return NextResponse.json({
+						status: "success",
+						tx_ref: txRef,
+						purpose,
+						bookingId: createData.bookingId,
+					});
+				} catch (error: unknown) {
+					const message =
+						error instanceof Error ? error.message : "Booking create unavailable";
+					return NextResponse.json(
+						{
+							status: "error",
+							error: `Telebirr paid, but Booking was not created: ${message}`,
+							tx_ref: txRef,
+						},
+						{ status: 503 },
+					);
+				}
 			}
 
 			try {
@@ -606,9 +696,72 @@ export async function POST(request: Request) {
 				}
 				case "booking": {
 					const bookingId = (body.bookingId ?? "").trim();
+					const draft = isBookingCheckoutDraft(body.bookingDraft)
+						? body.bookingDraft
+						: null;
+
+					if (!bookingId && draft) {
+						let paidAmount = Number(amount) || 0;
+						if (gateway === "telebirr") {
+							const verified = await verifyTelebirrPaid({
+								admin,
+								txRef,
+								fallbackAmount: amount,
+							});
+							if (!verified.ok) {
+								result = {
+									ok: false,
+									pending: verified.pending,
+									error: verified.error,
+								};
+								break;
+							}
+							paidAmount = Number(verified.amount) || paidAmount;
+						} else {
+							const secret = await loadChapaSecretKey(admin);
+							if (!secret) {
+								result = { ok: false, error: "Chapa is not configured" };
+								break;
+							}
+							const verified = await verifyChapaTransaction(secret, txRef);
+							if (!verified.ok) {
+								result = {
+									ok: false,
+									pending: verified.pending,
+									error: verified.error,
+								};
+								break;
+							}
+							paidAmount =
+								Number(verified.data?.amount ?? amount) || paidAmount;
+						}
+						const created = await createBookingFromInitialPayment({
+							admin,
+							txRef,
+							gateway,
+							draft,
+							authUserId: auth.userId,
+							paidAmount,
+						});
+						if (!created.ok || !created.bookingId) {
+							result = {
+								ok: false,
+								error: created.error ?? "Failed to create booking",
+							};
+							break;
+						}
+						return NextResponse.json({
+							status: "success",
+							purpose,
+							gateway,
+							tx_ref: txRef,
+							bookingId: created.bookingId,
+						});
+					}
+
 					if (!bookingId) {
 						return NextResponse.json(
-							{ error: "bookingId is required" },
+							{ error: "bookingId or bookingDraft is required" },
 							{ status: 400 },
 						);
 					}

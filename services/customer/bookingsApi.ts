@@ -127,6 +127,136 @@ export type CreateBookingInput = {
 	billingIntervalCount?: number | null;
 };
 
+export async function createBookingWithWallet(
+	input: CreateBookingInput,
+): Promise<{
+	ok: boolean;
+	bookingId: string | null;
+	newBalance: number | null;
+	error: string | null;
+}> {
+	if (isBackendMode()) return backend.createBookingWithWallet(input);
+
+	// Supabase: create paid only after debit succeeds — never leave unpaid Booking.
+	const paid = await payBookingWithWalletAfterCreate(input);
+	return paid;
+}
+
+/** Debit first into a temp ref, then create paid booking; refund debit if create fails. */
+async function payBookingWithWalletAfterCreate(
+	input: CreateBookingInput,
+): Promise<{
+	ok: boolean;
+	bookingId: string | null;
+	newBalance: number | null;
+	error: string | null;
+}> {
+	const amount = Number(input.totalAmount ?? 0);
+	if (!(amount > 0)) {
+		const created = await createCustomerBooking({
+			...input,
+			paymentCompleted: true,
+			paymentType: "wallet",
+		});
+		return {
+			ok: Boolean(created.bookingId),
+			bookingId: created.bookingId,
+			newBalance: null,
+			error: created.error,
+		};
+	}
+
+	const supabase = getSupabase();
+	const { data: customer, error: custErr } = await supabase
+		.from("customer")
+		.select("id, wallet_amount")
+		.eq("id", input.customerId)
+		.maybeSingle();
+	if (custErr || !customer) {
+		return {
+			ok: false,
+			bookingId: null,
+			newBalance: null,
+			error: custErr?.message ?? "Customer not found.",
+		};
+	}
+	const balance = Number((customer as { wallet_amount?: unknown }).wallet_amount ?? 0) || 0;
+	if (balance < amount) {
+		return {
+			ok: false,
+			bookingId: null,
+			newBalance: balance,
+			error: "Wallet amount insufficient.",
+		};
+	}
+	const newBalance = Math.round((balance - amount) * 100) / 100;
+	const holdRef = `wallet-hold-${crypto.randomUUID()}`;
+	const { error: txErr } = await supabase.from("wallet_transaction").insert({
+		id: crypto.randomUUID(),
+		amount: String(amount),
+		createdDate: new Date().toISOString(),
+		paymentType: "wallet",
+		transactionId: holdRef,
+		userId: input.customerId,
+		isCredit: false,
+		type: "customer",
+		note: "Booking wallet hold",
+	});
+	if (txErr) {
+		return { ok: false, bookingId: null, newBalance: null, error: txErr.message };
+	}
+	const { error: balErr } = await supabase
+		.from("customer")
+		.update({ wallet_amount: String(newBalance) })
+		.eq("id", input.customerId);
+	if (balErr) {
+		return { ok: false, bookingId: null, newBalance: null, error: balErr.message };
+	}
+
+	const created = await createCustomerBooking({
+		...input,
+		paymentCompleted: true,
+		paymentType: "wallet",
+	});
+	if (!created.bookingId) {
+		await supabase.from("wallet_transaction").insert({
+			id: crypto.randomUUID(),
+			amount: String(amount),
+			createdDate: new Date().toISOString(),
+			paymentType: "wallet",
+			transactionId: holdRef,
+			userId: input.customerId,
+			isCredit: true,
+			type: "customer",
+			note: "Booking wallet hold refund",
+		});
+		await supabase
+			.from("customer")
+			.update({ wallet_amount: String(balance) })
+			.eq("id", input.customerId);
+		return {
+			ok: false,
+			bookingId: null,
+			newBalance: balance,
+			error: created.error ?? "Failed to create booking",
+		};
+	}
+	await supabase
+		.from("wallet_transaction")
+		.update({
+			transactionId: created.bookingId,
+			note: "Service fee paid via wallet",
+		})
+		.eq("transactionId", holdRef)
+		.eq("isCredit", false);
+	return {
+		ok: true,
+		bookingId: created.bookingId,
+		newBalance,
+		error: null,
+	};
+}
+
 export async function createCustomerBooking(
 	input: CreateBookingInput,
 ): Promise<{ bookingId: string | null; error: string | null }> {

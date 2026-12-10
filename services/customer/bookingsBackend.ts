@@ -69,8 +69,10 @@ export async function createCustomerBooking(
 					input.discount != null ? String(input.discount) : null,
 				postJob: input.postJob ?? false,
 				serviceDetails: input.serviceDetails ?? null,
-				paymentCompleted: false,
-				paymentStatus: "pending_payment",
+				paymentCompleted: Boolean(input.paymentCompleted),
+				paymentStatus: input.paymentCompleted
+					? "payment_completed"
+					: "pending_payment",
 			},
 		});
 		return {
@@ -81,6 +83,68 @@ export async function createCustomerBooking(
 		return {
 			bookingId: null,
 			error: e instanceof Error ? e.message : "Failed to create booking",
+		};
+	}
+}
+
+export async function createBookingWithWallet(
+	input: CreateBookingInput,
+): Promise<{
+	ok: boolean;
+	bookingId: string | null;
+	newBalance: number | null;
+	error: string | null;
+}> {
+	try {
+		const row = await apiFetch<Record<string, unknown>>(
+			"/bookings/create-with-wallet",
+			{
+				method: "POST",
+				auth: true,
+				body: {
+					providerId: input.providerId,
+					serviceId: input.serviceId,
+					firstName: input.firstName,
+					lastName: input.lastName,
+					phoneNumber: input.phoneNumber,
+					bookingDate: input.bookingDate,
+					startTime: input.startTime,
+					quantity: input.quantity ?? 1,
+					description: input.description ?? "",
+					bookingAddress: input.address
+						? { address: input.address, location: input.location ?? null }
+						: null,
+					paymentType: "wallet",
+					price: input.price,
+					subTotal: input.subTotal ?? null,
+					totalAmount: input.totalAmount ?? null,
+					discount:
+						input.discount != null ? String(input.discount) : null,
+					postJob: input.postJob ?? false,
+					serviceDetails: input.serviceDetails ?? null,
+					coupon: input.coupon ?? null,
+				},
+			},
+		);
+		const bookingId =
+			row.bookingId != null
+				? String(row.bookingId)
+				: row.id != null
+					? String(row.id)
+					: null;
+		const balance =
+			typeof row.newBalance === "number"
+				? row.newBalance
+				: typeof row.new_balance === "number"
+					? row.new_balance
+					: null;
+		return { ok: true, bookingId, newBalance: balance, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			bookingId: null,
+			newBalance: null,
+			error: e instanceof Error ? e.message : "Wallet booking failed",
 		};
 	}
 }

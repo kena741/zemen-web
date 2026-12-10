@@ -86,7 +86,11 @@ function PayDoneContent() {
 		""
 	).trim();
 	const pendingBootstrap = readPaymentPending();
+	const [createdBookingId, setCreatedBookingId] = useState<string | null>(
+		null,
+	);
 	const bookingId =
+		createdBookingId ||
 		bookingIdFromUrl ||
 		(pendingBootstrap?.bookingId ?? "").trim() ||
 		null;
@@ -155,6 +159,7 @@ function PayDoneContent() {
 			userId: userIdResolved || undefined,
 			providerId: pending?.providerId,
 			bookingId: pending?.bookingId?.trim() || bookingIdFromUrl || undefined,
+			bookingDraft: pending?.bookingDraft,
 			serviceId: pending?.serviceId,
 			fromTierMax: pending?.fromTierMax,
 			toTierMax: pending?.toTierMax,
@@ -174,9 +179,14 @@ function PayDoneContent() {
 				},
 				body: JSON.stringify(body),
 			});
-			const data = (await res.json()) as { status?: string; error?: string };
+			const data = (await res.json()) as {
+				status?: string;
+				error?: string;
+				bookingId?: string;
+			};
 
 			if (res.ok && data.status === "success") {
+				if (data.bookingId) setCreatedBookingId(String(data.bookingId));
 				clearPaymentPending();
 				setStatus("success");
 				setMessage(t("paymentSuccess"));
