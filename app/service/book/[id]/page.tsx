@@ -31,7 +31,11 @@ import {
 	serviceDiscountIsPercent,
 } from "@/lib/booking-pricing";
 import { formatAmount } from "@/services/bookings/types";
-import { createCustomerBooking, payBookingWithWallet } from "@/services/customer/bookingsApi";
+import {
+	createBookingWithWallet,
+	createCustomerBooking,
+} from "@/services/customer/bookingsApi";
+import type { BookingCheckoutDraft } from "@/lib/booking-checkout-draft";
 import { savePaymentPending } from "@/lib/payment-pending";
 import {
 	getTelebirrPayMode,
@@ -53,10 +57,7 @@ import {
 	markJobRequestPaid,
 } from "@/services/jobs/jobsApi";
 import type { ProviderService } from "@/services/services/types";
-import {
-	attachOfferToBooking,
-	createCustomerServiceOffer,
-} from "@/services/customer/offersApi";
+import { createCustomerServiceOffer } from "@/services/customer/offersApi";
 import {
 	fetchCustomerAddresses,
 	type CustomerAddress,
@@ -435,41 +436,8 @@ function BookServiceForm() {
 				setError(offerRes.error || t("bookServiceCreateCustomFailed"));
 				return;
 			}
-			const bookRes = await createCustomerBooking({
-				customerId: user.id,
-				providerId,
-				serviceId: service.id,
-				firstName,
-				lastName,
-				phoneNumber: customer.phone || "",
-				bookingDate,
-				startTime: `${bookingDate}T${startTime}:00`,
-				address: address.trim(),
-				location: addressLocation,
-				description: description.trim(),
-				quantity,
-				price: unitPrice,
-				paymentType: "",
-				paymentCompleted: false,
-				subTotal: total,
-				// Unpaid custom offer: store full price; pay flow charges subTotal.
-				totalAmount: total,
-				pricingType: service.pricingType,
-				billingInterval: service.billingInterval,
-				billingIntervalCount: service.billingIntervalCount,
-			});
-			if (!bookRes.bookingId) {
-				setBusy(false);
-				setError(bookRes.error || t("bookServiceCreateFailed"));
-				return;
-			}
-			await attachOfferToBooking({
-				offerId: offerRes.offer.id,
-				bookingId: bookRes.bookingId,
-			});
-			dispatch(invalidateBookings());
 			setBusy(false);
-			router.replace(`/service/bookings/${bookRes.bookingId}`);
+			router.replace("/service/offers");
 			return;
 		}
 
@@ -489,7 +457,7 @@ function BookServiceForm() {
 			return;
 		}
 
-		const res = await createCustomerBooking({
+		const draft: BookingCheckoutDraft = {
 			customerId: user.id,
 			providerId,
 			serviceId: service.id,
@@ -504,7 +472,6 @@ function BookServiceForm() {
 			quantity,
 			price: unitPrice,
 			paymentType: dueNow > 0 ? paymentMethod : "free",
-			paymentCompleted: dueNow <= 0,
 			coupon: couponSnapshot,
 			discount: serviceDiscount + discount,
 			subTotal: total,
@@ -514,18 +481,22 @@ function BookServiceForm() {
 			pricingType: service.pricingType,
 			billingInterval: service.billingInterval,
 			billingIntervalCount: service.billingIntervalCount,
-		});
-		if (!res.bookingId) {
-			setBusy(false);
-			setError(res.error || t("bookServiceCreateFailed"));
-			return;
-		}
+		};
 
 		async function finishPostJobPaid() {
 			if (postJob) await markJobRequestPaid(params.id);
 		}
 
 		if (dueNow <= 0) {
+			const res = await createCustomerBooking({
+				...draft,
+				paymentCompleted: true,
+			});
+			if (!res.bookingId) {
+				setBusy(false);
+				setError(res.error || t("bookServiceCreateFailed"));
+				return;
+			}
 			await finishPostJobPaid();
 			dispatch(invalidateBookings());
 			setBusy(false);
@@ -534,29 +505,26 @@ function BookServiceForm() {
 		}
 
 		if (paymentMethod === "wallet") {
-			const paid = await payBookingWithWallet({
-				bookingId: res.bookingId,
-				customerId: user.id,
-				amount: dueNow,
-			});
+			const paid = await createBookingWithWallet(draft);
 			setBusy(false);
-			if (!paid.ok) {
+			if (!paid.ok || !paid.bookingId) {
 				setError(paid.error || t("bookServiceWalletFailed"));
 				return;
 			}
 			await finishPostJobPaid();
 			dispatch(invalidateBookings());
-			router.replace(`/service/bookings/${res.bookingId}`);
+			router.replace(`/service/bookings/${paid.bookingId}`);
 			return;
 		}
 
+		// Gateway: no Booking until verify succeeds (ADR 0001).
 		savePaymentPending({
 			purpose: "booking",
 			userId: user.id,
 			accountType: "customer",
 			amount: String(dueNow),
 			gateway: "telebirr",
-			bookingId: res.bookingId,
+			bookingDraft: draft,
 		});
 		setBusy(false);
 		const payRes = await fetch("/api/pay/telebirr", {
@@ -569,8 +537,7 @@ function BookServiceForm() {
 				last_name: lastName,
 				phone_number: customer.phone,
 				purpose: "booking",
-				return_path: `/pay/done?purpose=booking&amount=${dueNow}&bookingId=${encodeURIComponent(res.bookingId)}`,
-				booking_id: res.bookingId,
+				return_path: `/pay/done?purpose=booking&amount=${dueNow}`,
 				mode: getTelebirrPayMode(),
 			}),
 		});
@@ -592,12 +559,12 @@ function BookServiceForm() {
 				accountType: "customer",
 				amount: String(dueNow),
 				gateway: "telebirr",
-				bookingId: res.bookingId,
+				bookingDraft: draft,
 				txRef: payData.tx_ref,
 			});
 		}
 		const launched = await launchTelebirrPayment(payData, {
-			donePath: `/pay/done?purpose=booking&amount=${dueNow}&bookingId=${encodeURIComponent(res.bookingId)}&tx_ref=${encodeURIComponent(payData.tx_ref ?? "")}`,
+			donePath: `/pay/done?purpose=booking&amount=${dueNow}&tx_ref=${encodeURIComponent(payData.tx_ref ?? "")}`,
 		});
 		if (!launched.ok && !launched.canceled) {
 			setError(launched.error || t("bookServiceTelebirrFailed"));

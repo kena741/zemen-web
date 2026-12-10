@@ -69,7 +69,7 @@ export async function creditWalletTopUp(params: {
 	return { ok: true, error: null };
 }
 
-async function verifyTelebirrPaid(params: {
+export async function verifyTelebirrPaid(params: {
 	admin: SupabaseClient;
 	txRef: string;
 	fallbackAmount: string;

@@ -1,3 +1,5 @@
+import type { BookingCheckoutDraft } from "@/lib/booking-checkout-draft";
+
 export type PaymentPurpose =
 	| "wallet"
 	| "activation"
@@ -24,6 +26,8 @@ export interface PaymentPending {
 	extraPayment?: boolean;
 	billingInterval?: string;
 	billingIntervalCount?: number;
+	/** Client-only; Initial Payment create-on-verify. Not an unpaid Booking. */
+	bookingDraft?: BookingCheckoutDraft;
 }
 
 const KEY = "zemen_payment_pending";
