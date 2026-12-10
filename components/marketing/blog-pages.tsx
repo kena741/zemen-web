@@ -7,6 +7,10 @@ import {
 	BlogIndexGrid,
 	type BlogCardPost,
 } from "@/components/marketing/blog-index-grid";
+import {
+	BlogJumpNav,
+	BlogReadingProgress,
+} from "@/components/marketing/blog-reading-chrome";
 import { MarketingBreadcrumbs } from "@/components/marketing/breadcrumbs";
 import { MarketingShell } from "@/components/marketing/site-chrome";
 import { BRAND_NAME } from "@/lib/brand";
@@ -36,6 +40,7 @@ function formatDate(iso: string | null): string {
 	}
 }
 
+
 function readingMinutes(html: string, excerpt?: string | null): number {
 	const text = `${excerpt ?? ""} ${html}`
 		.replace(/<[^>]+>/g, " ")
@@ -43,6 +48,51 @@ function readingMinutes(html: string, excerpt?: string | null): number {
 		.trim();
 	const words = text ? text.split(" ").length : 0;
 	return Math.max(1, Math.round(words / 200));
+}
+
+function slugifyHeading(text: string, used: Set<string>): string {
+	const base =
+		text
+			.toLowerCase()
+			.replace(/<[^>]+>/g, "")
+			.replace(/&[^;]+;/g, "")
+			.replace(/[^a-z0-9\u1200-\u137F]+/gi, "-")
+			.replace(/^-+|-+$/g, "")
+			.slice(0, 64) || "section";
+	let id = base;
+	let n = 2;
+	while (used.has(id)) {
+		id = `${base}-${n}`;
+		n += 1;
+	}
+	used.add(id);
+	return id;
+}
+
+/** Inject ids into h2s for TOC anchors; return toc items. */
+function withHeadingIds(html: string): {
+	html: string;
+	toc: { id: string; text: string }[];
+} {
+	const used = new Set<string>();
+	const toc: { id: string; text: string }[] = [];
+	const next = html.replace(
+		/<h2(\s[^>]*)?>([\s\S]*?)<\/h2>/gi,
+		(_m, attrs = "", inner) => {
+			const text = String(inner)
+				.replace(/<[^>]+>/g, "")
+				.trim();
+			if (!text) return `<h2${attrs}>${inner}</h2>`;
+			const existing = /\sid=["']([^"']+)["']/i.exec(String(attrs));
+			const id = existing?.[1] ?? slugifyHeading(text, used);
+			if (!existing) used.add(id);
+			// ponytail: skip CMS "lede as h2" noise in TOC; ids still land for deep links
+			if (text.length <= 90) toc.push({ id, text });
+			const attrsOut = existing ? attrs : `${attrs} id="${id}"`;
+			return `<h2${attrsOut}>${inner}</h2>`;
+		},
+	);
+	return { html: next, toc };
 }
 
 function toCard(post: PublicBlogPost): BlogCardPost {
@@ -148,7 +198,8 @@ export function BlogPostPage({
 }) {
 	const minutes = readingMinutes(post.contentHtml, post.excerpt);
 	// The page title is the only <h1>; demote any headings authored as h1 in the CMS.
-	const contentHtml = post.contentHtml.replace(/<(\/?)h1\b/gi, "<$1h2");
+	const demoted = post.contentHtml.replace(/<(\/?)h1\b/gi, "<$1h2");
+	const { html: contentHtml, toc } = withHeadingIds(demoted);
 	const category = blogCategory(post);
 	const lang = blogLanguage(post) === "am" ? "am" : undefined;
 	const booking = blogBookingAction(category);
@@ -158,95 +209,131 @@ export function BlogPostPage({
 
 	return (
 		<MarketingShell active="blog" mobileCta={booking}>
-			<article lang={lang}>
-				<div className="mx-auto max-w-3xl px-4 pt-8 sm:px-6 sm:pt-12">
-					<MarketingBreadcrumbs
-						items={[
-							{ label: "Home", href: "/home" },
-							{ label: "Blog", href: "/blog" },
-							{ label: post.title },
-						]}
-						className="[&_li:last-child]:hidden sm:[&_li:last-child]:inline-flex"
-					/>
-
-					<header className="mt-8 space-y-4">
-						<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#5a6b54]">
-							{category ? (
-								<span className="text-xs font-semibold tracking-wide text-[#1f5a0b] uppercase">
-									{category}
-								</span>
-							) : null}
-							{[date, author, `${minutes} min read`]
-								.filter(Boolean)
-								.map((part) => (
-									<span key={part} className="inline-flex items-center gap-2">
-										<span className="size-1 rounded-full bg-[#b7c7b0]" aria-hidden />
-										{part}
-									</span>
-								))}
-						</p>
-						<h1 className="blog-title text-3xl leading-tight font-semibold tracking-tight text-balance text-[#0f1a0c] sm:text-[2.6rem] sm:leading-[1.15]">
-							{post.title}
-						</h1>
-						{post.excerpt ? (
-							<p className="text-lg leading-relaxed text-[#52634c] sm:text-xl">
-								{post.excerpt}
-							</p>
-						) : null}
-					</header>
-				</div>
-
+			<BlogReadingProgress />
+			<article lang={lang} className="bg-[#fafcf8]">
+				{/* Signature: full-bleed cover, then paper sheet overlapping it */}
 				{post.coverImage ? (
-					<div className="mx-auto mt-8 max-w-4xl px-4 sm:mt-10 sm:px-6">
-						<div className="relative aspect-[16/9] overflow-hidden rounded-2xl bg-[#eef4ea]">
-							<Image
-								src={post.coverImage}
-								alt={post.title}
-								fill
-								priority
-								sizes="(max-width: 896px) 100vw, 848px"
-								className="object-cover"
-							/>
-						</div>
-					</div>
-				) : null}
-
-				<div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
-					<div
-						className="blog-prose"
-						dangerouslySetInnerHTML={{ __html: contentHtml }}
-					/>
-
-					<aside
-						aria-label="Book this service"
-						className="mt-12 flex flex-col gap-4 rounded-2xl bg-[#f4f8f1] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"
-						lang="en"
-					>
-						<p className="text-base leading-relaxed text-[#2d4a24]">
-							{category && category !== "Company News"
-								? `Need help with ${category.toLowerCase()} at home?`
-								: "Need help at home?"}{" "}
-							<span className="text-[#52634c]">
-								Verified professionals in Addis Ababa.
-							</span>
-						</p>
-						<Link
-							href={booking.href}
-							className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#174309] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1f5a0b]"
-						>
-							{booking.label}
-							<ArrowRightIcon className="size-4" aria-hidden />
-						</Link>
-					</aside>
-
-					<div lang="en">
-						<BlogEngagement
-							slug={post.slug}
-							postId={post.id}
-							initialViewCount={post.viewCount}
-							initialLikeCount={post.likeCount}
-							initialComments={comments}
+					<div className="relative h-[42vw] min-h-[220px] max-h-[420px] w-full bg-[#0f1a0c] sm:h-[38vw] sm:min-h-[280px]">
+						<Image
+							src={post.coverImage}
+							alt=""
+							fill
+							priority
+							sizes="100vw"
+							className="object-cover opacity-95"
 						/>
+						<div
+							className="absolute inset-0 bg-gradient-to-t from-[#0f1a0c]/70 via-[#0f1a0c]/15 to-transparent"
+							aria-hidden
+						/>
+					</div>
+				) : (
+					<div className="h-16 bg-gradient-to-b from-[#eef4ea] to-[#fafcf8] sm:h-24" aria-hidden />
+				)}
+
+				<div
+					className={[
+						"relative mx-auto max-w-[42rem] px-4 sm:px-6",
+						post.coverImage ? "-mt-16 sm:-mt-24" : "pt-6",
+					].join(" ")}
+				>
+					<div
+						className="rounded-t-2xl bg-[#fafcf8] px-4 pt-6 sm:px-8 sm:pt-8 md:px-10"
+						style={{ boxShadow: "0 -12px 40px rgba(15,26,12,0.12)" }}
+					>
+						<MarketingBreadcrumbs
+							items={[
+								{ label: "Home", href: "/home" },
+								{ label: "Blog", href: "/blog" },
+								{ label: post.title },
+							]}
+							className="[&_li:last-child]:hidden sm:[&_li:last-child]:inline-flex"
+						/>
+
+						<header className="mt-6 space-y-4 border-b border-[#dfe8d8] pb-8">
+							<p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[0.7rem] tracking-[0.04em] text-[#5a6b54] sm:text-xs">
+								{category ? (
+									<span className="rounded bg-[#174309] px-2 py-0.5 font-semibold tracking-wide text-white uppercase">
+										{category}
+									</span>
+								) : null}
+								{[date, author, `${minutes} min`]
+									.filter(Boolean)
+									.map((part) => (
+										<span key={part} className="inline-flex items-center gap-2">
+											<span className="text-[#b7c7b0]" aria-hidden>
+												·
+											</span>
+											{part}
+										</span>
+									))}
+							</p>
+							<h1 className="blog-title text-[1.85rem] leading-[1.15] font-semibold tracking-[-0.035em] text-balance text-[#0f1a0c] sm:text-[2.75rem] sm:leading-[1.1]">
+								{post.title}
+							</h1>
+							{post.excerpt ? (
+								<p className="max-w-[38ch] text-lg leading-relaxed text-[#52634c] sm:text-xl">
+									{post.excerpt}
+								</p>
+							) : null}
+							<BlogJumpNav items={toc} />
+						</header>
+
+						<div className="py-10 sm:py-12">
+							<div
+								className="blog-prose"
+								dangerouslySetInnerHTML={{ __html: contentHtml }}
+							/>
+
+							{/* Work-order ticket — marketplace action without a sticky sales card */}
+							<aside
+								aria-label="Book this service"
+								lang="en"
+								className="mt-12 border border-dashed border-[#174309]/45 bg-[#f4f8f1] p-5 sm:p-6"
+							>
+								<div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+									<div>
+										<p className="font-mono text-[0.7rem] font-semibold tracking-[0.12em] text-[#1f5a0b] uppercase">
+											Service ticket
+										</p>
+										<p className="mt-2 text-base leading-relaxed text-[#2d4a24]">
+											{category && category !== "Company News"
+												? `Ready for ${category.toLowerCase()} help at home?`
+												: "Ready for help at home?"}{" "}
+											<span className="text-[#52634c]">
+												Verified pros in Addis Ababa.
+											</span>
+										</p>
+									</div>
+									<div className="flex shrink-0 flex-wrap gap-2">
+										<Link
+											href={booking.href}
+											className="inline-flex items-center justify-center gap-2 rounded-full bg-[#174309] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1f5a0b]"
+										>
+											{booking.label}
+											<ArrowRightIcon className="size-4" aria-hidden />
+										</Link>
+										<a
+											href={`tel:${SHORT_CODE}`}
+											className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-[#174309] ring-1 ring-[#cfdcc9] transition hover:ring-[#1f5a0b]"
+										>
+											<PhoneIcon className="size-4" aria-hidden />
+											{SHORT_CODE}
+										</a>
+									</div>
+								</div>
+							</aside>
+
+							<div lang="en" className="mt-10">
+								<BlogEngagement
+									slug={post.slug}
+									postId={post.id}
+									initialViewCount={post.viewCount}
+									initialLikeCount={post.likeCount}
+									initialComments={comments}
+								/>
+							</div>
+						</div>
 					</div>
 				</div>
 			</article>
@@ -254,7 +341,7 @@ export function BlogPostPage({
 			{related.length > 0 ? (
 				<section
 					aria-labelledby="related-articles"
-					className={`${CONTAINER} border-t border-[#e4ece0] py-12 sm:py-16`}
+					className={`${CONTAINER} border-t border-[#e4ece0] bg-white py-12 sm:py-16`}
 				>
 					<div className="flex items-end justify-between gap-4">
 						<h2
@@ -286,7 +373,7 @@ export function BlogPostPage({
 												alt=""
 												fill
 												sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 380px"
-												className="object-cover transition duration-500 group-hover:scale-[1.02]"
+												className="object-cover transition duration-500 group-hover:scale-[1.02] motion-reduce:transition-none"
 											/>
 										) : null}
 									</div>
