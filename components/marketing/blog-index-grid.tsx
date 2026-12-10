@@ -209,7 +209,7 @@ export function BlogIndexGrid({ posts }: { posts: BlogCardPost[] }) {
 								/>
 								<div className="space-y-3">
 									<Meta post={featured} />
-									<h2 className="text-2xl leading-tight font-semibold tracking-tight text-balance text-[#0f1a0c] transition group-hover:text-[#1f5a0b] sm:text-3xl">
+									<h2 className="font-marketing-display text-2xl leading-tight font-semibold tracking-tight text-balance text-[#0f1a0c] transition group-hover:text-[#1f5a0b] sm:text-3xl">
 										{featured.title}
 									</h2>
 									{featured.excerpt ? (
@@ -244,7 +244,7 @@ export function BlogIndexGrid({ posts }: { posts: BlogCardPost[] }) {
 											/>
 											<div className="mt-4 flex flex-1 flex-col gap-2.5">
 												<Meta post={post} />
-												<h2 className="text-lg leading-snug font-semibold tracking-tight text-[#0f1a0c] transition group-hover:text-[#1f5a0b]">
+												<h2 className="font-marketing-display text-lg leading-snug font-semibold tracking-tight text-[#0f1a0c] transition group-hover:text-[#1f5a0b]">
 													{post.title}
 												</h2>
 												{post.excerpt ? (

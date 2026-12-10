@@ -137,7 +137,7 @@ const VERIFICATION: IconItem[] = [
 const FAQ_DEFAULT_COUNT = 6;
 
 const SECTION_HEADING =
-	"text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-[#0f1a0c] text-balance";
+	"font-marketing-display text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-[#0f1a0c] text-balance";
 const CONTAINER = "mx-auto max-w-[1200px] px-4 sm:px-6";
 
 function FaqItem({ question, answer }: { question: string; answer: string }) {
@@ -207,7 +207,7 @@ export function LandingPage({
 						</p>
 
 						<h1 className="mt-5">
-							<span className="block text-[clamp(2.25rem,4.6vw,3.5rem)] font-bold leading-[1.05] tracking-[-0.035em] text-primary text-balance">
+							<span className="font-marketing-display block text-[clamp(2.25rem,4.6vw,3.5rem)] font-bold leading-[1.05] tracking-[-0.035em] text-primary text-balance">
 								Your Home. Our Trusted Professionals.
 							</span>{" "}
 							<span className="mt-4 block text-[clamp(1.2rem,2.2vw,1.5rem)] font-semibold leading-snug tracking-tight text-[#0f1a0c]">
@@ -462,7 +462,7 @@ export function LandingPage({
 				className="relative z-10 scroll-mt-20 bg-[#174309] py-16 text-white sm:py-20"
 			>
 				<div className={CONTAINER}>
-					<h2 className="text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-balance">
+					<h2 className="font-marketing-display text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-balance">
 						Verified Before They Enter Your Home.
 					</h2>
 					<p className="mt-3 text-[17px] text-white/85">

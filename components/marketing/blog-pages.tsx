@@ -116,7 +116,7 @@ function BlogHelpCta() {
 				<div className="max-w-xl">
 					<h2
 						id="blog-help"
-						className="text-2xl font-semibold tracking-tight text-[#0f1a0c] sm:text-3xl"
+						className="font-marketing-display text-2xl font-semibold tracking-tight text-[#0f1a0c] sm:text-3xl"
 					>
 						Need Professional Help at Home?
 					</h2>
@@ -153,7 +153,7 @@ export function BlogIndexPage({ posts }: { posts: PublicBlogPost[] }) {
 					<p className="text-xs font-semibold tracking-[0.14em] text-[#1f5a0b] uppercase">
 						{BRAND_NAME} Blog
 					</p>
-					<h1 className="mt-3 text-3xl font-semibold tracking-tight text-[#0f1a0c] sm:text-4xl">
+					<h1 className="font-marketing-display mt-3 text-3xl font-semibold tracking-tight text-[#0f1a0c] sm:text-4xl">
 						Home service tips &amp; guides
 					</h1>
 					<p className="mt-3 text-base leading-relaxed text-[#52634c] sm:text-lg">
@@ -236,7 +236,7 @@ export function BlogPostPage({
 											</span>
 										))}
 								</p>
-								<h1 className="blog-title mt-4 text-3xl font-semibold tracking-tight text-balance text-[#0f1a0c] sm:text-5xl sm:leading-[1.08]">
+								<h1 className="blog-title font-marketing-display mt-4 text-3xl font-semibold tracking-tight text-balance text-[#0f1a0c] sm:text-5xl sm:leading-[1.08]">
 									{post.title}
 								</h1>
 								{post.excerpt ? (
@@ -339,7 +339,7 @@ export function BlogPostPage({
 					<div className="flex items-end justify-between gap-4">
 						<h2
 							id="related-articles"
-							className="text-2xl font-semibold tracking-tight text-[#0f1a0c]"
+							className="font-marketing-display text-2xl font-semibold tracking-tight text-[#0f1a0c]"
 						>
 							Related articles
 						</h2>

@@ -405,6 +405,17 @@
     }
   }
 
+  /* Marketing titles: Fraunces (scoped to /home + /blog via .marketing-type). */
+  .marketing-type .font-marketing-display {
+    font-family: var(--font-marketing-display), Georgia, "Times New Roman", serif;
+  }
+
+  .marketing-type .blog-title,
+  .marketing-type .blog-prose h2,
+  .marketing-type .blog-prose h3 {
+    font-family: var(--font-marketing-display), Georgia, "Times New Roman", serif;
+  }
+
   .blog-prose {
     max-width: 40rem;
     color: #2a3a26;
@@ -417,11 +428,16 @@
     margin-top: 1.35em;
   }
 
-  /* Amharic (Ge'ez script): system Ethiopic faces, looser leading, no negative tracking. */
+  /* Amharic (Ge'ez script): Ethiopic faces over Fraunces/Latin display. */
   :lang(am) .blog-prose,
   .blog-prose:lang(am),
-  .blog-title:lang(am) {
-    font-family: var(--font-sans-app), "Noto Sans Ethiopic", Kefa, Nyala, "Abyssinica SIL", sans-serif;
+  .blog-title:lang(am),
+  .marketing-type :lang(am) .font-marketing-display,
+  .marketing-type .blog-title:lang(am),
+  .marketing-type .blog-prose:lang(am) h2,
+  .marketing-type .blog-prose:lang(am) h3 {
+    font-family: "Noto Sans Ethiopic", Kefa, Nyala, "Abyssinica SIL",
+      var(--font-sans-app), sans-serif;
     letter-spacing: 0;
   }
 
