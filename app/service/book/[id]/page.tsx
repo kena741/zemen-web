@@ -8,7 +8,6 @@ import {
 	CalendarIcon,
 	CheckIcon,
 	ChevronRightIcon,
-	ClockIcon,
 	InfoIcon,
 	MapPinIcon,
 	MinusIcon,
@@ -747,24 +746,25 @@ function BookServiceForm() {
 							<span className="text-[13px] font-semibold text-foreground">
 								{t("bookServiceTime")}
 							</span>
-							<div className="relative">
-								<ClockIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-								<Input
-									type="time"
-									required
-									value={startTime}
-									onChange={(e) => {
-										const next = e.target.value;
-										if (isPastTimeOnDate(bookingDate, next)) {
-											setError(t("bookServicePastTime"));
-											return;
-										}
-										setError(null);
-										setStartTime(next);
-									}}
-									className={fieldClass}
-								/>
-							</div>
+							{/* ponytail: no left icon — mobile Safari time segments need the full hit area */}
+							<Input
+								type="time"
+								required
+								value={startTime}
+								onChange={(e) => {
+									const next = e.target.value;
+									if (isPastTimeOnDate(bookingDate, next)) {
+										setError(t("bookServicePastTime"));
+										return;
+									}
+									setError(null);
+									setStartTime(next);
+								}}
+								className={cn(
+									fieldClass,
+									"pl-3 pr-3 [&::-webkit-calendar-picker-indicator]:ml-auto [&::-webkit-calendar-picker-indicator]:cursor-pointer",
+								)}
+							/>
 						</label>
 					</div>
 				</section>
