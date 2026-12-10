@@ -68,9 +68,37 @@ export default function AddressesPage() {
 		refresh();
 	}
 
+	async function selectDefault(addr: {
+		id: string;
+		label: string;
+		full: string;
+		isDefault: boolean;
+	}) {
+		if (addr.isDefault || busy) return;
+		setBusy(true);
+		setLocalError(null);
+		const res = await upsertCustomerAddress({
+			customerId,
+			authUserId: user?.id,
+			address: {
+				id: addr.id,
+				address: addr.full,
+				addressAs: addr.label,
+				isDefault: true,
+			},
+		});
+		setBusy(false);
+		if (!res.ok) {
+			setLocalError(res.error);
+			return;
+		}
+		dispatch(invalidateAddresses());
+		refresh();
+	}
+
 	return (
 		<div className="px-4 pt-4 md:px-6 md:pt-8">
-			<ProfileBackLink href="/service/profile" label={t("profileTitle")} />
+			<ProfileBackLink href="/service" label={t("navHome")} />
 			<h1 className="admin-page-title">{t("addressesTitle")}</h1>
 			<p className="mt-1 text-sm text-muted-foreground">
 				{t("addressesSubtitle")}
@@ -116,18 +144,30 @@ export default function AddressesPage() {
 							key={a.id}
 							className="flex items-start gap-3 border-b border-border px-4 py-3.5 last:border-b-0"
 						>
-							<MapPinIcon className="mt-0.5 size-5 shrink-0 text-primary" />
-							<div className="min-w-0 flex-1">
-								<p className="text-sm font-semibold">
-									{a.label}
-									{a.isDefault ? (
-										<span className="ml-2 text-[10px] font-medium text-primary">
-											{t("commonDefault")}
-										</span>
-									) : null}
-								</p>
-								<p className="mt-0.5 text-xs text-muted-foreground">{a.full}</p>
-							</div>
+							<button
+								type="button"
+								disabled={busy}
+								onClick={() => void selectDefault(a)}
+								className="flex min-w-0 flex-1 items-start gap-3 rounded-lg text-left active:bg-black/[0.03]"
+								aria-pressed={a.isDefault}
+							>
+								<MapPinIcon className="mt-0.5 size-5 shrink-0 text-primary" />
+								<div className="min-w-0 flex-1">
+									<p className="text-sm font-semibold">
+										{a.label}
+										{a.isDefault ? (
+											<span className="ml-2 text-[10px] font-medium text-primary">
+												{t("commonDefault")}
+											</span>
+										) : (
+											<span className="ml-2 text-[10px] font-medium text-muted-foreground">
+												{t("addressesSetDefault")}
+											</span>
+										)}
+									</p>
+									<p className="mt-0.5 text-xs text-muted-foreground">{a.full}</p>
+								</div>
+							</button>
 							<div className="flex shrink-0 gap-1">
 								<button
 									type="button"

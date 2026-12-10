@@ -13,14 +13,18 @@ import {
 	verifyFeaturedRequestPayment as verifyFeaturedRequestPaymentTelebirr,
 	verifyProviderActivation as verifyProviderActivationTelebirr,
 	verifyServiceTierPayment as verifyServiceTierPaymentTelebirr,
+	verifyTelebirrPaid,
 } from "@/services/payments/telebirrServer";
 import {
 	getAuthUserFromRequest,
 	getSupabaseAdmin,
 	resolveProviderIdForAuthUser,
 } from "@/lib/supabase/admin";
+import { isBookingCheckoutDraft } from "@/lib/booking-checkout-draft";
+import { loadChapaSecretKey, verifyChapaTransaction } from "@/lib/chapa";
 import { sanitizeMerchOrderId } from "@/lib/telebirr";
 import { advanceRecurringBookingPeriod } from "@/services/customer/recurringBookingsApi";
+import { createBookingFromInitialPayment } from "@/services/payments/createBookingFromInitialPayment";
 
 export const runtime = "nodejs";
 
@@ -41,6 +45,7 @@ interface VerifyBody {
 	extraPayment?: boolean;
 	billingInterval?: string;
 	billingIntervalCount?: number;
+	bookingDraft?: Record<string, unknown>;
 }
 
 async function sleep(ms: number) {
@@ -136,9 +141,72 @@ export async function POST(request: Request) {
 				}
 				case "booking": {
 					const bookingId = (body.bookingId ?? "").trim();
+					const draft = isBookingCheckoutDraft(body.bookingDraft)
+						? body.bookingDraft
+						: null;
+
+					if (!bookingId && draft) {
+						let paidAmount = Number(amount) || 0;
+						if (gateway === "telebirr") {
+							const verified = await verifyTelebirrPaid({
+								admin,
+								txRef,
+								fallbackAmount: amount,
+							});
+							if (!verified.ok) {
+								result = {
+									ok: false,
+									pending: verified.pending,
+									error: verified.error,
+								};
+								break;
+							}
+							paidAmount = Number(verified.amount) || paidAmount;
+						} else {
+							const secret = await loadChapaSecretKey(admin);
+							if (!secret) {
+								result = { ok: false, error: "Chapa is not configured" };
+								break;
+							}
+							const verified = await verifyChapaTransaction(secret, txRef);
+							if (!verified.ok) {
+								result = {
+									ok: false,
+									pending: verified.pending,
+									error: verified.error,
+								};
+								break;
+							}
+							paidAmount =
+								Number(verified.data?.amount ?? amount) || paidAmount;
+						}
+						const created = await createBookingFromInitialPayment({
+							admin,
+							txRef,
+							gateway,
+							draft,
+							authUserId: auth.userId,
+							paidAmount,
+						});
+						if (!created.ok || !created.bookingId) {
+							result = {
+								ok: false,
+								error: created.error ?? "Failed to create booking",
+							};
+							break;
+						}
+						return NextResponse.json({
+							status: "success",
+							purpose,
+							gateway,
+							tx_ref: txRef,
+							bookingId: created.bookingId,
+						});
+					}
+
 					if (!bookingId) {
 						return NextResponse.json(
-							{ error: "bookingId is required" },
+							{ error: "bookingId or bookingDraft is required" },
 							{ status: 400 },
 						);
 					}

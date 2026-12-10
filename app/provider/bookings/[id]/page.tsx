@@ -422,18 +422,23 @@ export default function BookingDetailPage() {
 						</div>
 					) : null}
 
-					<div className="mt-6 flex flex-col gap-2">
+					<div className="mt-6 flex flex-col gap-3">
 						{status === BOOKING_STATUS.pending ? (
 							<>
 								<Link
 									href={`/provider/bookings/${booking.id}/assign`}
-									className={cn(buttonVariants(), "justify-center")}
+									className={cn(
+										buttonVariants({ size: "lg" }),
+										"h-12 min-h-12 justify-center text-base",
+									)}
 								>
 									{t("providerAssignWorker")}
 								</Link>
 								{!showReject ? (
 									<Button
 										variant="outline"
+										size="lg"
+										className="h-12 min-h-12 text-base"
 										disabled={busy}
 										onClick={() => setShowReject(true)}
 									>
@@ -449,8 +454,10 @@ export default function BookingDetailPage() {
 											placeholder={t("providerRejectPlaceholder")}
 										/>
 										<div className="flex gap-2">
-					<Button
+											<Button
 												variant="destructive"
+												size="lg"
+												className="h-12 min-h-12 flex-1 text-base"
 												disabled={busy}
 												onClick={() =>
 													void setStatus(
@@ -463,6 +470,8 @@ export default function BookingDetailPage() {
 											</Button>
 											<Button
 												variant="ghost"
+												size="lg"
+												className="h-12 min-h-12"
 												onClick={() => setShowReject(false)}
 											>
 												{t("commonCancel")}

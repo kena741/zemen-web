@@ -137,19 +137,17 @@ export default function ProviderOffersPage() {
 									</div>
 								</Link>
 								{offer.status === "pending" ? (
-									<div className="flex gap-2 border-t border-border/60 px-3 py-2.5">
+									<div className="flex gap-2 border-t border-border/60 px-3 py-3">
 										<Button
-											size="sm"
 											variant="outline"
-											className="flex-1"
+											className="h-11 min-h-11 flex-1"
 											disabled={actingId === offer.id}
 											onClick={() => onRespond(offer, false)}
 										>
 											{t("commonReject")}
 										</Button>
 										<Button
-											size="sm"
-											className="flex-1"
+											className="h-11 min-h-11 flex-1"
 											disabled={actingId === offer.id}
 											onClick={() => onRespond(offer, true)}
 										>
