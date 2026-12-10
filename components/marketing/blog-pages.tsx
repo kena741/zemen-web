@@ -10,7 +10,7 @@ import {
 import {
 	BlogJumpNav,
 	BlogReadingProgress,
-} from "@/components/marketing/blog-reading-chrome";
+} from "./blog-reading-chrome";
 import { MarketingBreadcrumbs } from "@/components/marketing/breadcrumbs";
 import { MarketingShell } from "@/components/marketing/site-chrome";
 import { BRAND_NAME } from "@/lib/brand";
