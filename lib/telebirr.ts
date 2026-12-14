@@ -506,7 +506,8 @@ export async function createTelebirrCheckout(params: {
 
 	const payload = buildCheckoutPayload(params.config, prepayId, tradeType);
 	return {
-		checkoutUrl: payload.checkoutUrl,
+		// ponytail: InApp paygate URLs show "trade type … incorrect" in H5; SuperApp uses rawRequest only.
+		checkoutUrl: mode === "h5" ? payload.checkoutUrl : "",
 		rawRequest: payload.rawRequest,
 		merchOrderId,
 		prepayId,
