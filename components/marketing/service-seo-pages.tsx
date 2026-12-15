@@ -4,7 +4,7 @@ import { ArrowRightIcon, CheckIcon } from "lucide-react";
 
 import { BookingConfidence } from "@/components/marketing/booking-confidence";
 import { MarketingBreadcrumbs } from "@/components/marketing/breadcrumbs";
-import { ListingCard } from "@/components/marketing/listing-card";
+import { GuestListingCard } from "@/components/marketing/guest-listing-card";
 import { MarketingShell } from "@/components/marketing/site-chrome";
 import {
 	breadcrumbJsonLd,
@@ -36,7 +36,7 @@ function BookingCta({ className }: { className?: string }) {
 	return (
 		<div className={cn("flex flex-wrap gap-3", className)}>
 			<Link
-				href="/login?mode=service"
+				href="#categories"
 				className={cn(buttonVariants({ size: "lg" }), "h-11 rounded-full px-6")}
 			>
 				Book with {BRAND_NAME}
@@ -159,7 +159,7 @@ export function ServicesHubView({
 				</div>
 			</section>
 
-			<section className="bg-white py-12 sm:py-14">
+			<section id="categories" className="scroll-mt-20 bg-white py-12 sm:py-14">
 				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 						Service categories
@@ -449,9 +449,8 @@ export function ServiceCategoryView({
 						<ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 							{services.map((service) => (
 								<li key={service.id}>
-									<ListingCard
+									<GuestListingCard
 										service={service}
-										href="/login?mode=service"
 										fallbackName={`${category.categoryName} service`}
 									/>
 								</li>
@@ -787,9 +786,8 @@ export function ServiceSubCategoryView({
 						<ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 							{services.map((service) => (
 								<li key={service.id}>
-									<ListingCard
+									<GuestListingCard
 										service={service}
-										href="/login?mode=service"
 										fallbackName={subcategory.subCategoryName}
 									/>
 								</li>
@@ -917,7 +915,7 @@ export function LocationAddisView({
 				</div>
 			</section>
 
-			<section className="bg-white py-12 sm:py-14">
+			<section id="categories" className="scroll-mt-20 bg-white py-12 sm:py-14">
 				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 						Available service categories
@@ -1016,9 +1014,8 @@ export function LocationAddisView({
 						<ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 							{services.map((service) => (
 								<li key={service.id}>
-									<ListingCard
+									<GuestListingCard
 										service={service}
-										href="/login?mode=service"
 										sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 280px"
 									/>
 								</li>

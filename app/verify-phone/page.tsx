@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { EyeIcon, EyeOffIcon, Loader2Icon } from "lucide-react";
 
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -15,9 +16,18 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@/components/ui/input-group";
+import { trackEvent } from "@/lib/analytics";
+import { authHref, safeNextPath } from "@/lib/auth-links";
 import { homePathForMode, type AppMode } from "@/lib/brand";
+import { clearGuestBrowse } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
 import { validateLoginPhoneNumber } from "@/lib/phone";
+import {
+	clearSignupDraft,
+	parseSignupDraft,
+	readRawSignupDraft,
+	type SignupDraft,
+} from "@/lib/signup-draft";
 import { syntheticEmailFromPhone } from "@/lib/synthetic-email";
 import { sendPhoneOtp, verifyPhoneOtp } from "@/services/sms/smsApi";
 import {
@@ -29,26 +39,13 @@ import { phoneAlreadyRegistered } from "@/services/auth/authApi";
 import { resetPasswordByPhone } from "@/services/auth/passwordRecoveryApi";
 import { useAuth } from "@/store/useAuth";
 
-interface SignupDraft {
-	firstName: string;
-	lastName: string;
-	email: string;
-	phone: string;
-	password: string;
-	signupSource?: string | null;
-}
+const CODE_LENGTH = 6;
+const RESEND_SECONDS = 60;
 
 function readSignupDraft(phoneFromQuery: string): SignupDraft | null {
-	try {
-		const raw = sessionStorage.getItem("zemen_signup_draft");
-		if (!raw) return null;
-		const draft = JSON.parse(raw) as SignupDraft;
-		if (!draft.phone || !draft.password) return null;
-		if (phoneFromQuery && draft.phone !== phoneFromQuery) return null;
-		return draft;
-	} catch {
-		return null;
-	}
+	const draft = parseSignupDraft(readRawSignupDraft());
+	if (!draft || (phoneFromQuery && draft.phone !== phoneFromQuery)) return null;
+	return draft;
 }
 
 function VerifyPhoneForm() {
@@ -72,7 +69,17 @@ function VerifyPhoneForm() {
 	const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
+	const [resendIn, setResendIn] = useState(0);
 	const autoSendStarted = useRef(false);
+	const verifying = useRef(false);
+	/** Code already accepted by the SMS service; codes are single use, so never re-check it. */
+	const acceptedCode = useRef<string | null>(null);
+
+	useEffect(() => {
+		if (resendIn <= 0) return;
+		const timer = window.setTimeout(() => setResendIn((s) => s - 1), 1000);
+		return () => window.clearTimeout(timer);
+	}, [resendIn]);
 
 	async function guardSignupPhone(): Promise<boolean> {
 		if (!isSignup) return true;
@@ -113,7 +120,10 @@ function VerifyPhoneForm() {
 			setError(result.error ?? t("commonError"));
 			return;
 		}
+		acceptedCode.current = null;
+		setCode("");
 		setVerificationId(result.verificationId ?? null);
+		setResendIn(RESEND_SECONDS);
 	}
 
 	useEffect(() => {
@@ -149,23 +159,38 @@ function VerifyPhoneForm() {
 				return;
 			}
 			setVerificationId(result.verificationId ?? null);
+			setResendIn(RESEND_SECONDS);
+			if (isSignup) trackEvent("sign_up_code_sent", { method: "customer" });
 		})();
 	}, [isSignup, isReset, phone, mode, t]);
 
-	async function verify() {
+	async function verify(enteredCode = code) {
+		// Auto-submit and a tap on the button can land together.
+		if (verifying.current) return;
+		verifying.current = true;
+		try {
+			await submitCode(enteredCode.trim());
+		} finally {
+			verifying.current = false;
+		}
+	}
+
+	async function submitCode(enteredCode: string) {
 		if (!verificationId) return;
-		setBusy(true);
 		setError(null);
-		if (!code.trim()) {
-			setBusy(false);
+		if (!enteredCode) {
 			setError(t("invalidCode"));
 			return;
 		}
-		const verified = await verifyPhoneOtp(phone, code, verificationId);
-		if (!verified.success) {
-			setBusy(false);
-			setError(verified.error ?? t("invalidCode"));
-			return;
+		setBusy(true);
+		if (acceptedCode.current !== enteredCode) {
+			const verified = await verifyPhoneOtp(phone, enteredCode, verificationId);
+			if (!verified.success) {
+				setBusy(false);
+				setError(verified.error ?? t("invalidCode"));
+				return;
+			}
+			acceptedCode.current = enteredCode;
 		}
 
 		if (isReset) {
@@ -181,7 +206,7 @@ function VerifyPhoneForm() {
 			}
 			const result = await resetPasswordByPhone({
 				phone,
-				code,
+				code: enteredCode,
 				verificationId,
 				newPassword,
 				mode,
@@ -203,7 +228,7 @@ function VerifyPhoneForm() {
 			const signupEmail = draft?.email?.trim() || "";
 			if (!signupFirst || !signupLast || !signupPassword) {
 				setBusy(false);
-				setError(t("commonError"));
+				setError(t("signupDraftMissing"));
 				return;
 			}
 			const signup = await signUpCustomer({
@@ -226,14 +251,20 @@ function VerifyPhoneForm() {
 				setError(t("invalidPhone"));
 				return;
 			}
-			sessionStorage.removeItem("zemen_signup_draft");
+			clearSignupDraft();
 			await finishSignupLogin(email, signupPassword, "service");
 			if (draft?.signupSource) {
 				await stampCustomerSignupSource(signup.userId, draft.signupSource);
 			}
 			const ok = await login(email, signupPassword, "service");
 			setBusy(false);
-			router.replace(ok ? homePathForMode("service") : "/login");
+			const next = safeNextPath(draft?.next);
+			if (ok) clearGuestBrowse();
+			router.replace(
+				ok
+					? (next ?? homePathForMode("service"))
+					: authHref("/login", { mode: "service", next }),
+			);
 			return;
 		}
 
@@ -241,26 +272,58 @@ function VerifyPhoneForm() {
 	}
 
 	return (
-		<AuthShell title={t("verifyCode")}>
+		<AuthShell title={t("otpTitle")}>
 			{error ? (
 				<Alert variant="destructive" className="mt-6">
 					<AlertDescription>{error}</AlertDescription>
 				</Alert>
 			) : null}
-			<div className="mt-6 flex flex-col gap-4">
-				<p className="text-sm text-muted-foreground">{phone}</p>
-				<Button type="button" onClick={() => void sendCode()} disabled={busy}>
-					{t("sendCode")}
-				</Button>
+			<form
+				noValidate
+				onSubmit={(e) => {
+					e.preventDefault();
+					void verify();
+				}}
+				className="mt-4 flex flex-col gap-4"
+			>
+				<p className="text-center text-sm text-muted-foreground dark:text-[#c5d6bc]" aria-live="polite">
+					{verificationId
+						? t("otpSentTo", { phone })
+						: busy
+							? t("otpSending", { phone })
+							: phone}
+					{isSignup ? (
+						<>
+							{" "}
+							<Link
+								href="/signup?mode=service&edit=1"
+								className="font-medium whitespace-nowrap text-primary hover:underline dark:text-white"
+							>
+								{t("otpChangeNumber")}
+							</Link>
+						</>
+					) : null}
+				</p>
 				<FieldGroup>
 					<Field>
-						<FieldLabel>{t("otp")}</FieldLabel>
+						<FieldLabel htmlFor="otp" className="sr-only">
+							{t("verificationCode")}
+						</FieldLabel>
 						<Input
+							id="otp"
 							required
+							autoFocus
 							value={code}
-							onChange={(e) => setCode(e.target.value)}
+							maxLength={CODE_LENGTH}
+							placeholder="••••••"
+							onChange={(e) => {
+								const next = e.target.value.replace(/\D/g, "").slice(0, CODE_LENGTH);
+								setCode(next);
+								if (isSignup && next.length === CODE_LENGTH) void verify(next);
+							}}
 							inputMode="numeric"
 							autoComplete="one-time-code"
+							className="h-14 text-center text-2xl font-semibold tracking-[0.4em] md:text-2xl"
 						/>
 					</Field>
 					{isReset ? (
@@ -330,10 +393,27 @@ function VerifyPhoneForm() {
 						</>
 					) : null}
 				</FieldGroup>
-				<Button type="button" onClick={() => void verify()} disabled={busy || !verificationId}>
+				<Button
+					type="submit"
+					disabled={busy || !verificationId || code.length < CODE_LENGTH}
+					className="h-11 w-full text-[15px]"
+				>
+					{busy ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
 					{t("verifyCode")}
 				</Button>
-			</div>
+				<button
+					type="button"
+					onClick={() => void sendCode()}
+					disabled={busy || resendIn > 0}
+					className="self-center text-sm font-medium text-primary hover:underline disabled:text-muted-foreground disabled:no-underline dark:text-white dark:disabled:text-[#c5d6bc]"
+				>
+					{resendIn > 0
+						? t("otpResendIn", { seconds: resendIn })
+						: verificationId
+							? t("otpResend")
+							: t("sendCode")}
+				</button>
+			</form>
 		</AuthShell>
 	);
 }
