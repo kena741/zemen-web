@@ -15,6 +15,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { formatAmount, formatDateTime } from "@/services/bookings/types";
 import {
+	requestProviderTelebirrWithdrawal,
 	requestWithdrawal,
 	restorePrematureWithdrawalDeducts,
 } from "@/services/wallet/walletApi";
@@ -92,6 +93,8 @@ export default function WalletPage() {
 	const [error, setError] = useState<string | null>(null);
 	const [info, setInfo] = useState<string | null>(null);
 	const [showWithdraw, setShowWithdraw] = useState(false);
+	const [showTelebirr, setShowTelebirr] = useState(false);
+	const [telebirrPhone, setTelebirrPhone] = useState("");
 	const [amount, setAmount] = useState("");
 	const [withdrawPassword, setWithdrawPassword] = useState("");
 	const [note, setNote] = useState("");
@@ -124,12 +127,6 @@ export default function WalletPage() {
 		[banks, selectedBankId, defaultBank],
 	);
 
-	useEffect(() => {
-		if (!selectedBankId && defaultBank) {
-			setSelectedBankId(defaultBank.id);
-		}
-	}, [defaultBank, selectedBankId]);
-
 	const filteredWithdrawals = wallet.withdrawals.filter((w) => {
 		if (withdrawFilter === "approved" && !isApprovedStatus(w.paymentStatus))
 			return false;
@@ -158,6 +155,27 @@ export default function WalletPage() {
 		return "bg-amber-100 text-amber-900";
 	}
 
+	async function verifyWithdrawPassword(): Promise<boolean> {
+		const email = user?.email ?? user?.provider?.email;
+		if (!email) {
+			setError(t("providerPasswordNoEmail"));
+			return false;
+		}
+		if (!withdrawPassword.trim()) {
+			setError(t("providerPasswordIncorrect"));
+			return false;
+		}
+		const { error } = await getSupabase().auth.signInWithPassword({
+			email,
+			password: withdrawPassword,
+		});
+		if (error) {
+			setError(t("providerPasswordIncorrect"));
+			return false;
+		}
+		return true;
+	}
+
 	async function submitWithdraw(e: React.FormEvent) {
 		e.preventDefault();
 		if (!selectedBank) {
@@ -169,26 +187,11 @@ export default function WalletPage() {
 			setError(t("providerWalletValidAmount"));
 			return;
 		}
-		const email = user?.email ?? user?.provider?.email;
-		if (!email) {
-			setError(t("providerPasswordNoEmail"));
-			return;
-		}
-		if (!withdrawPassword.trim()) {
-			setError(t("providerPasswordIncorrect"));
-			return;
-		}
 		setBusy(true);
 		setError(null);
 		setInfo(null);
-		const supabase = getSupabase();
-		const passwordCheck = await supabase.auth.signInWithPassword({
-			email,
-			password: withdrawPassword,
-		});
-		if (passwordCheck.error) {
+		if (!(await verifyWithdrawPassword())) {
 			setBusy(false);
-			setError(t("providerPasswordIncorrect"));
 			return;
 		}
 		const res = await requestWithdrawal({
@@ -215,6 +218,43 @@ export default function WalletPage() {
 			setTab("withdraw");
 			setWithdrawFilter("pending");
 		}
+		dispatch(invalidateProviderWallet());
+		refresh();
+	}
+
+	async function submitTelebirrPayout(e: React.FormEvent) {
+		e.preventDefault();
+		const value = Number(amount);
+		if (!value || value <= 0) {
+			setError(t("providerWalletValidAmount"));
+			return;
+		}
+		if (!telebirrPhone.trim()) {
+			setError(t("providerTelebirrPhone"));
+			return;
+		}
+		setBusy(true);
+		setError(null);
+		setInfo(null);
+		if (!(await verifyWithdrawPassword())) {
+			setBusy(false);
+			return;
+		}
+		const res = await requestProviderTelebirrWithdrawal({
+			amount: value,
+			phone: telebirrPhone.trim(),
+			note,
+		});
+		setBusy(false);
+		if (!res.ok) {
+			setError(res.error);
+			return;
+		}
+		setShowTelebirr(false);
+		setAmount("");
+		setNote("");
+		setWithdrawPassword("");
+		setInfo(t("providerTelebirrPayoutSent"));
 		dispatch(invalidateProviderWallet());
 		refresh();
 	}
@@ -248,6 +288,25 @@ export default function WalletPage() {
 						}}
 					>
 						{showWithdraw ? t("commonCancel") : t("requestWithdrawal")}
+					</Button>
+					<Button
+						size="sm"
+						variant="secondary"
+						className="border-white/25 bg-white/15 text-white hover:bg-white/25 hover:text-white"
+						onClick={() => {
+							setShowWithdraw(false);
+							setShowTelebirr((v) => {
+								if (!v) {
+									setTelebirrPhone(user?.provider?.phoneNumber ?? "");
+									setError(null);
+									setInfo(null);
+									setWithdrawPassword("");
+								}
+								return !v;
+							});
+						}}
+					>
+						{showTelebirr ? t("commonCancel") : t("providerTelebirrPayout")}
 					</Button>
 					<Link
 						href="/provider/bank"
@@ -284,6 +343,63 @@ export default function WalletPage() {
 				</Alert>
 			) : null}
 
+			{showTelebirr ? (
+				<form
+					onSubmit={(e) => void submitTelebirrPayout(e)}
+					className="mt-4 space-y-3 rounded-xl border border-border bg-white p-4 shadow-xs"
+				>
+					<p className="text-sm font-medium">{t("providerTelebirrPayoutTitle")}</p>
+					<p className="text-xs text-muted-foreground">
+						{t("providerTelebirrPayoutHint")}
+					</p>
+					<div className="space-y-1.5">
+						<Label htmlFor="telebirr-phone">{t("providerTelebirrPhone")}</Label>
+						<Input
+							id="telebirr-phone"
+							type="tel"
+							required
+							value={telebirrPhone}
+							onChange={(e) => setTelebirrPhone(e.target.value)}
+						/>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="telebirr-amount">{t("commonAmountEtb")}</Label>
+						<Input
+							id="telebirr-amount"
+							type="number"
+							min={1}
+							step="0.01"
+							max={Math.max(0, wallet.balance)}
+							required
+							value={amount}
+							onChange={(e) => setAmount(e.target.value)}
+						/>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="telebirr-password">
+							{t("providerCurrentPassword")}
+						</Label>
+						<Input
+							id="telebirr-password"
+							type="password"
+							required
+							value={withdrawPassword}
+							onChange={(e) => setWithdrawPassword(e.target.value)}
+						/>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="telebirr-note">{t("commonNoteOptional")}</Label>
+						<Input
+							id="telebirr-note"
+							value={note}
+							onChange={(e) => setNote(e.target.value)}
+						/>
+					</div>
+					<Button type="submit" disabled={busy}>
+						{t("providerTelebirrPayout")}
+					</Button>
+				</form>
+			) : null}
 			{showWithdraw ? (
 				<form
 					onSubmit={(e) => void submitWithdraw(e)}

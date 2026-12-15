@@ -12,6 +12,7 @@ import {
 	verifyAndCreditWallet as verifyAndCreditWalletTelebirr,
 	verifyFeaturedRequestPayment as verifyFeaturedRequestPaymentTelebirr,
 	verifyProviderActivation as verifyProviderActivationTelebirr,
+	resolveTierProviderId,
 	verifyServiceTierPayment as verifyServiceTierPaymentTelebirr,
 	verifyTelebirrPaid,
 } from "@/services/payments/telebirrServer";
@@ -281,9 +282,11 @@ export async function POST(request: Request) {
 					break;
 				}
 				case "tier": {
-					const providerId =
-						body.providerId?.trim() ||
-						(await resolveProviderIdForAuthUser(admin, auth.userId));
+					const providerId = await resolveTierProviderId(
+						admin,
+						auth.userId,
+						body.providerId?.trim(),
+					);
 					if (!providerId) {
 						return NextResponse.json(
 							{ error: "Provider not found" },

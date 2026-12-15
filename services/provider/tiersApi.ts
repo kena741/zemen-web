@@ -87,6 +87,35 @@ export async function fetchServicePostingTiers(): Promise<{
 	return { tiers, currentMax: 0, error: null };
 }
 
+export interface ProviderTierDetails {
+	max: number;
+	paidAt: string | null;
+}
+
+/** Plan max + start date for the provider profile subscription card (item 1). */
+export async function fetchProviderTierDetails(
+	providerId: string,
+): Promise<ProviderTierDetails> {
+	if (!providerId) return { max: 0, paidAt: null };
+	const { data, error } = await getSupabase()
+		.from("provider")
+		.select("service_tier_max, service_tier_paid_at")
+		.eq("id", providerId)
+		.maybeSingle();
+	if (error) return { max: await fetchProviderTierMax(providerId), paidAt: null };
+	const row = data as {
+		service_tier_max?: unknown;
+		service_tier_paid_at?: unknown;
+	} | null;
+	return {
+		max: parseTierMax(row?.service_tier_max),
+		paidAt:
+			row?.service_tier_paid_at != null
+				? String(row.service_tier_paid_at)
+				: null,
+	};
+}
+
 export async function fetchProviderTierMax(
 	providerId: string,
 ): Promise<number> {

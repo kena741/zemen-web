@@ -80,6 +80,8 @@ export interface ServiceFormInput {
 	prePayment?: boolean;
 	prePaymentPercent?: number | null;
 	allowsCustomOffer?: boolean;
+	/** Platform-owner approval document URL (item 3). */
+	approvalDocument?: string | null;
 }
 
 function asString(value: unknown): string | null {

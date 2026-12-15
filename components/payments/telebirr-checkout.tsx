@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useLocale } from "@/lib/i18n";
+import { getSupabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import {
 	clearPaymentPending,
@@ -99,9 +100,14 @@ export function TelebirrCheckout({
 
 		try {
 			const mode = getTelebirrPayMode();
+			const session = await getSupabase().auth.getSession();
+			const token = session.data.session?.access_token;
 			const res = await fetch("/api/pay/telebirr", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					...(token ? { Authorization: `Bearer ${token}` } : {}),
+				},
 				body: JSON.stringify({
 					amount: payAmount,
 					email,
@@ -113,6 +119,8 @@ export function TelebirrCheckout({
 					provider_id: providerId,
 					booking_id: bookingId,
 					service_id: serviceId,
+					from_tier_max: fromTierMax,
+					to_tier_max: toTierMax,
 					mode,
 				}),
 			});

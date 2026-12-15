@@ -25,6 +25,7 @@ import {
 	isRecurringPricingType,
 } from "@/lib/recurring";
 import {
+	rejectBookingWithRefund,
 	saveBookingExtraCharge,
 	saveBookingServiceProof,
 	updateBookingStatus,
@@ -103,6 +104,20 @@ export default function BookingDetailPage() {
 		if (!booking) return;
 		setBusy(true);
 		setError(null);
+		if (status === BOOKING_STATUS.rejected) {
+			const res = await rejectBookingWithRefund({
+				bookingId: booking.id,
+				reason: reason ?? null,
+			});
+			setBusy(false);
+			if (!res.ok) {
+				setError(res.error);
+				return;
+			}
+			setShowReject(false);
+			await afterUpdate();
+			return;
+		}
 		const res = await updateBookingStatus({
 			bookingId: booking.id,
 			status,

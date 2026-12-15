@@ -1,8 +1,11 @@
 "use client";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ImagePlusIcon, XIcon } from "lucide-react";
+
+import { saveServiceDraft } from "@/lib/service-draft";
 
 import { PlacesAddressField } from "@/components/addresses/places-address-field";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -16,6 +19,7 @@ import { fetchRecurringPaymentSettings } from "@/services/config/recurringSettin
 import {
 	fetchCategories,
 	fetchSubCategories,
+	uploadServiceImages,
 	upsertService,
 } from "@/services/services/servicesApi";
 import {
@@ -149,6 +153,7 @@ export function ServiceForm({
 	onSuccess,
 }: ServiceFormProps) {
 	const { t } = useLocale();
+	const router = useRouter();
 	const [categories, setCategories] = useState<ServiceCategory[]>([]);
 	const [subCategories, setSubCategories] = useState<ServiceSubCategory[]>([]);
 	const [serviceName, setServiceName] = useState(initial?.serviceName ?? "");
@@ -207,6 +212,8 @@ export function ServiceForm({
 	const [error, setError] = useState<string | null>(null);
 	const [recurringSettings, setRecurringSettings] =
 		useState<RecurringPaymentSettings>(RECURRING_PAYMENT_SETTINGS_DEFAULT);
+	const [approvalConfirmed, setApprovalConfirmed] = useState(false);
+	const [approvalFile, setApprovalFile] = useState<File | null>(null);
 
 	useEffect(() => {
 		void fetchRecurringPaymentSettings().then(setRecurringSettings);
@@ -327,45 +334,87 @@ export function ServiceForm({
 			}
 		}
 
+		if (mode === "create" && (!approvalConfirmed || !approvalFile)) {
+			setError(t("providerApprovalRequired"));
+			setBusy(false);
+			return;
+		}
+		let approvalDocument: string | null = null;
+		if (approvalFile) {
+			const uploadDoc = await uploadServiceImages({
+				authUserId,
+				files: [approvalFile],
+			});
+			if (uploadDoc.error || !uploadDoc.urls[0]) {
+				setBusy(false);
+				setError(uploadDoc.error ?? "Approval document upload failed.");
+				return;
+			}
+			approvalDocument = uploadDoc.urls[0];
+		}
+
+		const baseInput = {
+			id: initial?.id,
+			providerId,
+			serviceName,
+			categoryId,
+			subCategoryId,
+			categoryName: selectedCategory?.categoryName ?? "",
+			subCategoryName: selectedSub?.subCategoryName ?? "",
+			price,
+			discount: discountTrim,
+			description,
+			address,
+			latitude,
+			longitude,
+			status,
+			existingImages,
+			createdAt: initial?.createdAt,
+			slug: initial?.slug,
+			reviewSum: initial?.reviewSum,
+			reviewCount: initial?.reviewCount,
+			feature: initial?.feature ?? false,
+			pricingType,
+			billingInterval,
+			billingIntervalCount: isRecurring ? 1 : undefined,
+			prePayment: !isRecurring,
+			prePaymentPercent: isRecurring ? 100 : prePaymentPercent,
+			allowsCustomOffer: isRecurring ? false : allowsCustomOffer,
+			approvalDocument,
+		};
 		const res = await upsertService({
 			authUserId,
 			isEdit: mode === "edit",
-			input: {
-				id: initial?.id,
-				providerId,
-				serviceName,
-				categoryId,
-				subCategoryId,
-				categoryName: selectedCategory?.categoryName ?? "",
-				subCategoryName: selectedSub?.subCategoryName ?? "",
-				price,
-				discount: discountTrim,
-				description,
-				address,
-				latitude,
-				longitude,
-				status,
-				existingImages,
-				newFiles,
-				createdAt: initial?.createdAt,
-				slug: initial?.slug,
-				reviewSum: initial?.reviewSum,
-				reviewCount: initial?.reviewCount,
-				feature: initial?.feature ?? false,
-				pricingType,
-				billingInterval,
-				billingIntervalCount: isRecurring ? 1 : undefined,
-				prePayment: !isRecurring,
-				prePaymentPercent: isRecurring ? 100 : prePaymentPercent,
-				allowsCustomOffer: isRecurring ? false : allowsCustomOffer,
-			},
+			input: { ...baseInput, newFiles },
 		});
 
-		setBusy(false);
 		if (!res.serviceId) {
+			// Plan payment needed: keep the filled form, then send provider to plans (item 4).
+			const needsPlan =
+				mode === "create" &&
+				Boolean(
+					res.error &&
+						(res.error.includes("listing plan") ||
+							res.error.includes("Service limit reached")),
+				);
+			if (needsPlan) {
+				const upload = await uploadServiceImages({
+					authUserId,
+					files: newFiles,
+				});
+				if (!upload.error) {
+					saveServiceDraft({
+						...baseInput,
+						existingImages: [...existingImages, ...upload.urls],
+					});
+					router.push("/provider/tier");
+				}
+			}
+			setBusy(false);
 			setError(res.error);
 			return;
 		}
+		setBusy(false);
 		onSuccess(res.serviceId);
 	}
 
@@ -672,7 +721,32 @@ export function ServiceForm({
 				<p className="text-[12px] text-muted-foreground">
 					{t("providerServiceEditPendingHint")}
 				</p>
-			) : null}
+			) : (
+				<div className="space-y-2 rounded-xl border border-border bg-white p-4">
+					<label className="flex items-start gap-2 text-[13px] leading-snug">
+						<input
+							type="checkbox"
+							checked={approvalConfirmed}
+							onChange={(e) => setApprovalConfirmed(e.target.checked)}
+							className="mt-0.5 size-4 shrink-0"
+						/>
+						<span>{t("providerApprovalConfirm")}</span>
+					</label>
+					<label className="block text-[13px] font-medium">
+						{t("providerApprovalDoc")}
+					</label>
+					<input
+						type="file"
+						accept="image/*,application/pdf"
+						required
+						onChange={(e) => setApprovalFile(e.target.files?.[0] ?? null)}
+						className="block w-full text-[13px]"
+					/>
+					<p className="text-[12px] text-muted-foreground">
+						{t("providerApprovalDocHint")}
+					</p>
+				</div>
+			)}
 
 			<div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center p-4 lg:pl-60">
 				<div className="pointer-events-auto w-full max-w-2xl">

@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2Icon, CircleIcon, ShieldCheckIcon } from "lucide-react";
-import Image from "next/image";
+import { CheckCircle2Icon, CircleIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { TelebirrCheckout } from "@/components/payments/telebirr-checkout";
@@ -180,6 +179,15 @@ export default function ProviderTierPage() {
 												<p className="mt-0.5 text-xs text-muted-foreground">
 													{planSubtitleForTier(tier, subtitleLabels)}
 												</p>
+												<p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+													{isUnlimitedTier(tier.max_services)
+														? t("providerPlanUnlimitedDesc")
+														: tier.max_services === 1
+															? t("providerPlanStarterDesc")
+															: tier.max_services === 4
+																? t("providerPlanGrowthDesc")
+																: t("providerPlanBusinessDesc")}
+												</p>
 												{isUpgrade ? (
 													<p className="mt-1 text-[11px] text-muted-foreground">
 														{t("providerPlanTotal", {
@@ -215,27 +223,6 @@ export default function ProviderTierPage() {
 									<span className="text-lg font-bold tabular-nums text-primary">
 										{formatAmount(payAmount)}
 									</span>
-								</div>
-								<div className="flex items-center gap-3 rounded-[10px] bg-muted/60 px-3 py-3 ring-1 ring-border">
-									<Image
-										src="/marketing/partners/telebirr.png"
-										alt=""
-										width={40}
-										height={40}
-										className="size-10 shrink-0 object-contain"
-									/>
-									<div className="min-w-0 flex-1">
-										<p className="text-[15px] font-semibold leading-tight">
-											{t("paymentTelebirr")}
-										</p>
-										<p className="mt-0.5 flex items-center gap-1 text-[12px] text-muted-foreground">
-											<ShieldCheckIcon
-												className="size-3.5 shrink-0 text-primary"
-												aria-hidden
-											/>
-											{t("providerTelebirrPayHint")}
-										</p>
-									</div>
 								</div>
 								<TelebirrCheckout
 									variant="cta"

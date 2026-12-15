@@ -11,10 +11,18 @@ import {
 	clearPaymentPending,
 	readPaymentPending,
 } from "@/lib/payment-pending";
+import { readServiceDraft } from "@/lib/service-draft";
 import { sanitizeMerchOrderId } from "@/lib/telebirr";
 
-function continueHref(purpose: string, bookingId?: string | null): string {
-	if (purpose === "activation" || purpose === "tier") return "/provider";
+function continueHref(
+	purpose: string,
+	bookingId?: string | null,
+	hasServiceDraft = false,
+): string {
+	if (purpose === "activation") return "/provider";
+	if (purpose === "tier") {
+		return hasServiceDraft ? "/provider/services" : "/provider/profile";
+	}
 	if (purpose === "featured") return "/provider/services";
 	if (purpose === "booking") {
 		const id = bookingId?.trim();
@@ -154,6 +162,21 @@ function PayDoneContent() {
 	return (
 		<AuthShell title={t("paymentTitle")}>
 			<div className="mt-6 space-y-3 text-center text-sm text-muted-foreground">
+				{status === "success" ? (
+					<p className="font-semibold text-foreground">
+						{purpose === "booking"
+							? t("paymentReasonBooking")
+							: purpose === "tier"
+								? t("paymentReasonTier")
+								: purpose === "wallet"
+									? t("paymentReasonWallet")
+									: purpose === "featured"
+										? t("paymentReasonFeatured")
+										: purpose === "activation"
+											? t("paymentReasonActivation")
+											: t("paymentReasonBooking")}
+					</p>
+				) : null}
 				{status === "verifying" ? (
 					<p>{t("paymentVerifying")}</p>
 				) : status === "success" ? (
@@ -172,7 +195,7 @@ function PayDoneContent() {
 				)}
 				{txRef ? <p className="font-mono text-xs">{txRef}</p> : null}
 				<Link
-					href={continueHref(purpose, bookingId)}
+					href={continueHref(purpose, bookingId, Boolean(readServiceDraft()))}
 					className="inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
 				>
 					{t("commonContinue")}

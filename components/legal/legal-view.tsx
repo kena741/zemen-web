@@ -64,6 +64,37 @@ function AnalyticsNotice() {
 	);
 }
 
+/** Refund policy shown under Terms (item 13). */
+function RefundPolicyNotice() {
+	return (
+		<section id="refunds" className="prose prose-sm mt-8 max-w-none dark:prose-invert">
+			<h2>Cancellation and refund policy</h2>
+			<p>
+				<strong>Customer cancellation.</strong> A customer can cancel a booking while it is
+				pending or accepted. The paid amount is refunded to the customer wallet when the
+				booking is cancelled. The refund is reversed from the platform wallet. The customer
+				can then withdraw the balance to their Telebirr account.
+			</p>
+			<p>
+				<strong>Provider rejection.</strong> If a provider rejects a booking before work
+				starts, the full paid amount is refunded to the customer wallet. The customer can
+				withdraw it to their Telebirr account.
+			</p>
+			<p>
+				<strong>Charges.</strong> No cancellation fee applies to a booking that is still
+				pending or accepted. After the provider starts the work, the customer pays the
+				remaining balance before completion. Extra charges approved by the customer are paid
+				shown before payment.
+			</p>
+			<p>
+				<strong>Processing time.</strong> The refund is recorded in the wallet at once. A
+				withdrawal to Telebirr is processed after review, normally within 1-3 working days.
+				You receive a transaction record in your wallet history.
+			</p>
+		</section>
+	);
+}
+
 /** Legal page body; the policy HTML is fetched on the server so crawlers see it. */
 export function LegalView({
 	slug,
@@ -102,6 +133,7 @@ export function LegalView({
 				/>
 			)}
 			{slug === "privacy" ? <AnalyticsNotice /> : null}
+			{slug === "terms" ? <RefundPolicyNotice /> : null}
 		</div>
 	);
 }

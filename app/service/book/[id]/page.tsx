@@ -335,11 +335,6 @@ function BookServiceForm() {
 		if (fallback) setPaymentMethod(fallback);
 	}, [paymentMethod, paymentOptions]);
 
-	const paymentLabels = {
-		wallet: t("paymentWallet"),
-		telebirr: t("paymentTelebirr"),
-	} as const;
-
 	function descriptionErrorMessage(
 		issue: ReturnType<typeof validateBookingDescription>,
 	): string | null {
@@ -1242,41 +1237,6 @@ function BookServiceForm() {
 										)}
 									>
 										{paymentMethod === "wallet" ? (
-											<span className="size-2.5 rounded-full bg-primary" />
-										) : null}
-									</span>
-								</button>
-							) : null}
-							{paymentOptions.includes("telebirr") ? (
-								<button
-									type="button"
-									onClick={() => setPaymentMethod("telebirr")}
-									className={cn(
-										"flex w-full items-center gap-3 rounded-[10px] bg-[#f5f5f5] px-3 py-3 text-left",
-										paymentMethod === "telebirr"
-											? "ring-1 ring-primary"
-											: "ring-1 ring-transparent",
-									)}
-								>
-									<Image
-										src="/marketing/partners/telebirr.png"
-										alt=""
-										width={46}
-										height={46}
-										className="size-11 object-contain"
-									/>
-									<span className="min-w-0 flex-1 text-[15px] font-medium text-[#1a1a1a]">
-										{paymentLabels.telebirr}
-									</span>
-									<span
-										className={cn(
-											"flex size-5 items-center justify-center rounded-full border-2",
-											paymentMethod === "telebirr"
-												? "border-primary"
-												: "border-[#c8c8c8]",
-										)}
-									>
-										{paymentMethod === "telebirr" ? (
 											<span className="size-2.5 rounded-full bg-primary" />
 										) : null}
 									</span>

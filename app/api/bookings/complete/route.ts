@@ -4,6 +4,8 @@ import {
 	getAuthUserFromRequest,
 	getSupabaseAdmin,
 } from "@/lib/supabase/admin";
+import { createServerNotification } from "@/services/notifications/serverNotify";
+import { adjustWalletBalance } from "@/services/wallet/walletAdjustServer";
 
 function asNumber(value: unknown): number {
 	const n = Number(value);
@@ -97,25 +99,72 @@ export async function POST(req: Request) {
 			return NextResponse.json({ error: "Provider not found" }, { status: 400 });
 		}
 
-		const { error: statusErr } = await admin
+		const { data: updated, error: statusErr } = await admin
 			.from("booked_service")
 			.update({ status: "completed" })
 			.eq("id", bookingId)
-			.in("status", ["pending_approval", "pending_extra_payment"]);
+			.in("status", ["pending_approval", "pending_extra_payment"])
+			.select("id")
+			.maybeSingle();
 
 		if (statusErr) {
 			return NextResponse.json({ error: statusErr.message }, { status: 500 });
 		}
+		if (!updated) {
+			const { data: latest } = await admin
+				.from("booked_service")
+				.select("status")
+				.eq("id", bookingId)
+				.maybeSingle();
+			const latestStatus = String(latest?.status ?? "")
+				.trim()
+				.toLowerCase();
+			if (latestStatus === "completed") {
+				return NextResponse.json({ ok: true });
+			}
+			return NextResponse.json(
+				{ error: "Booking is not ready to complete" },
+				{ status: 409 },
+			);
+		}
 
-		const { data: existingTx } = await admin
+		const revertStatus = async () => {
+			const { data, error } = await admin
+				.from("booked_service")
+				.update({ status })
+				.eq("id", bookingId)
+				.eq("status", "completed")
+				.select("id")
+				.maybeSingle();
+			if (error || !data) {
+				console.error(
+					"complete booking status revert failed",
+					error?.message ?? "no updated row",
+				);
+				return false;
+			}
+			return true;
+		};
+
+		const { data: existingRows, error: existingErr } = await admin
 			.from("wallet_transaction")
 			.select("id")
 			.eq("transactionId", bookingId)
 			.eq("type", "provider")
 			.eq("isCredit", true)
-			.maybeSingle();
-
-		if (existingTx) {
+			.limit(1);
+		if (existingErr) {
+			const reverted = await revertStatus();
+			return NextResponse.json(
+				{
+					error: reverted
+						? existingErr.message
+						: "Booking completed but provider payout check failed. Contact support.",
+				},
+				{ status: 500 },
+			);
+		}
+		if (existingRows?.length) {
 			return NextResponse.json({ ok: true });
 		}
 
@@ -152,14 +201,15 @@ export async function POST(req: Request) {
 		}
 
 		const providerRow = provider as Record<string, unknown>;
-		const current = asNumber(providerRow.walletAmount);
-		const next = (current + payout).toFixed(2);
 		const txUserId =
 			String(providerRow.user_id ?? "").trim() || providerId;
 
 		const orderShort = bookingId.slice(0, 6);
+		const txId = crypto.randomUUID();
+		// Write the ledger row before moving money so a failed insert never
+		// leaves a credit without a record.
 		const { error: txErr } = await admin.from("wallet_transaction").insert({
-			id: crypto.randomUUID(),
+			id: txId,
 			userId: txUserId,
 			amount: payout.toFixed(2),
 			createdDate: new Date().toISOString(),
@@ -167,31 +217,70 @@ export async function POST(req: Request) {
 			transactionId: bookingId,
 			isCredit: true,
 			type: "provider",
-			note: `Order #${orderShort} completed (payout after admin commission)`,
+			note: `Order #${orderShort} completed — total ${gross.toFixed(2)} ETB, platform commission ${commission.toFixed(2)} ETB, net provider payout ${payout.toFixed(2)} ETB`,
 		});
 
 		if (txErr) {
 			console.error("complete booking provider tx", txErr);
-			return NextResponse.json({
-				ok: true,
-				warning: "Completed but provider payout failed",
-			});
+			const reverted = await revertStatus();
+			return NextResponse.json(
+				{
+					error: reverted
+						? "Provider payout failed. Try again."
+						: "Booking completed but provider payout failed. Contact support.",
+				},
+				{ status: 500 },
+			);
 		}
 
-		const { error: walletErr } = await admin
-			.from("provider")
-			.update({ walletAmount: next })
-			.eq("id", providerId);
-
-		if (walletErr) {
-			console.error("complete booking provider wallet", walletErr);
-			return NextResponse.json({
-				ok: true,
-				warning: "Completed but provider wallet update failed",
-			});
+		const adjusted = await adjustWalletBalance(
+			admin,
+			{ type: "provider", id: providerId },
+			payout,
+		);
+		if (!adjusted.ok) {
+			const { error: cleanupErr } = await admin
+				.from("wallet_transaction")
+				.delete()
+				.eq("id", txId);
+			console.error("complete booking provider wallet", adjusted.error);
+			if (cleanupErr) {
+				console.error("complete booking provider ledger cleanup failed", {
+					bookingId,
+					error: cleanupErr.message,
+				});
+				return NextResponse.json({
+					ok: true,
+					warning: "Completed but provider wallet update failed",
+				});
+			}
+			const reverted = await revertStatus();
+			return NextResponse.json(
+				{
+					error: reverted
+						? "Provider wallet update failed. Try again."
+						: "Booking completed but provider wallet update failed. Contact support.",
+				},
+				{ status: 500 },
+			);
 		}
 
-		return NextResponse.json({ ok: true });
+		await createServerNotification({
+			admin,
+			providerId,
+			bookingId,
+			title: "Payout received",
+			description: `Order #${orderShort} completed: ${gross.toFixed(2)} ETB total, ${commission.toFixed(2)} ETB commission, ${payout.toFixed(2)} ETB added to your wallet.`,
+			type: "payout",
+		});
+
+		return NextResponse.json({
+			ok: true,
+			total: gross,
+			commission,
+			netProviderPayout: payout,
+			method: "wallet",
+		});
 	} catch (e) {
 		const message = e instanceof Error ? e.message : "Complete failed";
 		return NextResponse.json({ error: message }, { status: 500 });

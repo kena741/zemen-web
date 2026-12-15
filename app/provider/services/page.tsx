@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PlusIcon, SearchIcon } from "lucide-react";
 
 import { ProfileBackLink } from "@/components/provider/profile-back-link";
@@ -10,6 +10,7 @@ import { AppLoading } from "@/components/ui/app-loading";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useLocale } from "@/lib/i18n";
+import { clearServiceDraft, readServiceDraft } from "@/lib/service-draft";
 import { cn } from "@/lib/utils";
 import {
 	canCreateService,
@@ -20,6 +21,9 @@ import {
 	serviceCreateLimit,
 	type FreeServiceCategories,
 } from "@/services/provider/tiersApi";
+import { upsertService } from "@/services/services/servicesApi";
+import { useAppDispatch } from "@/store/hooks";
+import { invalidateProviderServices } from "@/store/providerCacheSlice";
 import { useAuth } from "@/store/useAuth";
 import { useCachedProviderServices } from "@/store/useProviderCache";
 
@@ -28,7 +32,9 @@ type ServiceFilter = "active" | "inactive" | "archived";
 export default function ProviderServicesPage() {
 	const { t } = useLocale();
 	const { user } = useAuth();
+	const dispatch = useAppDispatch();
 	const providerId = user?.provider?.id ?? "";
+	const authUserId = user?.id ?? "";
 	const { data: services, loading, error } =
 		useCachedProviderServices(providerId);
 	const [filter, setFilter] = useState<ServiceFilter>("active");
@@ -48,6 +54,26 @@ export default function ProviderServicesPage() {
 	useEffect(() => {
 		void fetchFreeServiceCategories().then(setFreeCats);
 	}, []);
+
+	// Create the service saved before plan payment once the plan is active (item 4).
+	const draftHandledRef = useRef(false);
+	useEffect(() => {
+		if (draftHandledRef.current || !providerId || !authUserId || loading) return;
+		const draft = readServiceDraft();
+		if (!draft || draft.providerId !== providerId) return;
+		draftHandledRef.current = true;
+		void (async () => {
+			const res = await upsertService({
+				authUserId,
+				input: { ...draft, newFiles: [] },
+				isEdit: false,
+			});
+			if (res.serviceId) {
+				clearServiceDraft();
+				dispatch(invalidateProviderServices());
+			}
+		})();
+	}, [providerId, authUserId, loading, dispatch]);
 
 	const planUsage = useMemo(() => {
 		if (!freeCats) return 0;

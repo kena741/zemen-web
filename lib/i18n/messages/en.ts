@@ -64,8 +64,9 @@ export const en = {
 	forceUpdateDefaultBody:
 		"A newer version of Zemen Web is required. Please refresh or use the mobile app.",
 	walletTopUp: "Top up wallet",
+	walletDeposit: "Deposit",
 	payWithChapa: "Pay with Chapa",
-	payWithTelebirr: "Pay with Telebirr",
+	payWithTelebirr: "Deposit",
 	language: "Language",
 	theme: "Theme",
 	light: "Light",
@@ -413,6 +414,11 @@ export const en = {
 	paymentPending:
 		"Payment is still processing. Refresh in a moment or check your wallet.",
 	paymentSubmitted: "{purpose} payment{amount} submitted.",
+	paymentReasonBooking: "Payment for Service",
+	paymentReasonTier: "Payment for Service Subscription",
+	paymentReasonWallet: "Wallet Deposit",
+	paymentReasonFeatured: "Payment for Featured Service",
+	paymentReasonActivation: "Payment for Provider Activation",
 	paymentSignInVerify: "Sign in to complete payment verification.",
 	paymentVerifyFailed:
 		"Could not verify payment. Check your connection and try again.",
@@ -455,11 +461,11 @@ export const en = {
 
 	commonEnable: "Enable",
 	contactUs: "Contact us",
-	deleteAccount: "Delete account",
+	deleteAccount: "Inactive account",
 	deleteAccountConfirm:
-		"Delete your account? You will be signed out. Contact support to finish permanent deletion.",
+		"Mark your account inactive? You will be signed out. Contact support to reactivate or permanently delete it.",
 	deleteAccountContactSupport:
-		"To permanently delete your account, email {email}. You are now signed out.",
+		"To reactivate or permanently delete your account, email {email}. You are now signed out.",
 	notificationsPermission: "Push notifications",
 	notificationsEnable: "Tap Enable to allow notifications",
 	notificationsEnabled: "Notifications are enabled",
@@ -504,6 +510,11 @@ export const en = {
 	profileMyProfile: "My Profile",
 	profileService: "Service",
 	profileWalletBalance: "Wallet Balance",
+	profileSubscriptions: "My subscriptions",
+	profileSubscriptionsEmpty: "No recurring services yet.",
+	profileSubscriptionService: "Service",
+	profileSubscriptionNextPayment: "Next payment",
+	profileSubscriptionDueNow: "Due now",
 
 	bookingsSubtitle: "Your service appointments",
 	bookingsMyBookings: "My bookings",
@@ -889,6 +900,12 @@ export const en = {
 	providerDeleteBankConfirm: "Delete this bank account?",
 	providerSetDefault: "Set default",
 	providerWalletAddBankFirst: "Add a bank account before withdrawing.",
+	providerTelebirrPayout: "Withdraw to Telebirr",
+	providerTelebirrPayoutTitle: "Send payout to Telebirr",
+	providerTelebirrPayoutHint:
+		"Send your wallet balance to a Telebirr phone number. The wallet is debited when the payout is sent.",
+	providerTelebirrPhone: "Telebirr phone number",
+	providerTelebirrPayoutSent: "Payout sent to your Telebirr account.",
 	providerWalletValidAmount: "Enter a valid amount",
 	providerWalletPayoutBank: "Payout bank account",
 	providerWalletPayoutTo: "Payout to {bank} · {account}",
@@ -971,6 +988,17 @@ export const en = {
 	providerPlanBusiness: "Business",
 	providerPlanUnlimitedHint: "List 10+ services",
 	providerPlanOneListing: "1 service listing",
+	providerPlanStarterDesc:
+		"List 1 paid service. Includes booking requests, chat and wallet payouts.",
+	providerPlanGrowthDesc:
+		"List up to 4 paid services. Includes booking requests, chat and wallet payouts.",
+	providerPlanBusinessDesc:
+		"List up to 10 paid services. Includes booking requests, chat and wallet payouts.",
+	providerPlanUnlimitedDesc:
+		"List unlimited paid services. Includes booking requests, chat and wallet payouts.",
+	providerPlanStarted: "Started",
+	providerPlanValidUntil: "Valid until",
+	providerPlanNoExpiry: "No expiry (one-time plan)",
 	providerPlanPricesHint: "{prices} ETB",
 	providerPlanNotConfigured: "Plans not configured",
 	providerAdminCommission: "Admin Commission",
@@ -987,6 +1015,21 @@ export const en = {
 	providerHelpSupport: "Help & Support",
 	providerTierUpgradeDelta: "upgrade price",
 	providerUpgradeToUnlimited: "Upgrade to Unlimited",
+	providerApprovalConfirm:
+		"I confirm the platform owner approved this service for publication on the Mini App.",
+	providerApprovalDoc: "Approval document",
+	providerApprovalDocHint:
+		"Upload the approval document from the platform owner (image or PDF).",
+	providerApprovalRequired:
+		"Confirm the platform owner approval and upload the approval document.",
+	customerWithdraw: "Withdraw to Telebirr",
+	customerWithdrawTitle: "Withdraw funds",
+	customerWithdrawHint:
+		"Send your wallet balance to your Telebirr account. Requests are reviewed before payout.",
+	customerWithdrawPhone: "Telebirr phone number",
+	customerWithdrawSubmitted: "Withdrawal request submitted.",
+	customerWithdrawHistory: "Withdrawal requests",
+	customerWithdrawEmpty: "No withdrawal requests yet.",
 	navMessages: "Messages",
 	navAccount: "Account",
 	navTabsLabel: "Main navigation",

@@ -389,6 +389,13 @@ export async function upsertService(params: {
 			categoryName: params.input.categoryName,
 			image: "",
 			active: true,
+			// ponytail: approval doc lives in existing JSON column, no schema change.
+			...(params.input.approvalDocument
+				? {
+						approvalDocument: params.input.approvalDocument,
+						approvalConfirmed: true,
+					}
+				: {}),
 		},
 		subCategoryModel: {
 			id: params.input.subCategoryId,

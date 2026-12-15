@@ -62,8 +62,9 @@ export const am: Record<MessageKey, string> = {
 	forceUpdateDefaultBody:
 		"አዲስ የዘመን ድረ-ገጽ ያስፈልጋል። እባክዎ ያድሱ ወይም የሞባይል መተግበሪያውን ይጠቀሙ።",
 	walletTopUp: "ዋሌት ሙላ",
+	walletDeposit: "ገንዘብ አስገባ",
 	payWithChapa: "በቻፓ ይክፈሉ",
-	payWithTelebirr: "በቴሌብር ይክፈሉ",
+	payWithTelebirr: "ገንዘብ አስገባ",
 	language: "ቋንቋ",
 	theme: "ገጽታ",
 	light: "ብርሃን",
@@ -402,6 +403,11 @@ export const am: Record<MessageKey, string> = {
 	paymentSuccess: "ክፍያ በተሳካ ሁኔታ ተረጋግጧል።",
 	paymentPending: "ክፍያ እየተሰራ ነው። ትንሽ ቆይተው ያድሱ ወይም ዋሌትዎን ይመልከቱ።",
 	paymentSubmitted: "{purpose} ክፍያ{amount} ተልኳል።",
+	paymentReasonBooking: "የአገልግሎት ክፍያ",
+	paymentReasonTier: "የአገልግሎት እቅድ ክፍያ",
+	paymentReasonWallet: "የዋሌት ገንዘብ ማስገባት",
+	paymentReasonFeatured: "የተመረጠ አገልግሎት ክፍያ",
+	paymentReasonActivation: "የአቅራቢ ማግበሪያ ክፍያ",
 	paymentSignInVerify: "ክፍያ ለማረጋገጥ ይግቡ።",
 	paymentVerifyFailed: "ክፍያ ማረጋገጥ አልተሳካም። ግንኙነትዎን ይመልከቱ።",
 	paymentFailed: "ክፍያ አልተሳካም",
@@ -443,11 +449,11 @@ export const am: Record<MessageKey, string> = {
 
 	commonEnable: "አንቃ",
 	contactUs: "ያግኙን",
-	deleteAccount: "መለያ ሰርዝ",
+	deleteAccount: "ንቁ ያልሆነ መለያ",
 	deleteAccountConfirm:
-		"መለያዎን ሰርዝ? ይወጣሉ። ለቋሚ ስረዛ ድጋፍን ያግኙ።",
+		"መለያዎን ንቁ ያልሆነ ማድረግ? ይወጣሉ። ለማስጀመር ወይም በቋሚነት ለመሰረዝ ድጋፍን ያግኙ።",
 	deleteAccountContactSupport:
-		"መለያዎን በቋሚነት ለመሰረዝ {email} ይላኩ። አሁን ወጥተዋል።",
+		"መለያዎን ለማስጀመር ወይም በቋሚነት ለመሰረዝ {email} ይላኩ። አሁን ወጥተዋል።",
 	notificationsPermission: "የግፊት ማሳወቂያዎች",
 	notificationsEnable: "ማሳወቂያዎችን ለመፍቀድ አንቃን ይጫኑ",
 	notificationsEnabled: "ማሳወቂያዎች ነቅተዋል",
@@ -492,6 +498,11 @@ export const am: Record<MessageKey, string> = {
 	profileMyProfile: "የእኔ መገለጫ",
 	profileService: "አገልግሎት",
 	profileWalletBalance: "የዋሌት ቀሪ",
+	profileSubscriptions: "የደንበኝነት አገልግሎቶቼ",
+	profileSubscriptionsEmpty: "እስካሁን ተደጋጋሚ አገልግሎት አለመ።",
+	profileSubscriptionService: "አገልግሎት",
+	profileSubscriptionNextPayment: "ቀጣይ ክፍያ",
+	profileSubscriptionDueNow: "አሁን መክፈል ያስፈልጋል",
 
 	bookingsSubtitle: "የእርስዎ የአገልግሎት ቀጠሮዎች",
 	bookingsMyBookings: "የእኔ ቦታ ማስያዝ",
@@ -866,6 +877,12 @@ export const am: Record<MessageKey, string> = {
 	providerDeleteBankConfirm: "ይህንን የባንክ መለያ ሰርዝ?",
 	providerSetDefault: "ነባሪ አድርግ",
 	providerWalletAddBankFirst: "ከመውጣት በፊት የባንክ መለያ ያክሉ።",
+	providerTelebirrPayout: "ወደ ቴሌብር ያውጡ",
+	providerTelebirrPayoutTitle: "ክፍያ ወደ ቴሌብር ይላኩ",
+	providerTelebirrPayoutHint:
+		"የዋሌት ቀሪዎን ወደ ቴሌብር ስልክ ቁጥር ይላኩ። ክፍያው ሲላክ ከዋሌት ይቀነሳል።",
+	providerTelebirrPhone: "የቴሌብር ስልክ ቁጥር",
+	providerTelebirrPayoutSent: "ክፍያ ወደ ቴሌብር መለያዎ ተልኳል።",
 	providerWalletValidAmount: "ትክክለኛ መጠን ያስገቡ",
 	providerWalletPayoutBank: "የክፍያ ባንክ መለያ",
 	providerWalletPayoutTo: "ክፍያ ወደ {bank} · {account}",
@@ -947,6 +964,17 @@ export const am: Record<MessageKey, string> = {
 	providerPlanBusiness: "ንግድ",
 	providerPlanUnlimitedHint: "ከ10 በላይ አገልግሎቶች ይዘርዝሩ",
 	providerPlanOneListing: "1 የአገልግሎት ዝርዝር",
+	providerPlanStarterDesc:
+		"1 የሚከፈል አገልግሎት ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
+	providerPlanGrowthDesc:
+		"እስከ 4 የሚከፈሉ አገልግሎቶች ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
+	providerPlanBusinessDesc:
+		"እስከ 10 የሚከፈሉ አገልግሎቶች ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
+	providerPlanUnlimitedDesc:
+		"ያልተገደቡ የሚከፈሉ አገልግሎቶች ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
+	providerPlanStarted: "የተጀመረበት",
+	providerPlanValidUntil: "የሚያገለግልበት ጊዜ",
+	providerPlanNoExpiry: "የመጨረሻ ቀን የለውም (አንድ ጊዜ እቅድ)",
 	providerPlanPricesHint: "{prices} ብር",
 	providerPlanNotConfigured: "እቅዶች አልተዋቀሩም",
 	providerAdminCommission: "የአስተዳዳሪ ኮሚሽን",
@@ -962,6 +990,21 @@ export const am: Record<MessageKey, string> = {
 	providerMenuAbout: "ስለ",
 	providerHelpSupport: "እገዛ እና ድጋፍ",
 	providerTierUpgradeDelta: "የማሻሻያ ዋጋ",
+	providerApprovalConfirm:
+		"የፕላትፎርሙ ባለቤት ይህን አገልግሎት በሚኒ አፕ ላይ ለማሳየት እንዳጸደቀ አረጋግጣለሁ።",
+	providerApprovalDoc: "የፈቃድ ሰነድ",
+	providerApprovalDocHint:
+		"ከፕላትፎርሙ ባለቤት የተገኘውን የፈቃድ ሰነድ ይስቀሉ (ምስል ወይም PDF)።",
+	providerApprovalRequired:
+		"የፕላትፎርሙን ባለቤት ፈቃድ ያረጋግጡ እና የፈቃድ ሰነድ ይስቀሉ።",
+	customerWithdraw: "ወደ ቴሌብር አውጣ",
+	customerWithdrawTitle: "ገንዘብ ማውጣት",
+	customerWithdrawHint:
+		"የዋሌት ቀሪዎን ወደ ቴሌብር መለያዎ ይላኩ። ክፍያ ከመፈጸሙ በፊት ጥያቄዎች ይታያሉ።",
+	customerWithdrawPhone: "የቴሌብር ስልክ ቁጥር",
+	customerWithdrawSubmitted: "የገንዘብ ማውጣት ጥያቄ ተልኳል።",
+	customerWithdrawHistory: "የገንዘብ ማውጣት ጥያቄዎች",
+	customerWithdrawEmpty: "እስካሁን የገንዘብ ማውጣት ጥያቄ የለም።",
 	providerUpgradeToUnlimited: "ወደ ያልተገደበ ያሳድጉ",
 	navMessages: "መልዕክቶች",
 	navAccount: "መለያ",
