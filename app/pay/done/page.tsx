@@ -68,6 +68,16 @@ function resolveTxRef(search: URLSearchParams): string {
 	);
 }
 
+/**
+ * The paid booking is finalized with the user's token. After the gateway
+ * redirect that token can be stale, so BE answers 401/"Invalid token" (which
+ * /api/pay/verify wraps as 502 for booking create) even though money moved.
+ */
+function isAuthRejection(status: number, error?: string): boolean {
+	if (status === 401 || status === 403) return true;
+	return /invalid token|unauthori[sz]ed|token expired/i.test(error ?? "");
+}
+
 function prefersReducedMotion(): boolean {
 	if (typeof window === "undefined") return false;
 	return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -118,10 +128,8 @@ function PayDoneContent() {
 	const verify = useCallback(async () => {
 		if (!txRef) return;
 
-		setStatus("verifying");
-		setMessage(null);
-		setNeedsSignIn(false);
-
+		// Reset for retries happens in the retry handler so the effect body
+		// never setState synchronously (react-hooks/set-state-in-effect).
 		const pending = readPaymentPending();
 		const purposeResolved = pending?.purpose ?? purpose;
 		const gatewayResolved = pending?.gateway ?? "telebirr";
@@ -170,21 +178,47 @@ function PayDoneContent() {
 			billingIntervalCount: pending?.billingIntervalCount,
 		};
 
-		try {
+		const sendVerify = async (authToken: string | null) => {
 			const res = await fetch("/api/pay/verify", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
-					...(token ? { Authorization: `Bearer ${token}` } : {}),
+					...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
 				},
 				body: JSON.stringify(body),
 			});
-			const data = (await res.json()) as {
+			const data = (await res.json().catch(() => ({}))) as {
 				status?: string;
 				error?: string;
 				bookingId?: string;
 			};
+			return { res, data };
+		};
 
+		try {
+			let result = await sendVerify(token);
+
+			if (
+				!result.res.ok &&
+				canAuthlessWallet === false &&
+				isAuthRejection(result.res.status, result.data.error)
+			) {
+				const fresh = await refreshAccessToken();
+				if (fresh && fresh !== token) {
+					result = await sendVerify(fresh);
+				}
+				if (
+					!result.res.ok &&
+					isAuthRejection(result.res.status, result.data.error)
+				) {
+					setStatus("error");
+					setNeedsSignIn(true);
+					setMessage(t("paymentSignInVerify"));
+					return;
+				}
+			}
+
+			const { res, data } = result;
 			if (res.ok && data.status === "success") {
 				if (data.bookingId) setCreatedBookingId(String(data.bookingId));
 				clearPaymentPending();
@@ -199,10 +233,22 @@ function PayDoneContent() {
 			setStatus("error");
 			setMessage(t("paymentVerifyFailed"));
 		}
-	}, [txRef, purpose, amount, t, bookingIdFromUrl, search]);
+	}, [
+		txRef,
+		purpose,
+		amount,
+		t,
+		bookingIdFromUrl,
+		search,
+		setStatus,
+		setMessage,
+		setNeedsSignIn,
+		setCreatedBookingId,
+	]);
 
 	useEffect(() => {
-		void verify();
+		// Kick verification off the synchronous effect body.
+		void Promise.resolve().then(() => verify());
 	}, [verify, retryToken]);
 
 	useEffect(() => {
@@ -289,7 +335,12 @@ function PayDoneContent() {
 							) : (
 								<button
 									type="button"
-									onClick={() => setRetryToken((n) => n + 1)}
+									onClick={() => {
+										setStatus("verifying");
+										setMessage(null);
+										setNeedsSignIn(false);
+										setRetryToken((n) => n + 1);
+									}}
 									className="inline-flex h-12 w-full items-center justify-center rounded-xl bg-[#174309] px-4 text-[14px] font-semibold text-[#f4faf0] transition-colors duration-150 hover:bg-[#1f5a0b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#174309]/35 focus-visible:ring-offset-2"
 								>
 									{t("paymentRetry")}
