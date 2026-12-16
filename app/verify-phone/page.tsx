@@ -22,6 +22,7 @@ import { sendPhoneOtp, verifyPhoneOtp } from "@/services/sms/smsApi";
 import {
 	finishSignupLogin,
 	signUpCustomer,
+	signUpProvider,
 	stampCustomerSignupSource,
 } from "@/services/auth/signupApi";
 import { phoneAlreadyRegistered } from "@/services/auth/authApi";
@@ -213,33 +214,53 @@ function VerifyPhoneForm() {
 				setError(t("commonError"));
 				return;
 			}
-			const signup = await signUpCustomer({
-				firstName: signupFirst,
-				lastName: signupLast,
-				email: signupEmail || undefined,
-				phone,
-				password: signupPassword,
-				phoneVerified: true,
-				signupSource: draft?.signupSource,
-			});
+			if (mode === "provider" && !signupEmail) {
+				setBusy(false);
+				setError(t("signupEmailRequired"));
+				return;
+			}
+			const signup =
+				mode === "provider"
+					? await signUpProvider({
+							firstName: signupFirst,
+							lastName: signupLast,
+							email: signupEmail,
+							phone,
+							password: signupPassword,
+							signupSource: draft?.signupSource,
+						})
+					: await signUpCustomer({
+							firstName: signupFirst,
+							lastName: signupLast,
+							email: signupEmail || undefined,
+							phone,
+							password: signupPassword,
+							phoneVerified: true,
+							signupSource: draft?.signupSource,
+						});
 			if (!signup.userId) {
 				setBusy(false);
 				setError(te(signup.error));
 				return;
 			}
-			const email = signupEmail || syntheticEmailFromPhone(phone);
+			const email =
+				signupEmail || syntheticEmailFromPhone(phone);
 			if (!email) {
 				setBusy(false);
 				setError(t("invalidPhone"));
 				return;
 			}
 			sessionStorage.removeItem("zemen_signup_draft");
-			await finishSignupLogin(email, signupPassword, "service");
-			if (draft?.signupSource) {
+			await finishSignupLogin(email, signupPassword, mode);
+			if (mode === "service" && draft?.signupSource) {
 				await stampCustomerSignupSource(signup.userId, draft.signupSource);
 			}
-			const ok = await login(email, signupPassword, "service");
+			const ok = await login(email, signupPassword, mode);
 			setBusy(false);
+			if (mode === "provider") {
+				router.replace(ok ? "/provider/verify-id?signup=1" : "/login");
+				return;
+			}
 			router.replace(ok ? homePathForMode("service") : "/login");
 			return;
 		}

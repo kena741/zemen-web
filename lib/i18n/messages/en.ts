@@ -411,6 +411,7 @@ export const en = {
 		"Pay the activation fee to activate your provider account.",
 	providerVerifyHint:
 		"Upload Fayda National ID front and back separately.",
+	providerVerifyLater: "Do this later",
 	providerVerifyNotConfigured:
 		"Identity document types are not configured. Contact support.",
 	providerVerifySubmitted: "Submitted",
@@ -425,6 +426,12 @@ export const en = {
 	providerVerifyTapUpload: "Tap to choose image",
 	providerVerifyChange: "Change",
 	providerVerifyDocumentsTitle: "Verify Documents",
+	providerVerifyBannerTitle: "Add your national ID",
+	providerVerifyBannerBody: "Verify identity to unlock bookings.",
+	providerVerifyAddId: "Add national ID",
+	providerVerifyCta: "Verify",
+	commonDismiss: "Dismiss",
+	signupEmailRequired: "Email is required for provider accounts",
 	providerVerifyNoSubCategories: "Add a service first to see required documents for each category.",
 	providerVerifySave: "Save",
 	providerContactHint:
@@ -754,8 +761,20 @@ export const en = {
 
 	providerDashboardSubtitle:
 		"Overview of your bookings, services, and earnings.",
+	providerHub: "Provider Hub",
 	providerTotalBooking: "Total Booking",
 	providerTotalService: "Total Service",
+	providerActiveServices: "Active services",
+	providerManageServices: "Manage services",
+	providerBookingsDone: "{count} done",
+	providerAvailableBalance: "Available wallet balance",
+	providerViewWallet: "View wallet",
+	providerVsMonth: "vs {month}",
+	providerRevenueReport: "Revenue report",
+	providerInMonth: "in {month}",
+	providerPeak: "Peak",
+	providerYearTotal: "Year total",
+	providerMonthlyAvg: "Monthly avg",
 	providerMonthlyEarning: "Monthly Earning",
 	providerWalletBalance: "Wallet Balance",
 	providerWalletAvailable: "Available",

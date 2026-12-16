@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -7,12 +8,12 @@ import {
 	ChevronDownIcon,
 	HourglassIcon,
 	ImagePlusIcon,
-	PencilIcon,
 	UploadIcon,
 	XIcon,
 } from "lucide-react";
 
 import { ProfileBackLink } from "@/components/provider/profile-back-link";
+import { buttonVariants } from "@/components/ui/button";
 import { useLocale } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/messages/en";
 import { cn } from "@/lib/utils";
@@ -352,8 +353,8 @@ function ProviderVerifyIdPageInner() {
 		}
 	}
 
-	const backHref = fromSignup ? "/login" : "/provider/profile";
-	const backLabel = fromSignup ? t("signIn") : t("profileTitle");
+	const backHref = fromSignup ? "/provider" : "/provider/profile";
+	const backLabel = fromSignup ? t("navDashboard") : t("profileTitle");
 
 	return (
 		<div className="mx-auto max-w-lg px-4 py-6 pb-28">
@@ -401,9 +402,9 @@ function ProviderVerifyIdPageInner() {
 
 			<div className="mt-6 space-y-7">
 				{loading ? (
-					<div className="space-y-4">
-						<div className="h-48 animate-pulse rounded-2xl bg-muted/60" />
-						<div className="h-48 animate-pulse rounded-2xl bg-muted/60" />
+					<div className="space-y-3">
+						<div className="h-[104px] animate-pulse rounded-xl bg-muted/60" />
+						<div className="h-[104px] animate-pulse rounded-xl bg-muted/60" />
 					</div>
 				) : (
 					rows.map(({ doc, imageSrc, hasImage, status, editable }) => {
@@ -411,35 +412,17 @@ function ProviderVerifyIdPageInner() {
 						return (
 							<article
 								key={doc.id}
-								className="overflow-hidden rounded-2xl border border-border/70 bg-white shadow-[0_10px_18px_rgba(0,0,0,0.06)]"
+								className="rounded-xl border border-border/70 bg-white p-3 shadow-[0_2px_6px_rgba(0,0,0,0.04)]"
 							>
-								<div className="space-y-2.5 p-3">
-									<div className="flex items-start gap-2.5">
-										<h2 className="min-w-0 flex-1 text-[16px] font-bold leading-snug text-foreground text-pretty">
-											{doc.name}
-										</h2>
-										<span
-											className={cn(
-												"inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-bold",
-												meta.chip,
-											)}
-										>
-											<StatusIcon kind={meta.icon} />
-											{meta.label}
-										</span>
-									</div>
-									{doc.description ? (
-										<p className="text-[13px] font-medium text-muted-foreground">
-											{doc.description}
-										</p>
-									) : null}
-
+								<div className="flex items-center gap-3">
 									<div
 										className={cn(
-											"relative overflow-hidden rounded-[14px] bg-muted/50",
+											"relative h-20 w-28 shrink-0 overflow-hidden rounded-lg bg-muted/50",
+											hasImage
+												? "border border-border/60"
+												: "border border-dashed border-border/80",
 											editable && "cursor-pointer",
 										)}
-										style={{ minHeight: 180 }}
 										onClick={() => {
 											if (!editable) return;
 											fileRefs.current[doc.id]?.click();
@@ -453,6 +436,7 @@ function ProviderVerifyIdPageInner() {
 										}}
 										role={editable ? "button" : undefined}
 										tabIndex={editable ? 0 : undefined}
+										aria-label={doc.name}
 									>
 										<input
 											ref={(el) => {
@@ -473,27 +457,12 @@ function ProviderVerifyIdPageInner() {
 												<img
 													src={imageSrc}
 													alt=""
-													className="h-[180px] w-full object-cover"
+													className="size-full object-cover"
 												/>
-												{status === "rejected" && editable ? (
-													<span className="pointer-events-none absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1.5 text-[12px] font-bold text-white">
-														<PencilIcon className="size-3.5" />
-														{t("providerVerifyChange")}
-													</span>
-												) : null}
-												<span className="pointer-events-none absolute right-2.5 bottom-2.5 flex size-7 items-center justify-center rounded-full bg-black/55 text-white">
-													{status === "approved" ? (
-														<CheckCircle2Icon className="size-4 text-emerald-300" />
-													) : status === "rejected" ? (
-														<XIcon className="size-4" />
-													) : (
-														<HourglassIcon className="size-3.5" />
-													)}
-												</span>
 												{files[doc.id] ? (
 													<button
 														type="button"
-														className="absolute top-2.5 left-2.5 rounded-full bg-black/55 p-1.5 text-white"
+														className="absolute top-1 left-1 rounded-full bg-black/55 p-1 text-white"
 														onClick={(e) => {
 															e.stopPropagation();
 															clearLocal(doc.id);
@@ -505,16 +474,42 @@ function ProviderVerifyIdPageInner() {
 												) : null}
 											</>
 										) : (
-											<div className="m-1 flex h-[180px] flex-col items-center justify-center gap-2 rounded-[12px] border border-dashed border-border/80">
-												<ImagePlusIcon className="size-7 text-muted-foreground" />
-												<p className="text-[14px] font-bold text-foreground">
-													{t("uploadDocument")}
-												</p>
-												<p className="text-[12px] text-muted-foreground">
-													{t("providerVerifyTapUpload")}
-												</p>
+											<div className="flex size-full items-center justify-center">
+												<ImagePlusIcon className="size-6 text-muted-foreground" />
 											</div>
 										)}
+
+										<span
+											className={cn(
+												"absolute right-1 bottom-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap shadow-sm backdrop-blur-md [&_svg]:size-3",
+												meta.chip,
+											)}
+										>
+											<StatusIcon kind={meta.icon} />
+											{meta.label}
+										</span>
+									</div>
+
+									<div className="min-w-0 flex-1">
+										<h2 className="truncate text-[15px] font-bold text-foreground">
+											{doc.name}
+										</h2>
+										{doc.description ? (
+											<p className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-muted-foreground">
+												{doc.description}
+											</p>
+										) : null}
+										{editable ? (
+											<button
+												type="button"
+												onClick={() => fileRefs.current[doc.id]?.click()}
+												className="mt-1.5 inline-flex h-7 items-center rounded-md border border-border bg-background px-2 text-[12px] font-semibold text-foreground transition-colors duration-150 hover:bg-muted"
+											>
+												{hasImage
+													? t("providerVerifyChange")
+													: t("uploadDocument")}
+											</button>
+										) : null}
 									</div>
 								</div>
 							</article>
@@ -529,21 +524,34 @@ function ProviderVerifyIdPageInner() {
 				) : null}
 			</div>
 
-			{docs.length > 0 ? (
+			{docs.length > 0 || fromSignup ? (
 				<div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] lg:pl-60">
 					<div className="pointer-events-auto w-full max-w-lg">
-						<button
-							type="button"
-							disabled={busy || loading}
-							onClick={() => void submit()}
-							className={cn(
-								"h-12 w-full rounded-xl bg-primary text-[15px] font-semibold text-primary-foreground shadow-sm transition-colors duration-150",
-								"hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2",
-								"disabled:cursor-not-allowed disabled:opacity-50",
-							)}
-						>
-							{busy ? t("commonSaving") : t("providerVerifySave")}
-						</button>
+						{fromSignup ? (
+							<Link
+								href="/provider"
+								className={cn(
+									buttonVariants({ variant: "outline" }),
+									"mb-2 h-12 w-full rounded-xl border-border bg-white text-[15px] font-semibold text-foreground shadow-sm hover:bg-muted",
+								)}
+							>
+								{t("providerVerifyLater")}
+							</Link>
+						) : null}
+						{docs.length > 0 ? (
+							<button
+								type="button"
+								disabled={busy || loading}
+								onClick={() => void submit()}
+								className={cn(
+									"h-12 w-full rounded-xl bg-primary text-[15px] font-semibold text-primary-foreground shadow-sm transition-colors duration-150",
+									"hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2",
+									"disabled:cursor-not-allowed disabled:opacity-50",
+								)}
+							>
+								{busy ? t("commonSaving") : t("providerVerifySave")}
+							</button>
+						) : null}
 					</div>
 				</div>
 			) : null}

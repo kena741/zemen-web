@@ -160,11 +160,19 @@ export async function phoneAlreadyRegistered(
 	if (local.length !== 9) return { taken: false };
 
 	try {
-		// BE has no per-role by-phone lookup; reuse auth reset check-phone
-		await apiFetch("/auth/password/reset/check-phone", {
-			method: "POST",
-			body: { phone: local, role: mode === "provider" ? "provider" : "customer" },
-		});
+		// BE has no per-role by-phone lookup; reuse auth reset check-phone.
+		// It answers 200 with `{ success, exists, message }` (older builds 4xx'd).
+		const data = await apiFetch<{ exists?: boolean }>(
+			"/auth/password/reset/check-phone",
+			{
+				method: "POST",
+				body: {
+					phone: local,
+					role: mode === "provider" ? "provider" : "customer",
+				},
+			},
+		);
+		if (typeof data?.exists === "boolean") return { taken: data.exists };
 		return { taken: true };
 	} catch (e) {
 		// not registered → taken false; other 4xx treated as free for signup UX

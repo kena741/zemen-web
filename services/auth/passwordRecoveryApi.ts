@@ -28,13 +28,18 @@ export async function checkPhoneForPasswordReset(
 	}
 
 	try {
-		await apiFetch("/auth/password/reset/check-phone", {
-			method: "POST",
-			body: {
-				phone: local,
-				role: mode === "provider" ? "provider" : "customer",
+		// 200 `{ success, exists, message }` — `exists: false` means no account.
+		const data = await apiFetch<{ exists?: boolean }>(
+			"/auth/password/reset/check-phone",
+			{
+				method: "POST",
+				body: {
+					phone: local,
+					role: mode === "provider" ? "provider" : "customer",
+				},
 			},
-		});
+		);
+		if (data?.exists === false) return { error: "authErrorNoPhoneAccount" };
 		return { error: null };
 	} catch (e) {
 		const msg = e instanceof Error ? e.message : "authErrorNoPhoneAccount";

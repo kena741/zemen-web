@@ -26,18 +26,12 @@ import { type AppMode } from "@/lib/brand";
 import { useLocale } from "@/lib/i18n";
 import { normalizeLocalEthiopianPhone } from "@/lib/phone";
 import { sanitizeSignupRef } from "@/lib/signup-ref";
-import {
-	finishSignupLogin,
-	signUpProvider,
-} from "@/services/auth/signupApi";
 import { phoneAlreadyRegistered } from "@/services/auth/authApi";
-import { useAuth } from "@/store/useAuth";
 
 function SignupForm() {
 	const router = useRouter();
 	const search = useSearchParams();
-	const { t, te } = useLocale();
-	const { setMode, login } = useAuth();
+	const { t } = useLocale();
 	const initialMode = search.get("mode") === "provider" ? "provider" : "service";
 	const signupSource = sanitizeSignupRef(search.get("ref"));
 	const [mode, setLocalMode] = useState<AppMode>(initialMode);
@@ -76,41 +70,9 @@ function SignupForm() {
 
 		const phoneValue = phone.trim();
 
-		if (mode === "service") {
-			setBusy(true);
-			try {
-				const check = await phoneAlreadyRegistered(phoneValue, "service");
-				if (check.taken == null) {
-					setError(t("commonError"));
-					return;
-				}
-				if (check.taken) {
-					setError(t("signupPhoneAlreadyRegistered"));
-					return;
-				}
-			} finally {
-				setBusy(false);
-			}
-			sessionStorage.setItem(
-				"zemen_signup_draft",
-				JSON.stringify({
-					firstName,
-					lastName,
-					email: email.trim(),
-					phone: phoneValue,
-					password,
-					signupSource,
-				}),
-			);
-			router.push(
-				`/verify-phone?mode=service&signup=1&phone=${encodeURIComponent(phoneValue)}`,
-			);
-			return;
-		}
-
 		setBusy(true);
 		try {
-			const phoneCheck = await phoneAlreadyRegistered(phoneValue, "provider");
+			const phoneCheck = await phoneAlreadyRegistered(phoneValue, mode);
 			if (phoneCheck.taken == null) {
 				setError(t("commonError"));
 				return;
@@ -119,26 +81,23 @@ function SignupForm() {
 				setError(t("signupPhoneAlreadyRegistered"));
 				return;
 			}
-			const result = await signUpProvider({
-				firstName,
-				lastName,
-				email,
-				phone: phoneValue,
-				password,
-				signupSource,
-			});
-			if (!result.userId) {
-				setError(te(result.error));
-				return;
-			}
-			await finishSignupLogin(email, password, "provider");
-			setMode("provider");
-			const ok = await login(email, password, "provider");
-			if (ok) router.replace("/provider/verify-id?signup=1");
-			else router.replace("/login");
 		} finally {
 			setBusy(false);
 		}
+		sessionStorage.setItem(
+			"zemen_signup_draft",
+			JSON.stringify({
+				firstName,
+				lastName,
+				email: email.trim(),
+				phone: phoneValue,
+				password,
+				signupSource,
+			}),
+		);
+		router.push(
+			`/verify-phone?mode=${mode === "provider" ? "provider" : "service"}&signup=1&phone=${encodeURIComponent(phoneValue)}`,
+		);
 	}
 
 	return (
