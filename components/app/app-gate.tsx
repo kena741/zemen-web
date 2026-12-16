@@ -1,5 +1,8 @@
 "use client";
 
+// ponytail: disabled for now — /config/mobile/zemen_web is mobile-only until the backend exposes it for web.
+// Wire back in components/providers/app-providers.tsx when re-enabling.
+
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
