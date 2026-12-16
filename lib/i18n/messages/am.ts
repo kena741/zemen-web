@@ -1,6 +1,8 @@
 import type { MessageKey } from "./en";
 
-export const am: Record<MessageKey, string> = {
+export const am: Record<MessageKey, string> = 
+{
+	commonLater: "በኋላ ያስገቡ",
 	signIn: "ግባ",
 	signUp: "ተመዝገብ",
 	signOut: "ውጣ",

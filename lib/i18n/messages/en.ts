@@ -1,4 +1,5 @@
 export const en = {
+	commonLater: "Do it Later",
 	signIn: "Sign in",
 	signUp: "Sign up",
 	signOut: "Sign out",
