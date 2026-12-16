@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/backend/client";
+import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { BOOKING_STATUS } from "@/lib/booking-status";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
@@ -265,11 +265,15 @@ export async function uploadServiceImages(params: {
 		for (const file of params.files) {
 			const form = new FormData();
 			form.append("file", file);
-			form.append("folder", `serviceImages/${params.authUserId}`);
 			try {
 				const res = await apiFetch<{ url?: string; publicUrl?: string }>(
 					"/storage/upload",
-					{ method: "POST", auth: true, formData: form },
+					{
+						method: "POST",
+						auth: true,
+						formData: form,
+						query: { folder: `serviceImages/${params.authUserId}` },
+					},
 				);
 				const url = res.url ?? res.publicUrl;
 				if (!url) return { urls, error: "Upload returned no URL" };
@@ -431,10 +435,8 @@ export async function upsertService(params: {
 		const body: Record<string, unknown> = {
 			serviceName: params.input.serviceName.trim(),
 			categoryId: params.input.categoryId,
-			categoryName: params.input.categoryName,
 			subCategoryId: params.input.subCategoryId,
-			subCategoryName: params.input.subCategoryName,
-			type: "Fixed",
+			type: "fixed",
 			serviceLocationMode: "onsite",
 			price: Number(params.input.price),
 			address: params.input.address.trim(),
@@ -446,15 +448,16 @@ export async function upsertService(params: {
 				params.input.prePaymentPercent != null
 					? Number(params.input.prePaymentPercent)
 					: 100,
-			allowsCustomOffer: Boolean(params.input.allowsCustomOffer),
-			serviceImage: serviceImages,
+			allows_custom_offer: Boolean(params.input.allowsCustomOffer),
+			serviceImage: serviceImages.map((url, index) => ({
+				url,
+				sort_order: index,
+				is_primary: index === 0,
+			})),
 			location: { latitude: lat, longitude: lng },
-			position: {
-				geohash: "",
-				geopoint: { latitude: lat, longitude: lng },
-			},
-			billingInterval: params.input.billingInterval ?? "MONTH",
-			billingIntervalCount: params.input.billingIntervalCount ?? 1,
+			pricing_type: params.input.pricingType ?? "ONE_TIME",
+			billing_interval: params.input.billingInterval ?? "MONTH",
+			billing_interval_count: params.input.billingIntervalCount ?? 1,
 		};
 		try {
 			if (params.isEdit) {
@@ -599,14 +602,12 @@ export async function serviceHasActiveBookings(
 	if (!serviceId) return { hasActive: false, error: "Missing service id" };
 
 	if (isBackendMode()) {
-		try {
-			const page = await apiFetch<
-				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
-			>("/bookings/provider", {
-				auth: true,
-				query: { limit: 100 },
-			});
-			const rows = Array.isArray(page) ? page : (page.items ?? []);
+				try {
+			const rows = await apiFetchAllPages<Record<string, unknown>>(
+					"/providers/me/bookings",
+				{},
+				{ auth: true },
+			);
 			const active = new Set<string>(ACTIVE_BOOKING_STATUSES);
 			const hasActive = rows.some((row) => {
 				const sid = String(row.serviceId ?? row.service_id ?? "");

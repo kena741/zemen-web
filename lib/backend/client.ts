@@ -100,3 +100,26 @@ export async function apiFetch<T = unknown>(
 
 	return parsed as T;
 }
+
+/**
+ * Walk paginated `{ items, meta }` responses (limit max 100).
+ * ponytail: offset loop capped at 20 pages (2000 rows).
+ */
+export async function apiFetchAllPages<T = Record<string, unknown>>(
+	path: string,
+	query: ApiFetchOptions["query"] = {},
+	options: ApiFetchOptions = {},
+): Promise<T[]> {
+	const limit = 100;
+	const out: T[] = [];
+	for (let page = 0; page < 20; page++) {
+		const res = await apiFetch<{ items?: T[] } | T[]>(path, {
+			...options,
+			query: { ...query, limit, offset: page * limit },
+		});
+		const items = Array.isArray(res) ? res : (res?.items ?? []);
+		out.push(...items);
+		if (items.length < limit) break;
+	}
+	return out;
+}

@@ -651,7 +651,7 @@ export async function createJobRequest(params: {
 		try {
 			const row = await (
 				await import("@/lib/backend/client")
-			).apiFetch<Record<string, unknown>>("/jobs", {
+			).apiFetch<Record<string, unknown>>("/customers/me/jobs", {
 				method: "POST",
 				auth: true,
 				body: {
@@ -659,7 +659,6 @@ export async function createJobRequest(params: {
 					description: params.description.trim(),
 					price: params.price?.trim() || null,
 					serviceModelList: params.serviceModelList ?? [],
-					accepted: false,
 					status: "accepted",
 				},
 			});

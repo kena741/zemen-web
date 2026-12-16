@@ -1,18 +1,25 @@
-import { apiFetch } from "@/lib/backend/client";
+import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { getAccessToken } from "@/lib/auth/tokenStore";
 import { mapBookingRow, type Booking } from "@/services/bookings/types";
 import type { CreateBookingInput } from "./bookingsApi";
 
-type Page<T> = { items?: T[] };
+function parseBalance(row: Record<string, unknown>): number | null {
+	return typeof row.newBalance === "number"
+		? row.newBalance
+		: typeof row.new_balance === "number"
+			? row.new_balance
+			: null;
+}
 
 export async function fetchCustomerBookings(
 	_customerId: string,
 ): Promise<{ bookings: Booking[]; error: string | null }> {
 	try {
-		const page = await apiFetch<
-			Page<Record<string, unknown>> | Record<string, unknown>[]
-		>("/bookings", { auth: true });
-		const rows = Array.isArray(page) ? page : (page.items ?? []);
+		const rows = await apiFetchAllPages<Record<string, unknown>>(
+			"/customers/me/bookings",
+			{},
+			{ auth: true },
+		);
 		return {
 			bookings: rows.map((row) => mapBookingRow(row)),
 			error: null,
@@ -29,9 +36,10 @@ export async function fetchCustomerBookingById(
 	id: string,
 ): Promise<{ booking: Booking | null; error: string | null }> {
 	try {
-		const row = await apiFetch<Record<string, unknown>>(`/bookings/${id}`, {
-			auth: true,
-		});
+		const row = await apiFetch<Record<string, unknown>>(
+			`/customers/me/bookings/${id}`,
+			{ auth: true },
+		);
 		return { booking: mapBookingRow(row), error: null };
 	} catch (e) {
 		return {
@@ -69,6 +77,7 @@ export async function createCustomerBooking(
 					input.discount != null ? String(input.discount) : null,
 				postJob: input.postJob ?? false,
 				serviceDetails: input.serviceDetails ?? null,
+				coupon: input.coupon ?? null,
 				paymentCompleted: Boolean(input.paymentCompleted),
 				paymentStatus: input.paymentCompleted
 					? "payment_completed"
@@ -95,54 +104,77 @@ export async function createBookingWithWallet(
 	newBalance: number | null;
 	error: string | null;
 }> {
+	let bookingId: string | null = null;
 	try {
-		const row = await apiFetch<Record<string, unknown>>(
-			"/bookings/create-with-wallet",
+		const rawCoupon: unknown = input.coupon;
+		const couponCode =
+			typeof rawCoupon === "string"
+				? rawCoupon
+				: rawCoupon &&
+					  typeof rawCoupon === "object" &&
+					  typeof (rawCoupon as Record<string, unknown>).code === "string"
+					? String((rawCoupon as Record<string, unknown>).code)
+					: null;
+		// Scoped create, then pay from wallet (no /bookings/create-with-wallet route).
+		const created = await apiFetch<Record<string, unknown>>(
+			"/customers/me/bookings",
 			{
 				method: "POST",
 				auth: true,
 				body: {
-					providerId: input.providerId,
 					serviceId: input.serviceId,
-					firstName: input.firstName,
-					lastName: input.lastName,
-					phoneNumber: input.phoneNumber,
 					bookingDate: input.bookingDate,
-					startTime: input.startTime,
-					quantity: input.quantity ?? 1,
+					bookingAddress: {
+						address: input.address,
+						...(input.location
+							? {
+									latitude: input.location.lat,
+									longitude: input.location.lng,
+								}
+							: {}),
+					},
 					description: input.description ?? "",
-					bookingAddress: input.address
-						? { address: input.address, location: input.location ?? null }
-						: null,
+					quantity: input.quantity ?? 1,
+					coupon: couponCode,
 					paymentType: "wallet",
-					price: input.price,
-					subTotal: input.subTotal ?? null,
-					totalAmount: input.totalAmount ?? null,
-					discount:
-						input.discount != null ? String(input.discount) : null,
-					postJob: input.postJob ?? false,
-					serviceDetails: input.serviceDetails ?? null,
-					coupon: input.coupon ?? null,
 				},
 			},
 		);
-		const bookingId =
-			row.bookingId != null
-				? String(row.bookingId)
-				: row.id != null
-					? String(row.id)
-					: null;
-		const balance =
-			typeof row.newBalance === "number"
-				? row.newBalance
-				: typeof row.new_balance === "number"
-					? row.new_balance
-					: null;
-		return { ok: true, bookingId, newBalance: balance, error: null };
+		bookingId = created.id != null ? String(created.id) : null;
+		if (!bookingId) {
+			return {
+				ok: false,
+				bookingId: null,
+				newBalance: null,
+				error: "Booking was not created",
+			};
+		}
+		const amount = Number(input.totalAmount ?? 0);
+		if (!(amount > 0)) {
+			return { ok: true, bookingId, newBalance: null, error: null };
+		}
+		const row = await apiFetch<Record<string, unknown>>(
+			`/customers/me/bookings/${bookingId}/pay-wallet`,
+			{
+				method: "POST",
+				auth: true,
+				body: {
+					extraPayment: false,
+					remainingBalance: false,
+					fullObligation: amount,
+				},
+			},
+		);
+		return {
+			ok: true,
+			bookingId,
+			newBalance: parseBalance(row),
+			error: null,
+		};
 	} catch (e) {
 		return {
 			ok: false,
-			bookingId: null,
+			bookingId,
 			newBalance: null,
 			error: e instanceof Error ? e.message : "Wallet booking failed",
 		};
@@ -158,7 +190,7 @@ export async function payBookingWithWallet(params: {
 }): Promise<{ ok: boolean; newBalance: number | null; error: string | null }> {
 	try {
 		const row = await apiFetch<Record<string, unknown>>(
-			`/bookings/${params.bookingId}/pay-wallet`,
+			`/customers/me/bookings/${params.bookingId}/pay-wallet`,
 			{
 				method: "POST",
 				auth: true,
@@ -169,13 +201,7 @@ export async function payBookingWithWallet(params: {
 				},
 			},
 		);
-		const balance =
-			typeof row.newBalance === "number"
-				? row.newBalance
-				: typeof row.new_balance === "number"
-					? row.new_balance
-					: null;
-		return { ok: true, newBalance: balance, error: null };
+		return { ok: true, newBalance: parseBalance(row), error: null };
 	} catch (e) {
 		return {
 			ok: false,
@@ -196,7 +222,7 @@ export async function cancelCustomerBooking(
 }> {
 	try {
 		const row = await apiFetch<Record<string, unknown>>(
-			`/bookings/${bookingId}/cancel`,
+			`/customers/me/bookings/${bookingId}/cancel`,
 			{
 				method: "POST",
 				auth: true,
@@ -205,12 +231,7 @@ export async function cancelCustomerBooking(
 		);
 		return {
 			ok: true,
-			newBalance:
-				typeof row.newBalance === "number"
-					? row.newBalance
-					: typeof row.new_balance === "number"
-						? row.new_balance
-						: null,
+			newBalance: parseBalance(row),
 			refunded: Number(row.refunded ?? 0) || 0,
 			error: null,
 		};
@@ -228,26 +249,10 @@ export async function completeCustomerBooking(
 	bookingId: string,
 ): Promise<{ ok: boolean; error: string | null }> {
 	try {
-		// Prefer payout writer when the session is allowed (provider).
-		try {
-			await apiFetch(`/payments/bookings/${bookingId}/complete`, {
-				method: "POST",
-				auth: true,
-				body: {},
-			});
-			return { ok: true, error: null };
-		} catch {
-			// Customer session: payments/complete is provider-only; fall back to setOrder status.
-		}
-		await apiFetch("/bookings", {
+		await apiFetch(`/customers/me/bookings/${bookingId}/complete`, {
 			method: "POST",
 			auth: true,
-			body: {
-				id: bookingId,
-				status: "completed",
-				paymentCompleted: true,
-				paymentStatus: "payment_completed",
-			},
+			body: {},
 		});
 		return { ok: true, error: null };
 	} catch (e) {
@@ -262,10 +267,11 @@ export async function fetchCustomerJobRequests(
 	_customerId: string,
 ): Promise<{ jobs: Record<string, unknown>[]; error: string | null }> {
 	try {
-		const page = await apiFetch<
-			Page<Record<string, unknown>> | Record<string, unknown>[]
-		>("/jobs", { auth: true, query: { as: "customer" } });
-		const rows = Array.isArray(page) ? page : (page.items ?? []);
+		const rows = await apiFetchAllPages<Record<string, unknown>>(
+			"/customers/me/jobs",
+			{},
+			{ auth: true },
+		);
 		return { jobs: rows, error: null };
 	} catch (e) {
 		return {
@@ -283,10 +289,25 @@ export async function createJobRequest(params: {
 	[key: string]: unknown;
 }): Promise<{ ok: boolean; error: string | null }> {
 	try {
-		await apiFetch("/jobs", {
+		// Scoped create accepts only these fields (no customerId/categoryId).
+		const allowed = [
+			"title",
+			"description",
+			"price",
+			"status",
+			"handymanId",
+			"serviceId",
+			"serviceModelList",
+			"bidPrice",
+		] as const;
+		const body: Record<string, unknown> = {};
+		for (const key of allowed) {
+			if (params[key] !== undefined) body[key] = params[key];
+		}
+		await apiFetch("/customers/me/jobs", {
 			method: "POST",
 			auth: true,
-			body: params,
+			body,
 		});
 		return { ok: true, error: null };
 	} catch (e) {
@@ -301,7 +322,10 @@ export async function deleteJobRequest(
 	id: string,
 ): Promise<{ ok: boolean; error: string | null }> {
 	try {
-		await apiFetch(`/jobs/${id}`, { method: "DELETE", auth: true });
+		await apiFetch(`/customers/me/jobs/${id}`, {
+			method: "DELETE",
+			auth: true,
+		});
 		return { ok: true, error: null };
 	} catch (e) {
 		return {

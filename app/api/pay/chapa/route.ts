@@ -56,23 +56,66 @@ export async function POST(request: Request) {
 		);
 
 		if (isBackendMode() && body.booking_id?.trim()) {
+			returnUrl.searchParams.set("purpose", purpose);
+			returnUrl.searchParams.set("amount", amount.toFixed(2));
 			const proxied = await proxyToBackend(
-				`/admin/bookings/${body.booking_id.trim()}/payment`,
+				"/payments/chapa/initialize",
 				request,
 				{
 					method: "POST",
 					body: {
 						amount,
-						email: body.email,
-						first_name: body.first_name,
-						last_name: body.last_name,
-						phone_number: body.phone_number,
-						return_path: body.return_path,
-						purpose: body.purpose,
+						currency: "ETB",
+						email: (body.email ?? "").trim() || "payments@zemen.app",
+						firstName: (body.first_name ?? "").trim() || "Customer",
+						lastName: (body.last_name ?? "").trim() || "",
+						phoneNumber: normalizeChapaPhone(body.phone_number) || null,
+						callbackUrl: `${appBaseUrl}/api/pay/verify`,
+						returnUrl: returnUrl.toString(),
+						purpose,
+						bookingId: body.booking_id.trim(),
+						remainingBalance: false,
+						extraPayment: false,
 					},
 				},
 			);
-			if (proxied) return proxied;
+			if (!proxied) {
+				return NextResponse.json(
+					{ error: "Backend payment proxy unavailable" },
+					{ status: 500 },
+				);
+			}
+			const raw = await proxied.json().catch(() => null);
+			const data =
+				raw && typeof raw === "object"
+					? (raw as Record<string, unknown>)
+					: {};
+			if (!proxied.ok) {
+				return NextResponse.json(
+					{
+						error:
+							String(data.message ?? data.detail ?? data.error ?? "").trim() ||
+							"Failed to start booking payment",
+					},
+					{ status: proxied.status },
+				);
+			}
+			const checkoutUrl = String(
+				data.checkoutUrl ?? data.checkout_url ?? "",
+			).trim();
+			const txRef = String(data.txRef ?? data.tx_ref ?? "").trim();
+			if (!checkoutUrl) {
+				return NextResponse.json(
+					{ error: "No checkout URL from payment service" },
+					{ status: 502 },
+				);
+			}
+			return NextResponse.json({
+				status: "success",
+				checkout_url: checkoutUrl,
+				tx_ref: txRef,
+				amount: amount.toFixed(2),
+			});
 		}
 
 		// Staging tier purchase is Chapa via backend (Telebirr not in paymentMethods).

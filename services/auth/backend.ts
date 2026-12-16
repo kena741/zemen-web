@@ -160,27 +160,17 @@ export async function phoneAlreadyRegistered(
 	if (local.length !== 9) return { taken: false };
 
 	try {
-		if (mode === "provider") {
-			try {
-				// BE has no /providers/by-phone; reuse auth reset check-phone
-				await apiFetch("/auth/password/reset/check-phone", {
-					method: "POST",
-					body: { phone: local, role: "provider" },
-				});
-				return { taken: true };
-			} catch (e) {
-				// not registered → taken false; other 4xx treated as free for signup UX
-				if (e instanceof ApiError && e.status >= 400 && e.status < 500)
-					return { taken: false };
-				throw e;
-			}
-		}
-		const res = await apiFetch<{ isRegistered?: boolean; is_registered?: boolean }>(
-			"/customers/check-phone",
-			{ query: { phone: local } },
-		);
-		return { taken: Boolean(res.isRegistered ?? res.is_registered) };
+		// BE has no per-role by-phone lookup; reuse auth reset check-phone
+		await apiFetch("/auth/password/reset/check-phone", {
+			method: "POST",
+			body: { phone: local, role: mode === "provider" ? "provider" : "customer" },
+		});
+		return { taken: true };
 	} catch (e) {
+		// not registered → taken false; other 4xx treated as free for signup UX
+		if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+			return { taken: false };
+		}
 		console.error("phoneAlreadyRegistered", e);
 		return { taken: null };
 	}

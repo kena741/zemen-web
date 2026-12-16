@@ -149,7 +149,20 @@ function resolveProviderName(row: Record<string, unknown>): string | null {
 
 export function mapServiceRow(row: Record<string, unknown>): ProviderService {
 	const images = Array.isArray(row.serviceImage)
-		? [...new Set(row.serviceImage.map(String).filter(Boolean))]
+		? [
+				...new Set(
+					row.serviceImage
+						.map((img) => {
+							if (typeof img === "string") return img;
+							if (img && typeof img === "object") {
+								const m = img as Record<string, unknown>;
+								return asString(m.url ?? m.publicUrl ?? m.public_url);
+							}
+							return null;
+						})
+						.filter((u): u is string => Boolean(u)),
+				),
+			]
 		: [];
 	const loc = parseLocation(row.location);
 	const categoryModel =
@@ -168,8 +181,12 @@ export function mapServiceRow(row: Record<string, unknown>): ProviderService {
 		serviceName: asString(row.serviceName),
 		categoryId: asString(row.categoryId),
 		subCategoryId: asString(row.subCategoryId),
-		categoryName: asString(categoryModel?.categoryName),
-		subCategoryName: asString(subCategoryModel?.subCategoryName),
+		categoryName: asString(
+			categoryModel?.categoryName ?? row.categoryName,
+		),
+		subCategoryName: asString(
+			subCategoryModel?.subCategoryName ?? row.subCategoryName,
+		),
 		type: asString(row.type),
 		serviceLocationMode: asString(row.serviceLocationMode),
 		status: asBool(row.status, true),

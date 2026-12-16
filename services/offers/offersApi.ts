@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/backend/client";
+import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import { formatAmount } from "@/services/bookings/types";
@@ -118,10 +118,11 @@ export async function fetchProviderOffers(
 
 	if (isBackendMode()) {
 		try {
-			const page = await apiFetch<
-				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
-			>("/offers", { auth: true, query: { as: "provider" } });
-			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			const rows = await apiFetchAllPages<Record<string, unknown>>(
+					"/providers/me/offers",
+				{},
+				{ auth: true },
+			);
 			return { offers: rows.map((r) => mapOffer(r)), error: null };
 		} catch (e) {
 			return {
@@ -288,7 +289,7 @@ export async function respondToOffer(params: {
 	if (isBackendMode()) {
 		try {
 			const action = params.accept ? "accept" : "reject";
-			await apiFetch(`/offers/${params.offerId}/${action}`, {
+			await apiFetch(`/providers/me/offers/${params.offerId}/${action}`, {
 				method: "POST",
 				auth: true,
 				body: {},

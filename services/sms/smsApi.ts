@@ -99,9 +99,9 @@ export async function sendPhoneOtp(phone: string): Promise<SmsOtpResult> {
 				body: {
 					recipient,
 					phone: recipient,
-					code_length: 6,
+					codeLength: 6,
 					ttl: 300,
-					message_prefix: "Your verification code is",
+					messagePrefix: "Your verification code is",
 				},
 			});
 			return parseSendOtpResponse(data);
@@ -165,7 +165,7 @@ export async function verifyPhoneOtp(
 					code: code.trim(),
 					recipient,
 					phone: recipient,
-					verification_id: verificationId,
+					verificationId,
 				},
 			});
 			return parseVerifyOtpResponse(data, true);

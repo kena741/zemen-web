@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/backend/client";
+import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { slugifyCategoryName } from "@/lib/seo-services";
 import {
 	mapServiceRow,
@@ -42,15 +42,15 @@ export async function fetchCatalogServices(params?: {
 			{
 				query: {
 					categoryId: params?.categoryId,
-					feature: params?.featuredOnly ? true : undefined,
 					limit: params?.limit ?? 40,
 					search: params?.search,
-					approved: true,
-					status: true,
 				},
 			},
 		);
 		let services = asRows(page).map((row) => mapServiceRow(row));
+		if (params?.featuredOnly) {
+			services = services.filter((s) => s.feature);
+		}
 		if (params?.search?.trim()) {
 			const q = params.search.trim().toLowerCase();
 			services = services.filter(
@@ -119,12 +119,13 @@ export async function fetchFavoriteServices(
 ): Promise<{ services: ProviderService[]; error: string | null }> {
 	if (!userId) return { services: [], error: "Missing user id" };
 	try {
-		const page = await apiFetch<Page<Record<string, unknown>>>(
-			"/catalog/services",
-			{ query: { liked_by: userId, approved: true, status: true }, auth: true },
+		const rows = await apiFetchAllPages<Record<string, unknown>>(
+			"/catalog/services/favorites",
+			{},
+			{ auth: true },
 		);
 		return {
-			services: (page.items ?? []).map((row) => mapServiceRow(row)),
+			services: rows.map((row) => mapServiceRow(row)),
 			error: null,
 		};
 	} catch (e) {

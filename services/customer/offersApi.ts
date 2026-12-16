@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/backend/client";
+import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import {
@@ -46,10 +46,11 @@ export async function fetchCustomerOffers(
 
 	if (isBackendMode()) {
 		try {
-			const page = await apiFetch<
-				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
-			>("/offers", { auth: true, query: { as: "customer" } });
-			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			const rows = await apiFetchAllPages<Record<string, unknown>>(
+					"/customers/me/offers",
+				{},
+				{ auth: true },
+			);
 			return { offers: rows.map((r) => mapOffer(r)), error: null };
 		} catch (e) {
 			return {
@@ -99,7 +100,7 @@ export async function createCustomerServiceOffer(params: {
 
 	if (isBackendMode()) {
 		try {
-			const row = await apiFetch<Record<string, unknown>>("/offers", {
+			const row = await apiFetch<Record<string, unknown>>("/customers/me/offers", {
 				method: "POST",
 				auth: true,
 				body: {
@@ -241,7 +242,7 @@ export async function cancelCustomerOffer(
 ): Promise<{ ok: boolean; error: string | null }> {
 	if (isBackendMode()) {
 		try {
-			await apiFetch(`/offers/${offerId}/cancel`, {
+			await apiFetch(`/customers/me/offers/${offerId}/cancel`, {
 				method: "POST",
 				auth: true,
 				body: {},

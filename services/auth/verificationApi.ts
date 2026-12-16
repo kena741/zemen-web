@@ -53,12 +53,16 @@ export async function uploadVerifyDocument(params: {
 	if (isBackendMode()) {
 		const form = new FormData();
 		form.append("file", params.file);
-		form.append("folder", `documentImage/${params.documentId}`);
 		try {
 			const uploaded = await apiFetch<{ url?: string; publicUrl?: string }>(
-				"/storage/upload",
-				{ method: "POST", auth: true, formData: form },
-			);
+					"/storage/upload",
+					{
+						method: "POST",
+						auth: true,
+						formData: form,
+						query: { folder: `documentImage/${params.documentId}` },
+					},
+				);
 			const imageUrl = uploaded.url ?? uploaded.publicUrl;
 			if (!imageUrl) return { error: "Upload returned no URL" };
 			await apiFetch("/providers/me/documents", {
@@ -140,8 +144,8 @@ export async function saveFcmToken(params: {
 					body: { fcmToken: params.token },
 				});
 			} else {
-				await apiFetch("/customers/me/fcm-token", {
-					method: "PUT",
+				await apiFetch("/customers/me", {
+					method: "PATCH",
 					auth: true,
 					body: { fcmToken: params.token },
 				});

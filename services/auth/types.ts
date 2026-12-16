@@ -94,7 +94,7 @@ export function mapCustomerRow(row: Record<string, unknown>): CustomerProfile {
 		phone: row.phone != null ? String(row.phone) : null,
 		active: row.active == null ? true : Boolean(row.active),
 		profileImage: sanitizeImageUrl(
-			row.profileImage ?? row.profile_pic,
+			row.profileImage ?? row.profilePic ?? row.profile_pic,
 		),
 		walletAmount:
 			row.wallet_amount != null

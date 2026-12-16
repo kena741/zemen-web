@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/backend/client";
+import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import {
@@ -303,7 +303,9 @@ export function mapJobRequestRow(
 		description: asString(row.description),
 		price: asString(row.price),
 		customerId: asString(row.customerId ?? row.customer_id),
-		customerName: null,
+		customerName: asString(
+			row.customerDisplayName ?? row.customer_name ?? row.customerName,
+		),
 		customerImage: null,
 		address: meta.address,
 		providerId: asString(row.providerId ?? row.provider_id),
@@ -482,12 +484,12 @@ export async function fetchOpenJobRequests(params?: {
 }> {
 	if (isBackendMode()) {
 		try {
-			const page = await apiFetch<
-				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
-			>("/jobs/open", { auth: true });
-			let jobs = (Array.isArray(page) ? page : (page.items ?? [])).map(
-				(row) => mapJobRequestRow(row),
+			const rows = await apiFetchAllPages<Record<string, unknown>>(
+					"/providers/me/jobs/open",
+				{},
+				{ auth: true },
 			);
+			let jobs = rows.map((row) => mapJobRequestRow(row));
 			if (params?.providerId) {
 				const scope = await providerMatchingScope(params.providerId);
 				if (scope.categoryIds.size === 0 && scope.subCategoryIds.size === 0) {
@@ -696,7 +698,11 @@ export async function markJobRequestPaid(
 	if (!id) return { ok: false, error: "Missing job id" };
 	if (isBackendMode()) {
 		try {
-			await apiFetch(`/jobs/${id}/pay`, { method: "POST", auth: true, body: {} });
+			await apiFetch(`/customers/me/jobs/${id}/pay`, {
+				method: "POST",
+				auth: true,
+				body: {},
+			});
 			return { ok: true, error: null };
 		} catch (e) {
 			return {
@@ -724,12 +730,12 @@ export async function fetchMyBidJobs(
 
 	if (isBackendMode()) {
 		try {
-			const page = await apiFetch<
-				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
-			>("/jobs/my-bids", { auth: true });
-			const jobs = (Array.isArray(page) ? page : (page.items ?? [])).map(
-				(row) => mapJobRequestRow(row),
+			const rows = await apiFetchAllPages<Record<string, unknown>>(
+					"/providers/me/jobs/bids",
+				{},
+				{ auth: true },
 			);
+			const jobs = rows.map((row) => mapJobRequestRow(row));
 			return { jobs, error: null };
 		} catch (e) {
 			return {
@@ -775,7 +781,7 @@ export async function placeJobBid(params: {
 
 	if (isBackendMode()) {
 		try {
-			await apiFetch(`/jobs/${params.jobId}/bid`, {
+			await apiFetch(`/providers/me/jobs/${params.jobId}/bid`, {
 				method: "POST",
 				auth: true,
 				body: { bidPrice: price },

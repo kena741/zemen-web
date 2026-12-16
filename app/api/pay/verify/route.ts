@@ -365,54 +365,53 @@ export async function POST(request: Request) {
 			// Initial Payment: create paid Booking from Checkout Draft (ADR 0001).
 			if (!bookingId && draft) {
 				try {
-					const createRes = await fetch(
-						`${base}/api/v1/bookings/create-from-payment`,
-						{
-							method: "POST",
-							headers: {
-								Accept: "application/json",
-								"Content-Type": "application/json",
-								...(auth ? { Authorization: auth } : {}),
-							},
-							body: JSON.stringify({
-								txRef,
-								amount: Number(paidAmount),
-								gateway: "telebirr",
-								booking: {
-									providerId: draft.providerId,
-									serviceId: draft.serviceId,
-									firstName: draft.firstName,
-									lastName: draft.lastName,
-									phoneNumber: draft.phoneNumber,
-									bookingDate: draft.bookingDate,
-									startTime: draft.startTime,
-									quantity: draft.quantity ?? 1,
-									description: draft.description ?? "",
-									bookingAddress: draft.address
-										? {
-												address: draft.address,
-												location: draft.location ?? null,
-											}
-										: null,
-									paymentType: "telebirr",
-									price: draft.price,
-									subTotal: draft.subTotal ?? null,
-									totalAmount: Number(paidAmount),
-									discount:
-										draft.discount != null ? String(draft.discount) : null,
-									postJob: draft.postJob ?? false,
-									serviceDetails: draft.serviceDetails ?? null,
-									coupon: draft.coupon ?? null,
-								},
-							}),
+					// Settled Booking create via POST /bookings (create-from-payment route is gone).
+					const createRes = await fetch(`${base}/api/v1/bookings`, {
+						method: "POST",
+						headers: {
+							Accept: "application/json",
+							"Content-Type": "application/json",
+							...(auth ? { Authorization: auth } : {}),
 						},
-					);
+						body: JSON.stringify({
+							providerId: draft.providerId,
+							serviceId: draft.serviceId,
+							firstName: draft.firstName,
+							lastName: draft.lastName,
+							phoneNumber: draft.phoneNumber,
+							bookingDate: draft.bookingDate,
+							startTime: draft.startTime,
+							quantity: draft.quantity ?? 1,
+							description: draft.description ?? "",
+							bookingAddress: draft.address
+								? {
+										address: draft.address,
+										location: draft.location ?? null,
+									}
+								: null,
+							paymentCompleted: true,
+							paymentStatus: "payment_completed",
+							paymentType: "telebirr",
+							price: draft.price,
+							subTotal: draft.subTotal ?? null,
+							totalAmount: Number(paidAmount),
+							discount:
+								draft.discount != null ? String(draft.discount) : null,
+							postJob: draft.postJob ?? false,
+							serviceDetails: draft.serviceDetails ?? null,
+							coupon: draft.coupon ?? null,
+						}),
+					});
 					const createData = (await createRes.json().catch(() => ({}))) as {
+						id?: string;
 						bookingId?: string;
 						error?: string;
 						detail?: string;
 					};
-					if (!createRes.ok || !createData.bookingId) {
+					const createdId =
+						createData.bookingId ??
+						(createData.id != null ? String(createData.id) : "");
+					if (!createRes.ok || !createdId) {
 						return NextResponse.json(
 							{
 								status: "error",
@@ -429,7 +428,7 @@ export async function POST(request: Request) {
 						status: "success",
 						tx_ref: txRef,
 						purpose,
-						bookingId: createData.bookingId,
+						bookingId: createdId,
 					});
 				} catch (error: unknown) {
 					const message =

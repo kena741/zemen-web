@@ -235,11 +235,15 @@ export async function uploadCustomerServiceImage(params: {
 	if (isBackendMode()) {
 		const form = new FormData();
 		form.append("file", params.file);
-		form.append("folder", `customer-services/${params.customerId}`);
 		try {
 			const uploaded = await apiFetch<{ url?: string; publicUrl?: string }>(
 				"/storage/upload",
-				{ method: "POST", auth: true, formData: form },
+				{
+					method: "POST",
+					auth: true,
+					formData: form,
+					query: { folder: `customer-services/${params.customerId}` },
+				},
 			);
 			const url = uploaded.url ?? uploaded.publicUrl;
 			if (!url) return { url: null, error: "Upload returned no URL" };

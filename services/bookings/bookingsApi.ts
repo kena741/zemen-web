@@ -1,5 +1,5 @@
 import { isUpcomingBooking } from "@/lib/booking-status";
-import { apiFetch } from "@/lib/backend/client";
+import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import {
@@ -79,10 +79,11 @@ export async function fetchProviderBookings(
 
 	if (isBackendMode()) {
 		try {
-			const page = await apiFetch<
-				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
-			>("/bookings/provider", { auth: true });
-			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			const rows = await apiFetchAllPages<Record<string, unknown>>(
+					"/providers/me/bookings",
+				{},
+				{ auth: true },
+			);
 			return {
 				bookings: rows.map((row) => mapBookingRow(row)),
 				error: null,
@@ -166,7 +167,7 @@ export async function updateBookingStatus(params: {
 
 	if (isBackendMode()) {
 		try {
-			await apiFetch(`/bookings/${params.bookingId}/status`, {
+			await apiFetch(`/providers/me/bookings/${params.bookingId}/status`, {
 				method: "POST",
 				auth: true,
 				body: payload,
@@ -215,16 +216,15 @@ export async function assignBookingWorker(params: {
 	if (isBackendMode()) {
 		try {
 			if (!params.providerMySelf && params.handymanId) {
-				await apiFetch(`/bookings/${params.bookingId}/assign-handyman`, {
+				await apiFetch(`/providers/me/bookings/${params.bookingId}/assign-handyman`, {
 					method: "POST",
 					auth: true,
-					body: { handyman_id: params.handymanId },
+					body: { handymanId: params.handymanId },
 				});
 			} else {
-				await apiFetch(`/bookings/${params.bookingId}/accept`, {
+				await apiFetch(`/providers/me/bookings/${params.bookingId}/accept`, {
 					method: "POST",
 					auth: true,
-					body: { provider_my_self: true },
 				});
 			}
 			return { ok: true, error: null };
@@ -259,11 +259,23 @@ export async function updateBookingFields(params: {
 }): Promise<{ ok: boolean; error: string | null }> {
 	if (isBackendMode()) {
 		try {
-			// ponytail: no generic PATCH; upsert via setOrder (POST /bookings)
+			// ponytail: no generic PATCH; upsert via setOrder (POST /bookings) needs providerId
+			const current = await apiFetch<Record<string, unknown>>(
+				`/bookings/${params.bookingId}`,
+				{ auth: true },
+			);
+			const providerId = current.providerId ?? current.provider_id;
+			if (!providerId) {
+				return { ok: false, error: "Booking is missing providerId" };
+			}
 			await apiFetch(`/bookings`, {
 				method: "POST",
 				auth: true,
-				body: { id: params.bookingId, ...params.fields },
+				body: {
+					id: params.bookingId,
+					providerId: String(providerId),
+					...params.fields,
+				},
 			});
 			return { ok: true, error: null };
 		} catch (e) {
@@ -345,7 +357,7 @@ export async function saveBookingServiceProof(params: {
 	};
 	if (isBackendMode()) {
 		try {
-			await apiFetch(`/bookings/${params.bookingId}/service-proof`, {
+			await apiFetch(`/providers/me/bookings/${params.bookingId}/service-proof`, {
 				method: "POST",
 				auth: true,
 				body: { serviceProof: proof },
@@ -374,11 +386,15 @@ export async function uploadProofImages(params: {
 		for (const file of params.files) {
 			const form = new FormData();
 			form.append("file", file);
-			form.append("folder", `serviceProof/${params.authUserId}`);
 			try {
 				const res = await apiFetch<{ url?: string; publicUrl?: string }>(
 					"/storage/upload",
-					{ method: "POST", auth: true, formData: form },
+					{
+						method: "POST",
+						auth: true,
+						formData: form,
+						query: { folder: `serviceProof/${params.authUserId}` },
+					},
 				);
 				const url = res.url ?? res.publicUrl;
 				if (!url) return { urls, error: "Upload returned no URL" };
@@ -728,16 +744,36 @@ export async function fetchYearlyRevenueChart(
 	}
 
 	if (isBackendMode()) {
-		const { bookings, error } = await fetchProviderBookings(providerId);
-		if (error) {
+		try {
+			const rows = await apiFetch<
+				Array<{ month?: number; totalEarnings?: number }>
+			>("/providers/me/bookings/earnings/monthly", {
+				auth: true,
+				query: { year },
+			});
+			const monthlyTotals = Array.from({ length: 12 }, () => 0);
+			for (const row of rows ?? []) {
+				const month = Number(row.month);
+				if (month >= 1 && month <= 12) {
+					monthlyTotals[month - 1] += Number(row.totalEarnings ?? 0) || 0;
+				}
+			}
+			const points = MONTH_LABELS.map((month, i) => ({
+				month,
+				monthIndex: i,
+				revenue: Math.round(monthlyTotals[i]! * 100) / 100,
+			}));
+			const yearTotal = points.reduce((sum, p) => sum + p.revenue, 0);
+			const currentMonthRevenue = points[new Date().getMonth()]?.revenue ?? 0;
+			return { points, yearTotal, currentMonthRevenue, error: null };
+		} catch (e) {
 			return {
 				points: emptyPoints,
 				yearTotal: 0,
 				currentMonthRevenue: 0,
-				error,
+				error: e instanceof Error ? e.message : "Failed to load earnings",
 			};
 		}
-		return { ...aggregateYearlyRevenue(bookings, year), error: null };
 	}
 
 	const { data, error } = await getSupabase()

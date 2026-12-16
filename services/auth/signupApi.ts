@@ -65,15 +65,17 @@ async function signUpCustomerBackend(
 			body: {
 				email,
 				password: input.password,
-				first_name: input.firstName.trim(),
-				last_name: input.lastName.trim(),
-				user_name:
+				firstName: input.firstName.trim(),
+				lastName: input.lastName.trim(),
+				userName:
 					input.userName?.trim() ||
 					`${input.firstName} ${input.lastName}`.trim(),
 				phone: normalizeLocalEthiopianPhone(input.phone),
-				country_code: input.countryCode || "+251",
-				address: input.address?.trim() || null,
-				login_type: "app",
+				countryCode: input.countryCode || "+251",
+				address: input.address?.trim()
+					? { address: input.address.trim() }
+					: null,
+				loginType: "app",
 			},
 		});
 		const session = normalizeSession(raw);
@@ -103,11 +105,11 @@ async function signUpProviderBackend(
 			body: {
 				email: input.email.trim().toLowerCase(),
 				password: input.password,
-				first_name: input.firstName.trim(),
-				last_name: input.lastName.trim(),
-				user_name: `${input.firstName.trim()} ${input.lastName.trim()}`.trim(),
+				firstName: input.firstName.trim(),
+				lastName: input.lastName.trim(),
+				userName: `${input.firstName.trim()} ${input.lastName.trim()}`.trim(),
 				phone: normalizeLocalEthiopianPhone(input.phone),
-				country_code: input.countryCode || "+251",
+				countryCode: input.countryCode || "+251",
 				address: input.address?.trim() || null,
 			},
 		});

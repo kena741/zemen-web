@@ -26,7 +26,7 @@ export async function POST(request: Request) {
 	const bookingId = body.bookingId?.trim();
 	if (bookingId) {
 		const proxied = await proxyToBackend(
-			`/bookings/${bookingId}/cancel`,
+			`/customers/me/bookings/${bookingId}/cancel`,
 			request,
 			{ method: "POST", body: { reason: body.reason ?? null } },
 		);

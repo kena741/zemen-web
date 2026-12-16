@@ -31,7 +31,7 @@ export async function POST(req: Request) {
 		const bookingId = body.bookingId?.trim();
 		if (bookingId) {
 			const proxied = await proxyToBackend(
-				`/payments/bookings/${bookingId}/complete`,
+				`/customers/me/bookings/${bookingId}/complete`,
 				req,
 				{ method: "POST", body: {} },
 			);
