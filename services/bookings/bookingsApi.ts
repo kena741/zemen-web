@@ -2,6 +2,7 @@ import { isUpcomingBooking } from "@/lib/booking-status";
 import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
+import { hydrateBookingServices } from "./hydrateServices";
 import {
 	mapBookingRow,
 	type Booking,
@@ -85,7 +86,9 @@ export async function fetchProviderBookings(
 				{ auth: true },
 			);
 			return {
-				bookings: rows.map((row) => mapBookingRow(row)),
+				bookings: await hydrateBookingServices(
+					rows.map((row) => mapBookingRow(row)),
+				),
 				error: null,
 			};
 		} catch (e) {
@@ -128,7 +131,8 @@ export async function fetchBookingById(
 			const row = await apiFetch<Record<string, unknown>>(`/bookings/${id}`, {
 				auth: true,
 			});
-			return { booking: mapBookingRow(row), error: null };
+			const [booking] = await hydrateBookingServices([mapBookingRow(row)]);
+			return { booking, error: null };
 		} catch (e) {
 			return {
 				booking: null,

@@ -1,5 +1,6 @@
 import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { getAccessToken } from "@/lib/auth/tokenStore";
+import { hydrateBookingServices } from "@/services/bookings/hydrateServices";
 import { mapBookingRow, type Booking } from "@/services/bookings/types";
 import type { CreateBookingInput } from "./bookingsApi";
 
@@ -21,7 +22,9 @@ export async function fetchCustomerBookings(
 			{ auth: true },
 		);
 		return {
-			bookings: rows.map((row) => mapBookingRow(row)),
+			bookings: await hydrateBookingServices(
+				rows.map((row) => mapBookingRow(row)),
+			),
 			error: null,
 		};
 	} catch (e) {
@@ -40,7 +43,8 @@ export async function fetchCustomerBookingById(
 			`/customers/me/bookings/${id}`,
 			{ auth: true },
 		);
-		return { booking: mapBookingRow(row), error: null };
+		const [booking] = await hydrateBookingServices([mapBookingRow(row)]);
+		return { booking, error: null };
 	} catch (e) {
 		return {
 			booking: null,

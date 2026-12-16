@@ -7,7 +7,7 @@ import {
 	isUpcomingBooking,
 	statusTone,
 } from "@/lib/booking-status";
-import { formatAmount, formatDateTime } from "@/services/bookings/types";
+import { formatAmount, formatDateTime, mapBookingRow } from "@/services/bookings/types";
 import { isGuestAllowedPath, loginPathForGuest } from "@/lib/guest";
 
 describe("booking status", () => {
@@ -78,6 +78,50 @@ describe("booking display helpers", () => {
 		expect(formatDateTime(null)).toBe("—");
 		expect(formatDateTime("not-a-date")).toBe("not-a-date");
 		expect(formatDateTime("2024-01-15T10:30:00.000Z")).toMatch(/2024/);
+	});
+});
+
+describe("booking row mapping", () => {
+	it("maps the staging booking payload", () => {
+		const booking = mapBookingRow({
+			id: "b1",
+			serviceId: "s1",
+			serviceDetails: null,
+			serviceName: "Cleaning",
+			serviceImage: [{ url: "https://example.com/clean.jpg" }],
+			totalAmount: 1,
+			subTotal: 10,
+			discount: "0",
+			paymentCompleted: true,
+			bookingAddress: {
+				address: "Bole, Addis Ababa",
+				location: { lat: 8.998, lng: 38.786 },
+			},
+			serviceProof: { id: "p1", title: "Done", image: ["https://x/p.jpg"] },
+		});
+
+		expect(booking.service?.serviceName).toBe("Cleaning");
+		expect(booking.service?.serviceImage).toEqual([
+			"https://example.com/clean.jpg",
+		]);
+		expect(booking.bookingAddress?.latitude).toBe(8.998);
+		expect(booking.bookingAddress?.longitude).toBe(38.786);
+		expect(booking.serviceProof?.image).toEqual(["https://x/p.jpg"]);
+		expect(booking.paymentCompleted).toBe(true);
+	});
+
+	it("keeps the service id when the API omits service details", () => {
+		const booking = mapBookingRow({
+			id: "b2",
+			serviceId: "s2",
+			serviceDetails: null,
+			serviceName: null,
+			serviceImage: null,
+		});
+
+		expect(booking.service?.id).toBe("s2");
+		expect(booking.service?.serviceName).toBeNull();
+		expect(booking.service?.serviceImage).toEqual([]);
 	});
 });
 
