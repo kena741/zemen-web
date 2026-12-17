@@ -44,7 +44,7 @@ export function ProviderMobileTabBar({
 	);
 }
 
-/** Flutter home header: avatar + Welcome/name + chat/bell. */
+/** Flutter home header: dark card with avatar, greeting, and chat/bell. */
 export function ProviderHomeHeader({
 	name,
 	image,
@@ -57,41 +57,45 @@ export function ProviderHomeHeader({
 
 	return (
 		<header
-			className="sticky top-0 z-20 border-b border-border/60 bg-white/90 backdrop-blur-md lg:hidden"
+			className="sticky top-0 z-20 bg-white px-3 pb-2 lg:hidden"
 			style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
 		>
-			<div className="flex items-center justify-between gap-3 px-4 pb-3">
+			<div className="flex items-center gap-3 rounded-2xl bg-[#16270e] px-3 py-3">
 				<Link
 					href="/provider/profile"
-					className="flex min-w-0 items-center gap-3"
+					className="flex min-w-0 flex-1 items-center gap-3"
 				>
-					<UserAvatar
-						src={image}
-						name={name}
-						size="md"
-						className="size-10 ring-2 ring-secondary"
-					/>
+					<span className="shrink-0 rounded-full ring-2 ring-white/15">
+						<UserAvatar
+							src={image}
+							name={name}
+							size="md"
+							className="size-10"
+						/>
+					</span>
 					<div className="min-w-0">
-						<p className="admin-eyebrow">{t("navDashboard")}</p>
-						<p className="truncate text-[15px] font-semibold text-foreground">
+						<p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#b7c7a8]">
+							{t("providerHub")}
+						</p>
+						<p className="mt-0.5 truncate text-[15px] font-semibold text-white">
 							{t("welcomeBack", { name: firstName })}
 						</p>
 					</div>
 				</Link>
-				<div className="flex shrink-0 items-center gap-1">
+				<div className="flex shrink-0 items-center gap-2">
 					<Link
 						href="/provider/inbox"
-						className="inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
+						className="inline-flex size-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white/90 transition-colors duration-150 hover:bg-white/15"
 						aria-label={t("inboxTitle")}
 					>
-						<MessagesSquareIcon className="size-5" strokeWidth={1.75} />
+						<MessagesSquareIcon className="size-[18px]" strokeWidth={1.75} />
 					</Link>
 					<Link
 						href="/provider/notifications"
-						className="inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
+						className="inline-flex size-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white/90 transition-colors duration-150 hover:bg-white/15"
 						aria-label={t("notificationsTitle")}
 					>
-						<BellIcon className="size-5" strokeWidth={1.75} />
+						<BellIcon className="size-[18px]" strokeWidth={1.75} />
 					</Link>
 				</div>
 			</div>

@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
+	ArrowRightIcon,
 	CalendarIcon,
 	CheckCircle2Icon,
 	ChevronRightIcon,
-	CircleDollarSignIcon,
-	ClipboardListIcon,
 	Clock3Icon,
 	PlusIcon,
-	WalletIcon,
+	TrendingDownIcon,
+	TrendingUpIcon,
 	WrenchIcon,
 } from "lucide-react";
 
@@ -23,7 +23,8 @@ import { AppLoading } from "@/components/ui/app-loading";
 import { buttonVariants } from "@/components/ui/button";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import type { RevenueChartPoint } from "@/services/bookings/bookingsApi";
+import { MONTH_LABELS } from "@/services/bookings/bookingsApi";
+import { formatAmount } from "@/services/bookings/types";
 import {
 	fetchOpenJobRequests,
 	type ProviderJobRequest,
@@ -31,101 +32,10 @@ import {
 import { useAuth } from "@/store/useAuth";
 import { useCachedProviderDashboard } from "@/store/useProviderCache";
 
-/** Compact 12-bar trend for the earnings tile. */
-function Sparkline({ points }: { points: RevenueChartPoint[] }) {
-	const max = Math.max(...points.map((p) => p.revenue), 1);
-	const currentMonth = new Date().getMonth();
-
-	return (
-		<div className="flex h-7 items-end gap-[3px]" aria-hidden>
-			{points.map((p, i) => (
-				<span
-					key={p.month}
-					className={cn(
-						"flex-1 rounded-[2px]",
-						i === currentMonth ? "bg-primary" : "bg-secondary",
-					)}
-					style={{ height: `${Math.max(10, (p.revenue / max) * 100)}%` }}
-				/>
-			))}
-		</div>
-	);
-}
-
-function MoneyValue({ amount }: { amount: string | number }) {
-	const n = Number(amount);
-	const full = Number.isNaN(n)
-		? String(amount)
-		: n.toLocaleString(undefined, { maximumFractionDigits: 2 });
-	const compact = Number.isNaN(n)
-		? full
-		: n.toLocaleString(undefined, {
-				notation: "compact",
-				maximumFractionDigits: 1,
-			});
-
-	return (
-		<p className="mt-3 truncate text-lg font-semibold tracking-tight text-foreground tabular-nums sm:text-2xl">
-			<span className="mr-1 align-baseline text-[11px] font-medium tracking-[0.08em] text-muted-foreground">
-				ETB
-			</span>
-			{n >= 1_000_000 ? (
-				<>
-					<span className="sm:hidden">{compact}</span>
-					<span className="hidden sm:inline">{full}</span>
-				</>
-			) : (
-				full
-			)}
-		</p>
-	);
-}
-
-function StatTile({
-	label,
-	value,
-	icon: Icon,
-	href,
-	footer,
-}: {
-	label: string;
-	value: React.ReactNode;
-	icon: React.ComponentType<{ className?: string }>;
-	href?: string;
-	footer?: React.ReactNode;
-}) {
-	const body = (
-		<>
-			<div className="flex items-start justify-between gap-2">
-				<p className="text-[11px] font-medium uppercase leading-tight tracking-[0.08em] text-muted-foreground">
-					{label}
-				</p>
-				<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary/70 text-primary">
-					<Icon className="size-4" />
-				</span>
-			</div>
-			{value}
-			{footer ? <div className="mt-auto pt-3">{footer}</div> : null}
-		</>
-	);
-
-	const className =
-		"flex flex-col rounded-2xl border border-border/70 bg-white p-4 transition-colors duration-150";
-
-	if (href) {
-		return (
-			<Link
-				href={href}
-				className={cn(
-					className,
-					"group hover:border-primary/30 hover:bg-secondary/20",
-				)}
-			>
-				{body}
-			</Link>
-		);
-	}
-	return <div className={className}>{body}</div>;
+function monthShort(index: number): string {
+	const raw = MONTH_LABELS[index] ?? "";
+	if (!raw) return "";
+	return raw.charAt(0) + raw.slice(1).toLowerCase();
 }
 
 function SectionHeader({ title, href }: { title: string; href: string }) {
@@ -178,6 +88,18 @@ export default function ProviderDashboardPage() {
 	}, [providerId, jobRequestsByProvider]);
 
 	const wallet = user?.provider?.walletAmount ?? "0";
+	const currentMonth = new Date().getMonth();
+	const currentPoint = data.chartPoints.find(
+		(p) => p.monthIndex === currentMonth,
+	);
+	const prevPoint = data.chartPoints.find(
+		(p) => p.monthIndex === currentMonth - 1,
+	);
+	const prevRevenue = prevPoint?.revenue ?? 0;
+	const delta =
+		currentPoint && prevRevenue > 0
+			? ((currentPoint.revenue - prevRevenue) / prevRevenue) * 100
+			: null;
 
 	return (
 		<div className="mx-auto w-full max-w-4xl">
@@ -203,7 +125,7 @@ export default function ProviderDashboardPage() {
 				</Link>
 			</div>
 
-			<div className="px-4 pt-4 lg:px-0 lg:pt-6">
+			<div className="px-4 pt-1 pb-2 lg:px-0 lg:pt-6">
 				{error ? (
 					<p className="mb-3 text-sm text-destructive">{error}</p>
 				) : null}
@@ -215,91 +137,140 @@ export default function ProviderDashboardPage() {
 				) : (
 					<>
 						<div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-							<StatTile
-								label={t("providerMonthlyEarning")}
-								icon={CircleDollarSignIcon}
-								value={
-									<MoneyValue amount={data.revenueThisMonth} />
-								}
-								footer={<Sparkline points={data.chartPoints} />}
-							/>
-							<StatTile
-								label={t("providerWalletBalance")}
-								icon={WalletIcon}
-								href="/provider/wallet"
-								value={<MoneyValue amount={wallet} />}
-								footer={
-									<span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors duration-150 group-hover:text-primary">
-										{t("walletTitle")}
-										<ChevronRightIcon
-											className="size-3"
+							<section className="col-span-2 flex flex-col rounded-2xl bg-[#174309] p-4 text-[#f4faf0] sm:p-5">
+								<div className="flex items-start justify-between gap-3">
+									<p className="text-[10px] font-medium uppercase leading-tight tracking-[0.14em] text-[#cfe0c4]">
+										{t("providerMonthlyEarning")} (
+										{monthShort(currentMonth)})
+									</p>
+									{delta !== null ? (
+										<span
+											className={cn(
+												"inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-semibold tabular-nums",
+												delta >= 0
+													? "text-[#9fe08a]"
+													: "text-[#ffb4a8]",
+											)}
+										>
+											{delta >= 0 ? (
+												<TrendingUpIcon
+													className="size-3"
+													aria-hidden
+												/>
+											) : (
+												<TrendingDownIcon
+													className="size-3"
+													aria-hidden
+												/>
+											)}
+											{delta >= 0 ? "+" : ""}
+											{delta.toFixed(1)}%{" "}
+											{t("providerVsMonth", {
+												month: monthShort(currentMonth - 1),
+											})}
+										</span>
+									) : null}
+								</div>
+
+								<p className="mt-2 text-[28px] font-semibold leading-tight tracking-tight tabular-nums sm:text-4xl">
+									{formatAmount(String(data.revenueThisMonth))}
+								</p>
+
+								<div className="mt-auto flex flex-wrap items-end justify-between gap-3 border-t border-white/15 pt-3.5">
+									<div className="min-w-0">
+										<p className="text-[11px] text-[#b9cdac]">
+											{t("providerAvailableBalance")}
+										</p>
+										<p className="mt-0.5 truncate text-[16px] font-semibold tabular-nums">
+											{formatAmount(wallet)}
+										</p>
+									</div>
+									<Link
+										href="/provider/wallet"
+										className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/30 px-3 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+									>
+										{t("providerViewWallet")}
+										<ArrowRightIcon
+											className="size-3.5"
 											aria-hidden
 										/>
-									</span>
-								}
-							/>
-							<StatTile
-								label={t("providerTotalBooking")}
-								icon={ClipboardListIcon}
+									</Link>
+								</div>
+							</section>
+
+							<Link
 								href="/provider/bookings"
-								value={
-									<p className="mt-3 text-xl font-semibold tracking-tight text-foreground tabular-nums sm:text-2xl">
-										{data.totalBookings}
+								className="group flex flex-col rounded-2xl border border-border/70 bg-white p-4 transition-colors duration-150 hover:border-primary/30 hover:bg-secondary/20"
+							>
+								<div className="flex items-start justify-between gap-2">
+									<p className="text-[11px] font-medium uppercase leading-tight tracking-[0.08em] text-muted-foreground">
+										{t("navBookings")}
 									</p>
-								}
-								footer={
-									<span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors duration-150 group-hover:text-primary">
-										{t("commonViewAll")}
-										<ChevronRightIcon
-											className="size-3"
+									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary/70 text-primary">
+										<CalendarIcon className="size-4" aria-hidden />
+									</span>
+								</div>
+								<p className="mt-2 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+									{data.totalBookings}
+								</p>
+								<div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-[11px] text-muted-foreground">
+									<span className="inline-flex items-center gap-1">
+										<CheckCircle2Icon
+											className="size-3.5 text-emerald-600"
 											aria-hidden
 										/>
+										{t("providerBookingsDone", {
+											count: data.completedThisMonth,
+										})}
 									</span>
-								}
-							/>
-							<StatTile
-								label={t("providerTotalService")}
-								icon={WrenchIcon}
+									<span className="inline-flex items-center gap-1">
+										<Clock3Icon
+											className="size-3.5 text-amber-600"
+											aria-hidden
+										/>
+										<span className="tabular-nums">
+											{data.pending}
+										</span>
+										<span className="lowercase">
+											{t("statusPending")}
+										</span>
+									</span>
+								</div>
+							</Link>
+
+							<Link
 								href="/provider/services"
-								value={
-									<p className="mt-3 text-xl font-semibold tracking-tight text-foreground tabular-nums sm:text-2xl">
-										{data.activeServices}
+								className="group flex flex-col rounded-2xl border border-border/70 bg-white p-4 transition-colors duration-150 hover:border-primary/30 hover:bg-secondary/20"
+							>
+								<div className="flex items-start justify-between gap-2">
+									<p className="text-[11px] font-medium uppercase leading-tight tracking-[0.08em] text-muted-foreground">
+										{t("providerActiveServices")}
 									</p>
-								}
-								footer={
-									<span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors duration-150 group-hover:text-primary">
-										{t("commonViewAll")}
-										<ChevronRightIcon
-											className="size-3"
-											aria-hidden
-										/>
+									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary/70 text-primary">
+										<WrenchIcon className="size-4" aria-hidden />
 									</span>
-								}
-							/>
+								</div>
+								<p className="mt-2 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+									{data.activeServices}
+								</p>
+								<span className="mt-auto inline-flex items-center gap-1 pt-2 text-[11px] font-medium text-muted-foreground transition-colors duration-150 group-hover:text-primary">
+									{t("providerManageServices")}
+									<ChevronRightIcon
+										className="size-3"
+										aria-hidden
+									/>
+								</span>
+							</Link>
 						</div>
 
-						<div className="mt-3 flex flex-wrap items-center gap-2">
-							<span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-white px-2.5 py-1 text-[12px] text-muted-foreground">
-								<CheckCircle2Icon
-									className="size-3.5 text-primary"
-									aria-hidden
-								/>
-								<span className="font-semibold text-foreground tabular-nums">
-									{data.completedThisMonth}
-								</span>
-								{t("providerCompletedThisMonth")}
-							</span>
-							<span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-white px-2.5 py-1 text-[12px] text-muted-foreground">
-								<Clock3Icon
-									className="size-3.5 text-amber-600"
-									aria-hidden
-								/>
-								<span className="font-semibold text-foreground tabular-nums">
-									{data.pending}
-								</span>
-								{t("statusPending")}
-							</span>
-						</div>
+						<section className="mt-4 lg:mt-8">
+							<RevenueChart
+								points={data.chartPoints}
+								loading={false}
+								year={data.year}
+								currentMonthRevenue={data.chartMonthRevenue}
+							/>
+						</section>
 
 						{data.upcoming.length > 0 ? (
 							<section className="mt-6">
@@ -313,30 +284,7 @@ export default function ProviderDashboardPage() {
 									))}
 								</div>
 							</section>
-						) : (
-							<section className="mt-6">
-								<div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-muted/20 px-5 py-8 text-center">
-									<span className="flex size-11 items-center justify-center rounded-full bg-secondary text-primary">
-										<CalendarIcon className="size-5" aria-hidden />
-									</span>
-									<div>
-										<p className="text-sm font-semibold text-foreground">
-											{t("providerUpcomingBookings")}
-										</p>
-										<p className="mt-0.5 text-[13px] text-muted-foreground">
-											{t("providerNoActiveBooking")}
-										</p>
-									</div>
-									<Link
-										href="/provider/services/new"
-										className={cn(buttonVariants({ size: "sm" }), "mt-1")}
-									>
-										<PlusIcon className="size-4" aria-hidden />
-										{t("providerAddService")}
-									</Link>
-								</div>
-							</section>
-						)}
+						) : null}
 
 						{jobsLoading || jobRequests.length > 0 ? (
 							<section className="mt-6">
@@ -355,15 +303,6 @@ export default function ProviderDashboardPage() {
 								)}
 							</section>
 						) : null}
-
-						<section className="mt-6 lg:mt-8">
-							<RevenueChart
-								points={data.chartPoints}
-								loading={false}
-								year={data.year}
-								currentMonthRevenue={data.chartMonthRevenue}
-							/>
-						</section>
 					</>
 				)}
 			</div>

@@ -2,6 +2,7 @@ import { apiFetch } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 
+/** Mirrors the mobile `AddAddressModel` JSON shape (unknown fields preserved). */
 export interface CustomerAddress {
 	id: string;
 	address: string;
@@ -11,10 +12,24 @@ export interface CustomerAddress {
 	name?: string;
 	isDefault?: boolean;
 	location?: { latitude: number; longitude: number };
+	formattedAddress?: string;
+	placeId?: string;
+	vicinity?: string;
+	placeName?: string;
+	streetNumber?: string;
+	route?: string;
+	subLocalityDetail?: string;
+	localityCity?: string;
+	administrativeArea?: string;
+	postalCode?: string;
+	countryName?: string;
+	[key: string]: unknown;
 }
 
 function normalizeAddress(row: Record<string, unknown>): CustomerAddress {
 	return {
+		// Keep mobile-only metadata (placeId, formattedAddress, etc.) on rewrite.
+		...row,
 		id: String(row.id ?? crypto.randomUUID()),
 		address: String(row.address ?? row.Address ?? ""),
 		locality: row.locality != null ? String(row.locality) : undefined,
@@ -42,13 +57,25 @@ function pickAddressList(row: Record<string, unknown>): unknown {
 function addressesFromCustomerRow(row: Record<string, unknown>): CustomerAddress[] {
 	const raw = pickAddressList(row);
 	if (!Array.isArray(raw)) return [];
-	return raw.map((item) =>
+	const list = raw.map((item) =>
 		normalizeAddress(
 			item && typeof item === "object"
 				? (item as Record<string, unknown>)
 				: {},
 		),
 	);
+	if (list.some((a) => a.isDefault)) return list;
+	const def = row.defaultAddress ?? row.default_address;
+	const defId =
+		typeof def === "string"
+			? def
+			: def && typeof def === "object"
+				? String((def as Record<string, unknown>).id ?? "")
+				: "";
+	if (!defId) return list;
+	const idx = list.findIndex((a) => a.id === defId);
+	if (idx >= 0) list[idx] = { ...list[idx], isDefault: true };
+	return list;
 }
 
 export async function fetchCustomerAddresses(
@@ -91,10 +118,15 @@ export async function saveCustomerAddresses(params: {
 	authUserId?: string;
 	addresses: CustomerAddress[];
 }): Promise<{ ok: boolean; error: string | null }> {
-	const defaultId =
-		params.addresses.find((a) => a.isDefault)?.id ??
-		params.addresses[0]?.id ??
-		null;
+	// Mobile reads default_address as the full address object, not an id.
+	const chosen =
+		params.addresses.find((a) => a.isDefault) ?? params.addresses[0] ?? null;
+	const addresses = chosen
+		? params.addresses.map((a) => ({ ...a, isDefault: a.id === chosen.id }))
+		: [];
+	const defaultAddress = chosen
+		? (addresses.find((a) => a.id === chosen.id) ?? { ...chosen, isDefault: true })
+		: null;
 
 	if (isBackendMode()) {
 		try {
@@ -102,9 +134,9 @@ export async function saveCustomerAddresses(params: {
 				method: "PATCH",
 				auth: true,
 				body: {
-					customerAddresses: params.addresses,
-					address: params.addresses,
-					defaultAddress: defaultId,
+					customerAddresses: addresses,
+					address: addresses,
+					defaultAddress,
 				},
 			});
 			return { ok: true, error: null };
@@ -117,9 +149,9 @@ export async function saveCustomerAddresses(params: {
 	}
 
 	const payload = {
-		customer_addresses: params.addresses,
-		address: params.addresses,
-		default_address: defaultId,
+		customer_addresses: addresses,
+		address: addresses,
+		default_address: defaultAddress,
 	};
 
 	const filter = params.authUserId
@@ -148,7 +180,7 @@ export async function upsertCustomerAddress(params: {
 
 	let list = [...existing.addresses];
 	const idx = list.findIndex((a) => a.id === params.address.id);
-	if (idx >= 0) list[idx] = params.address;
+	if (idx >= 0) list[idx] = { ...list[idx], ...params.address };
 	else list.push(params.address);
 
 	if (params.address.isDefault) {

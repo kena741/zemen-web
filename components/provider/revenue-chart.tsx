@@ -14,12 +14,21 @@ import {
 } from "recharts";
 import { ChartColumnIcon, ChartSplineIcon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import type { RevenueChartPoint } from "@/services/bookings/bookingsApi";
+import {
+	MONTH_LABELS,
+	type RevenueChartPoint,
+} from "@/services/bookings/bookingsApi";
 import { formatAmount } from "@/services/bookings/types";
 
 type ChartType = "curve" | "column";
+
+function monthShort(index: number): string {
+	const raw = MONTH_LABELS[index] ?? "";
+	if (!raw) return "";
+	return raw.charAt(0) + raw.slice(1).toLowerCase();
+}
 
 function formatAxisAmount(value: number): string {
 	if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
@@ -50,53 +59,95 @@ export function RevenueChart({
 	year: number;
 	currentMonthRevenue: number;
 }) {
+	const { t } = useLocale();
 	const [type, setType] = useState<ChartType>("curve");
 	const yMax = useMemo(
 		() => niceYMax(points.reduce((m, p) => Math.max(m, p.revenue), 0)),
 		[points],
 	);
 	const currentMonth = new Date().getMonth();
+	const currentLabel = monthShort(currentMonth);
+	const peak = useMemo(
+		() =>
+			points.reduce(
+				(best, p) => (p.revenue > best.revenue ? p : best),
+				points[0] ?? { month: "", monthIndex: 0, revenue: 0 },
+			),
+		[points],
+	);
+	const yearTotal = useMemo(
+		() => points.reduce((sum, p) => sum + p.revenue, 0),
+		[points],
+	);
+	const monthlyAvg = yearTotal / 12;
+
+	const axisTick = { fill: "#52634c", fontSize: 10, fontWeight: 600 };
+	const tooltipStyle = {
+		borderRadius: 8,
+		borderColor: "#d7e3d2",
+		fontSize: 12,
+	};
 
 	return (
-		<section className="rounded-xl border border-border bg-white p-4 shadow-xs sm:p-5">
+		<section className="rounded-2xl border border-border/70 bg-white p-4 shadow-xs sm:p-5">
 			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div>
-					<p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-						Monthly revenue in ETB
-					</p>
-					<p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-						{loading ? "…" : formatAmount(String(currentMonthRevenue))}
-					</p>
-					<p className="mt-0.5 text-xs text-muted-foreground">
-						This month · {year} overview
-					</p>
+				<div className="min-w-0">
+					<div className="flex items-center gap-2">
+						<h2 className="text-[13px] font-semibold text-foreground">
+							{t("providerRevenueReport")}
+						</h2>
+						<span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
+							{year}
+						</span>
+					</div>
+					<div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+						<p className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+							{loading
+								? "…"
+								: formatAmount(String(currentMonthRevenue))}
+						</p>
+						<span className="text-xs text-muted-foreground">
+							{t("providerInMonth", { month: currentLabel })}
+						</span>
+					</div>
 				</div>
-				<div className="flex gap-1 rounded-lg border border-border p-0.5">
-					<Button
+
+				<div className="flex gap-1 rounded-xl border border-border/70 bg-muted/40 p-1">
+					<button
 						type="button"
-						size="icon-sm"
-						variant={type === "curve" ? "default" : "ghost"}
 						aria-label="Curve chart"
+						aria-pressed={type === "curve"}
 						onClick={() => setType("curve")}
+						className={cn(
+							"inline-flex size-8 items-center justify-center rounded-lg transition-colors duration-150",
+							type === "curve"
+								? "bg-primary text-primary-foreground"
+								: "text-muted-foreground hover:text-foreground",
+						)}
 					>
 						<ChartSplineIcon className="size-4" />
-					</Button>
-					<Button
+					</button>
+					<button
 						type="button"
-						size="icon-sm"
-						variant={type === "column" ? "default" : "ghost"}
 						aria-label="Bar chart"
+						aria-pressed={type === "column"}
 						onClick={() => setType("column")}
+						className={cn(
+							"inline-flex size-8 items-center justify-center rounded-lg transition-colors duration-150",
+							type === "column"
+								? "bg-primary text-primary-foreground"
+								: "text-muted-foreground hover:text-foreground",
+						)}
 					>
 						<ChartColumnIcon className="size-4" />
-					</Button>
+					</button>
 				</div>
 			</div>
 
 			<div
 				className={cn(
 					"mt-4 w-full",
-					type === "column" ? "h-[280px]" : "h-[240px]",
+					type === "column" ? "h-[240px] sm:h-[280px]" : "h-[190px] sm:h-[240px]",
 				)}
 			>
 				{loading ? (
@@ -112,44 +163,39 @@ export function RevenueChart({
 							>
 								<defs>
 									<linearGradient id="revenueFill" x1="0" y1="0" x2="0" y2="1">
-										<stop offset="0%" stopColor="#174309" stopOpacity={0.35} />
+										<stop offset="0%" stopColor="#174309" stopOpacity={0.28} />
 										<stop offset="100%" stopColor="#174309" stopOpacity={0} />
 									</linearGradient>
 								</defs>
 								<CartesianGrid
 									strokeDasharray="3 3"
 									vertical={false}
-									stroke="#d7e3d2"
+									stroke="#e4ede0"
 								/>
 								<XAxis
 									dataKey="month"
 									tickLine={false}
-									axisLine={{ stroke: "#d7e3d2" }}
-									tick={{ fill: "#52634c", fontSize: 10, fontWeight: 600 }}
+									axisLine={{ stroke: "#e4ede0" }}
+									tick={axisTick}
+									tickFormatter={(v) => String(v).slice(0, 1)}
 									interval={0}
-									angle={-45}
-									textAnchor="end"
-									height={48}
+									height={22}
 								/>
 								<YAxis
 									domain={[0, yMax]}
 									tickFormatter={formatAxisAmount}
 									tickLine={false}
 									axisLine={false}
-									width={42}
-									tick={{ fill: "#52634c", fontSize: 10, fontWeight: 600 }}
+									width={36}
+									tick={axisTick}
 								/>
 								<Tooltip
 									formatter={(value: number) => [
 										formatAmount(String(value)),
-										"Revenue",
+										t("providerRevenueReport"),
 									]}
 									labelFormatter={(label) => String(label)}
-									contentStyle={{
-										borderRadius: 8,
-										borderColor: "#d7e3d2",
-										fontSize: 12,
-									}}
+									contentStyle={tooltipStyle}
 								/>
 								<Area
 									type="monotone"
@@ -169,49 +215,37 @@ export function RevenueChart({
 								<CartesianGrid
 									strokeDasharray="3 3"
 									vertical={false}
-									stroke="#d7e3d2"
+									stroke="#e4ede0"
 								/>
 								<XAxis
 									dataKey="month"
 									tickLine={false}
-									axisLine={{ stroke: "#d7e3d2" }}
-									tick={{ fill: "#52634c", fontSize: 10, fontWeight: 600 }}
+									axisLine={{ stroke: "#e4ede0" }}
+									tick={axisTick}
+									tickFormatter={(v) => String(v).slice(0, 1)}
 									interval={0}
-									angle={-45}
-									textAnchor="end"
-									height={48}
+									height={22}
 								/>
 								<YAxis
 									domain={[0, yMax]}
 									tickFormatter={formatAxisAmount}
 									tickLine={false}
 									axisLine={false}
-									width={42}
-									tick={{ fill: "#52634c", fontSize: 10, fontWeight: 600 }}
+									width={36}
+									tick={axisTick}
 								/>
 								<Tooltip
 									formatter={(value: number) => [
 										formatAmount(String(value)),
-										"Revenue",
+										t("providerRevenueReport"),
 									]}
-									contentStyle={{
-										borderRadius: 8,
-										borderColor: "#d7e3d2",
-										fontSize: 12,
-									}}
+									contentStyle={tooltipStyle}
 								/>
 								<Bar
 									dataKey="revenue"
 									fill="#174309"
 									radius={[4, 4, 0, 0]}
 									maxBarSize={28}
-									label={{
-										position: "top",
-										fontSize: 9,
-										fill: "#52634c",
-										formatter: (v: number) =>
-											v > 0 ? formatAxisAmount(v) : "",
-									}}
 								/>
 							</BarChart>
 						)}
@@ -219,26 +253,31 @@ export function RevenueChart({
 				)}
 			</div>
 
-			<div className="mt-2 flex flex-wrap gap-3 text-[11px] text-muted-foreground">
-				<span>
-					Peak{" "}
-					<span className="font-medium text-foreground tabular-nums">
-						{formatAmount(
-							String(Math.max(...points.map((p) => p.revenue), 0)),
-						)}
-					</span>
-				</span>
-				<span>
-					Year total{" "}
-					<span className="font-medium text-foreground tabular-nums">
-						{formatAmount(
-							String(points.reduce((s, p) => s + p.revenue, 0)),
-						)}
-					</span>
-				</span>
-				<span className="text-brand-ink">
-					Highlight · {points[currentMonth]?.month}
-				</span>
+			<div className="mt-4 grid grid-cols-3 divide-x divide-border/70 rounded-xl bg-muted/40 py-2.5">
+				<div className="min-w-0 px-2 text-center">
+					<p className="text-[10px] font-medium text-muted-foreground">
+						{t("providerPeak")} · {monthShort(peak.monthIndex)}
+					</p>
+					<p className="mt-0.5 truncate text-[12px] font-semibold text-foreground tabular-nums">
+						{formatAmount(String(peak.revenue))}
+					</p>
+				</div>
+				<div className="min-w-0 px-2 text-center">
+					<p className="text-[10px] font-medium text-muted-foreground">
+						{t("providerYearTotal")}
+					</p>
+					<p className="mt-0.5 truncate text-[12px] font-semibold text-foreground tabular-nums">
+						{formatAmount(String(yearTotal))}
+					</p>
+				</div>
+				<div className="min-w-0 px-2 text-center">
+					<p className="text-[10px] font-medium text-muted-foreground">
+						{t("providerMonthlyAvg")}
+					</p>
+					<p className="mt-0.5 truncate text-[12px] font-semibold text-foreground tabular-nums">
+						{formatAmount(String(Math.round(monthlyAvg)))}
+					</p>
+				</div>
 			</div>
 		</section>
 	);

@@ -27,9 +27,9 @@ import type {
 	ProviderService,
 	ServiceCategory,
 } from "@/services/services/types";
+import { fetchCustomerAddresses } from "@/services/customer/addressesApi";
 import { fetchWalletTransactions } from "@/services/wallet/walletApi";
 import type { WalletTransaction } from "@/services/wallet/types";
-import { getSupabase } from "@/lib/supabase/client";
 import { logoutUser } from "./authSlice";
 
 export type CacheStatus = "idle" | "loading" | "succeeded" | "failed";
@@ -341,48 +341,29 @@ export const loadWallet = createAsyncThunk(
 	},
 );
 
-function parseAddresses(raw: unknown): AddressItem[] {
-	if (!Array.isArray(raw)) return [];
-	return raw.map((item, i) => {
-		const row =
-			item && typeof item === "object"
-				? (item as Record<string, unknown>)
-				: {};
-		const parts = [
-			row.address ?? row.Address,
-			row.locality ?? row.Locality,
-			row.landmark ?? row.Landmark,
-		]
-			.map((v) => (v != null ? String(v).trim() : ""))
-			.filter(Boolean);
-		return {
-			id: String(row.id ?? i),
-			label: String(row.addressAs ?? row.name ?? row.label ?? "Address"),
-			full: parts.join(", ") || String(row.addressAs ?? "Saved address"),
-			isDefault: row.isDefault === true || row.is_default === true,
-		};
-	});
-}
-
 export const loadAddresses = createAsyncThunk(
 	"customerCache/addresses",
 	async (params: {
 		customerId: string;
 		authUserId?: string;
 		force?: boolean;
-	}) => {
-		const { data, error } = await getSupabase()
-			.from("customer")
-			.select("customer_addresses, address, default_address")
-			.or(
-				`id.eq.${params.customerId}${
-					params.authUserId ? `,user_id.eq.${params.authUserId}` : ""
-				}`,
-			)
-			.maybeSingle();
-		if (error) throw new Error(error.message);
-		const row = (data ?? {}) as Record<string, unknown>;
-		return parseAddresses(row.customer_addresses ?? row.address);
+	}): Promise<AddressItem[]> => {
+		const { addresses, error } = await fetchCustomerAddresses(
+			params.customerId,
+			params.authUserId,
+		);
+		if (error) throw new Error(error);
+		return addresses.map((a) => {
+			const parts = [a.address, a.locality, a.landmark]
+				.map((v) => (v != null ? String(v).trim() : ""))
+				.filter(Boolean);
+			return {
+				id: a.id,
+				label: a.addressAs ?? a.name ?? "Address",
+				full: parts.join(", ") || a.addressAs || "Saved address",
+				isDefault: a.isDefault === true,
+			};
+		});
 	},
 	{
 		condition: (params, { getState }) => {
