@@ -41,11 +41,7 @@ export default function CustomerChangePasswordPage() {
 			return;
 		}
 
-		const email = user?.email ?? user?.customer?.email;
-		if (!email) {
-			setError(t("providerPasswordNoEmail"));
-			return;
-		}
+		const email = (user?.email ?? user?.customer?.email) ?? undefined;
 
 		setBusy(true);
 		const result = await changeAccountPassword({

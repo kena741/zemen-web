@@ -4,7 +4,8 @@ import { getSupabase } from "@/lib/supabase/client";
 import { friendlyLoginError } from "./authApi";
 
 export async function changeAccountPassword(params: {
-	email: string;
+	/** Only needed in supabase mode; backend mode uses the access token. */
+	email?: string;
 	oldPassword: string;
 	newPassword: string;
 	/** Optional profile table sync (supabase mode only). */
@@ -28,6 +29,8 @@ export async function changeAccountPassword(params: {
 			return { error: friendlyLoginError(msg) };
 		}
 	}
+
+	if (!params.email) return { error: "providerPasswordNoEmail" };
 
 	const supabase = getSupabase();
 	const verify = await supabase.auth.signInWithPassword({

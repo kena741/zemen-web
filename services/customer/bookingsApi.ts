@@ -640,6 +640,21 @@ export async function fetchCustomerJobRequests(
 	return { jobs: (retry.data ?? []) as Record<string, unknown>[], error: null };
 }
 
+export async function fetchCustomerJobRequestById(
+	id: string,
+): Promise<{ job: Record<string, unknown> | null; error: string | null }> {
+	if (isBackendMode()) return backend.fetchCustomerJobRequestById(id);
+
+	const { data, error } = await getSupabase()
+		.from("job_request")
+		.select("*")
+		.eq("id", id)
+		.maybeSingle();
+	if (error) return { job: null, error: error.message };
+	if (!data) return { job: null, error: "Job not found" };
+	return { job: data as Record<string, unknown>, error: null };
+}
+
 export async function createJobRequest(params: {
 	customerId: string;
 	title: string;

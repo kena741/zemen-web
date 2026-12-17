@@ -285,6 +285,23 @@ export async function fetchCustomerJobRequests(
 	}
 }
 
+export async function fetchCustomerJobRequestById(
+	id: string,
+): Promise<{ job: Record<string, unknown> | null; error: string | null }> {
+	try {
+		const row = await apiFetch<Record<string, unknown>>(
+			`/customers/me/jobs/${id}`,
+			{ auth: true },
+		);
+		return { job: row, error: null };
+	} catch (e) {
+		return {
+			job: null,
+			error: e instanceof Error ? e.message : "Job not found",
+		};
+	}
+}
+
 export async function createJobRequest(params: {
 	customerId: string;
 	title?: string;

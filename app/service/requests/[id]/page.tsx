@@ -13,11 +13,11 @@ import { ServiceLoading } from "@/components/service/service-loading";
 import { Button } from "@/components/ui/button";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { useLocale } from "@/lib/i18n";
-import { getSupabase } from "@/lib/supabase/client";
 import { formatAmount } from "@/services/bookings/types";
 import {
 	acceptJobBid,
 	deleteJobRequest,
+	fetchCustomerJobRequestById,
 } from "@/services/customer/bookingsApi";
 import {
 	formatJobDate,
@@ -44,13 +44,10 @@ export default function RequestDetailPage() {
 
 	async function reload() {
 		setLoading(true);
-		const { data, error: err } = await getSupabase()
-			.from("job_request")
-			.select("*")
-			.eq("id", params.id)
-			.maybeSingle();
-		if (err) setError(err.message);
-		const row = (data as Record<string, unknown> | null) ?? null;
+		const { job: row, error: err } = await fetchCustomerJobRequestById(
+			params.id,
+		);
+		if (err) setError(err);
 		if (!row) {
 			setJob(null);
 			setBids([]);
