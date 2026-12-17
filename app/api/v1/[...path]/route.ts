@@ -36,6 +36,10 @@ async function proxy(
 	try {
 		const res = await fetch(target, { method, headers, body });
 		const text = await res.text();
+		// 204/205/304 must not carry a body (e.g. DELETE responses).
+		if (res.status === 204 || res.status === 205 || res.status === 304) {
+			return new Response(null, { status: res.status });
+		}
 		return new Response(text, {
 			status: res.status,
 			headers: {

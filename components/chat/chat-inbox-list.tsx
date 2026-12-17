@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { MessagesSquareIcon } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { MessagesSquareIcon, SearchIcon } from "lucide-react";
 
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { cn } from "@/lib/utils";
@@ -38,7 +38,6 @@ function formatThreadTime(iso: string | null): string {
 
 export function ChatInboxList({
 	threads,
-	userId,
 	hrefForPeer,
 	loading,
 	error,
@@ -61,6 +60,29 @@ export function ChatInboxList({
 	title: string;
 	backSlot?: ReactNode;
 }) {
+	const [query, setQuery] = useState("");
+	const [onlyUnread, setOnlyUnread] = useState(false);
+
+	// Derived from the peer id (not the session id) so it holds even when the
+	// actor id and backend sender ids use different id spaces.
+	const isUnread = (t: InboxThread) => !t.seen && t.senderId === t.peerId;
+	const unreadCount = useMemo(
+		() => threads.filter((t) => !t.seen && t.senderId === t.peerId).length,
+		[threads],
+	);
+	const visible = useMemo(() => {
+		const q = query.trim().toLowerCase();
+		return threads.filter((t) => {
+			if (onlyUnread && !(!t.seen && t.senderId === t.peerId)) return false;
+			if (!q) return true;
+			return (
+				t.peerName.toLowerCase().includes(q) ||
+				(t.lastMessage ?? "").toLowerCase().includes(q)
+			);
+		});
+	}, [threads, query, onlyUnread]);
+	const filtering = query.trim().length > 0 || onlyUnread;
+
 	return (
 		<div className="mx-auto flex w-full max-w-2xl flex-col px-4 pt-4 md:px-6 md:pt-6">
 			{backSlot}
@@ -79,7 +101,47 @@ export function ChatInboxList({
 				</p>
 			) : null}
 
-			<div className="overflow-hidden rounded-[1.25rem] bg-white shadow-[0_8px_28px_rgba(14,38,4,0.06)] ring-1 ring-black/[0.04]">
+			{!loading && threads.length > 0 ? (
+				<div className="mb-3 space-y-2.5">
+					<label className="relative block">
+						<span className="sr-only">Search conversations</span>
+						<SearchIcon
+							className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+							aria-hidden
+						/>
+						<input
+							type="search"
+							value={query}
+							onChange={(e) => setQuery(e.target.value)}
+							placeholder="Search conversations…"
+							className="h-11 w-full rounded-full border border-border bg-card pl-10 pr-4 text-[14px] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+						/>
+					</label>
+					<div className="flex gap-2">
+						{[
+							{ key: "all", label: `All (${threads.length})`, active: !onlyUnread },
+							{ key: "unread", label: `Unread (${unreadCount})`, active: onlyUnread },
+						].map((chip) => (
+							<button
+								key={chip.key}
+								type="button"
+								onClick={() => setOnlyUnread(chip.key === "unread")}
+								aria-pressed={chip.active}
+								className={cn(
+									"h-8 rounded-full border px-3.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+									chip.active
+										? "border-primary bg-primary text-primary-foreground"
+										: "border-border bg-card text-foreground hover:bg-secondary",
+								)}
+							>
+								{chip.label}
+							</button>
+						))}
+					</div>
+				</div>
+			) : null}
+
+			<div className="overflow-hidden rounded-[1.25rem] bg-card shadow-[0_8px_28px_rgba(14,38,4,0.06)] ring-1 ring-black/[0.04]">
 				{loading ? (
 					<ul className="divide-y divide-border/60" aria-busy>
 						{Array.from({ length: 5 }).map((_, i) => (
@@ -92,6 +154,12 @@ export function ChatInboxList({
 							</li>
 						))}
 					</ul>
+				) : visible.length === 0 && filtering ? (
+					<div className="px-6 py-14 text-center">
+						<p className="text-[14px] font-medium text-muted-foreground">
+							No matching conversations
+						</p>
+					</div>
 				) : threads.length === 0 ? (
 					<div className="flex flex-col items-center px-6 py-16 text-center">
 						<span className="mb-3 flex size-14 items-center justify-center rounded-2xl bg-[#174309]/10 text-[#174309]">
@@ -106,12 +174,13 @@ export function ChatInboxList({
 					</div>
 				) : (
 					<ul className="divide-y divide-border/60">
-						{threads.map((thread, index) => {
-							const unread =
-								!thread.seen && thread.receiverId === userId;
+						{visible.map((thread, index) => {
+							const unread = isUnread(thread);
 							const preview =
 								thread.lastMessage ||
 								(thread.mediaUrl ? mediaLabel : "—");
+							const fromMe =
+								thread.senderId != null && thread.senderId !== thread.peerId;
 							return (
 								<li key={thread.id || thread.peerId}>
 									<Link
@@ -156,6 +225,11 @@ export function ChatInboxList({
 															: "text-muted-foreground",
 													)}
 												>
+													{fromMe ? (
+														<span className="font-semibold text-brand-ink">
+															You:{" "}
+														</span>
+													) : null}
 													{preview}
 												</p>
 												{unread ? (

@@ -306,6 +306,46 @@ export async function sendChatMessage(params: {
 	return { ok: true, error: null };
 }
 
+/** Delete one message sent by the caller (backend mode only). */
+export async function deleteChatMessage(params: {
+	peerId: string;
+	chatId: string;
+}): Promise<{ ok: boolean; error: string | null }> {
+	if (!isBackendMode()) {
+		return { ok: false, error: "Deleting messages is not supported here" };
+	}
+	try {
+		await apiFetch(
+			`/chats/${params.peerId}/messages/${params.chatId}`,
+			{ method: "DELETE", auth: true },
+		);
+		return { ok: true, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Could not delete message",
+		};
+	}
+}
+
+/** Clear conversation history for the caller only (backend mode only). */
+export async function clearChatConversation(
+	peerId: string,
+): Promise<{ ok: boolean; error: string | null }> {
+	if (!isBackendMode()) {
+		return { ok: false, error: "Clearing chats is not supported here" };
+	}
+	try {
+		await apiFetch(`/chats/${peerId}`, { method: "DELETE", auth: true });
+		return { ok: true, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Could not clear conversation",
+		};
+	}
+}
+
 export async function markChatSeen(params: {
 	currentUserId: string;
 	peerId: string;
