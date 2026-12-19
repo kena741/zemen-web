@@ -100,6 +100,11 @@ const nextConfig: NextConfig = {
 		remotePatterns: [
 			{
 				protocol: "https",
+				hostname: "storage.googleapis.com",
+				pathname: "/zemen_services/**",
+			},
+			{
+				protocol: "https",
 				hostname: "*.supabase.co",
 				pathname: "/storage/v1/object/public/**",
 			},

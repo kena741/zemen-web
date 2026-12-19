@@ -126,6 +126,36 @@ export async function fetchSignupIdentityDocuments(): Promise<{
 	return { documents, error: null };
 }
 
+/** The catalog document used for the provider's business license, if configured. */
+export async function fetchBusinessLicenseDocument(): Promise<IdentityDocument | null> {
+	const isLicense = (name: string) => /licen[sc]e/i.test(name);
+	if (isBackendMode()) {
+		try {
+			const rows = await apiFetch<Record<string, unknown>[]>("/catalog/documents");
+			for (const row of rows ?? []) {
+				const doc = mapCatalogDoc(row);
+				if (doc && isLicense(doc.name)) return doc;
+			}
+		} catch {
+			/* optional section */
+		}
+		return null;
+	}
+	const { data } = await getSupabase()
+		.from("documents")
+		.select("id, name, active")
+		.eq("active", true);
+	for (const row of data ?? []) {
+		const r = row as Record<string, unknown>;
+		const name = String(r.name ?? "").trim();
+		const id = String(r.id ?? "");
+		if (id && name && isLicense(name)) {
+			return { id, name, description: "", isRequired: true };
+		}
+	}
+	return null;
+}
+
 export async function fetchDocumentsBySubCategory(
 	subCategoryId: string,
 ): Promise<{ documents: IdentityDocument[]; error: string | null }> {

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import Script from "next/script";
 
 import { GoogleAnalytics } from "@/components/analytics/google-analytics";
 import { OrganizationJsonLd } from "@/components/marketing/json-ld";
@@ -90,12 +91,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
 			suppressHydrationWarning
 		>
 			<body className="min-h-svh bg-background font-sans text-foreground antialiased">
-				<script
-					dangerouslySetInnerHTML={{
-						__html:
-							"document.documentElement.classList.remove('dark');try{localStorage.setItem('zemen.theme','light')}catch(e){}",
-					}}
-				/>
+				<Script
+					id="zemen-force-light-theme"
+					strategy="beforeInteractive"
+				>{`document.documentElement.classList.remove('dark');try{localStorage.setItem('zemen.theme','light')}catch(e){}`}</Script>
 				<OrganizationJsonLd />
 				<GoogleAnalytics />
 				<ReduxProvider>
