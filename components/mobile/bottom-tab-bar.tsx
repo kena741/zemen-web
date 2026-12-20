@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
 
 export function isServiceTabActive(pathname: string | null, item: ServiceTabItem): boolean {
 	if (!pathname) return false;
-	if (item.href === "/") return pathname === "/" || item.match.includes(pathname);
+	// Every customer page sits under the home path, so home needs an exact match.
+	if (item.key === "home") return pathname === item.href || item.match.includes(pathname);
 	return (
 		pathname === item.href ||
 		pathname.startsWith(`${item.href}/`) ||
