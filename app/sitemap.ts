@@ -2,6 +2,8 @@ import type { MetadataRoute } from "next";
 
 import { getMetadataBaseUrl } from "@/lib/seo";
 import { getSeoCopyForPath, listServiceVideos } from "@/lib/seo-services";
+import { PRICES_CHECKED } from "@/lib/tools/calculate";
+import { toolPath, TOOLS } from "@/lib/tools/content";
 import { fetchPublishedBlogSlugs } from "@/services/blog/publicBlog";
 import {
 	fetchAllPublicSubCategories,
@@ -79,9 +81,26 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 		entry(`${base}/compare/etalem-alternative`, undefined, "monthly", 0.6),
 		entry(`${base}/blog`, latestPost, "weekly", 0.75),
 		entry(`${base}/become-a-provider`, undefined, "monthly", 0.6),
+		entry(`${base}/contact`, undefined, "monthly", 0.6),
+		entry(`${base}/trust`, undefined, "monthly", 0.6),
+		entry(`${base}/research/home-service-prices-addis-ababa`, latestListing, "weekly", 0.7),
 		entry(`${base}/legal/privacy`, undefined, "yearly", 0.3),
 		entry(`${base}/legal/terms`, undefined, "yearly", 0.3),
 	];
+
+	// Each language version lists both, as hreflang requires.
+	const toolRoutes: MetadataRoute.Sitemap = [undefined, ...TOOLS.map((tool) => tool.slug)].flatMap(
+		(slug) => {
+			const languages = {
+				en: `${base}${toolPath("en", slug)}`,
+				am: `${base}${toolPath("am", slug)}`,
+			};
+			return [languages.en, languages.am].map((url) => ({
+				...entry(url, new Date(PRICES_CHECKED), "monthly", 0.7),
+				alternates: { languages },
+			}));
+		},
+	);
 
 	const categoryRoutes = categories.map((category) =>
 		entry(
@@ -137,6 +156,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 	const seen = new Set<string>();
 	return [
 		...staticRoutes,
+		...toolRoutes,
 		...categoryRoutes,
 		...subcategoryRoutes,
 		...videoRoutes,

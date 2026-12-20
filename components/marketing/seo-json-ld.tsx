@@ -80,6 +80,30 @@ export function faqJsonLd(
 	};
 }
 
+/** A free browser tool (calculator or checklist). */
+export function webApplicationJsonLd(input: {
+	name: string;
+	description: string;
+	path: string;
+	language: string;
+}): Record<string, unknown> {
+	const base = getMetadataBaseUrl().origin;
+	return {
+		"@context": "https://schema.org",
+		"@type": "WebApplication",
+		name: input.name,
+		description: input.description,
+		url: `${base}${input.path}`,
+		applicationCategory: "UtilitiesApplication",
+		operatingSystem: "Any",
+		browserRequirements: "Requires JavaScript",
+		inLanguage: input.language,
+		isAccessibleForFree: true,
+		offers: { "@type": "Offer", price: 0, priceCurrency: "ETB" },
+		publisher: { "@id": `${base}/#organization` },
+	};
+}
+
 export function localBusinessJsonLd(): Record<string, unknown> {
 	const base = getMetadataBaseUrl().origin;
 	return {

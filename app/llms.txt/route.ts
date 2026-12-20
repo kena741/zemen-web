@@ -8,6 +8,7 @@ import {
 	WHATSAPP_DISPLAY,
 } from "@/lib/marketing";
 import { getMetadataBaseUrl } from "@/lib/seo";
+import { toolPath, TOOLS } from "@/lib/tools/content";
 import {
 	fetchAllPublicSubCategoryParams,
 	fetchPublicCategories,
@@ -53,6 +54,12 @@ export async function GET() {
 - [Compare Zemen and Etalem](${base}/compare/etalem-alternative)
 - [Become a provider](${base}/become-a-provider)
 - [Blog](${base}/blog)
+- [Contact](${base}/contact)
+- [Provider verification and customer protection](${base}/trust)
+
+## Prices and tools
+- [Home service price index, Addis Ababa](${base}/research/home-service-prices-addis-ababa): median asking prices from live listings, with method and sample sizes
+${TOOLS.map((tool) => `- [${tool.en.name}](${base}${toolPath("en", tool.slug)}) ([Amharic](${base}${toolPath("am", tool.slug)}))`).join("\n")}
 
 ## Services
 ${services}
