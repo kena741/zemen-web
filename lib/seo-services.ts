@@ -871,7 +871,11 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
 			"Live-in arrangements unless the listing offers them",
 		],
 		pricingNote:
-			"Compare listing prices for daily or hourly housemaid support, then confirm scope when you book.",
+			"Housemaid costs depend on the provider, schedule, duties and whether the arrangement is live-in. Compare current listing prices and confirm whether the amount is hourly, daily or monthly, as well as any additional fees, before booking.",
+		amharic: {
+			heading: "የቤት ሰራተኛ በአዲስ አበባ",
+			body: "በዘመን ሰርቪስ የቤት ሰራተኞችን አገልግሎትና ዋጋ ማወዳደር እና በድረ ገጽ፣ በመተግበሪያ ወይም በ8323 መደወል ይችላሉ። የአገልግሎት መገኘት እንደ አካባቢና አቅራቢው ይለያያል።",
+		},
 		keywords: [
 			"maid agency near me",
 			"maid agency Addis Ababa",

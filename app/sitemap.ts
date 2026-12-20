@@ -76,6 +76,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 		entry(`${base}/services`, latestListing, "weekly", 0.9),
 		entry(`${base}/locations/addis-ababa`, latestListing, "weekly", 0.8),
 		entry(`${base}/about`, undefined, "monthly", 0.8),
+		entry(`${base}/compare/etalem-alternative`, undefined, "monthly", 0.6),
 		entry(`${base}/blog`, latestPost, "weekly", 0.75),
 		entry(`${base}/become-a-provider`, undefined, "monthly", 0.6),
 		entry(`${base}/legal/privacy`, undefined, "yearly", 0.3),

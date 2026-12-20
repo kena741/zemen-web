@@ -46,10 +46,11 @@ export async function GET() {
 - Verification: providers submit a Fayda National ID and the documents for each service they offer, which the ${BRAND_NAME} team reviews before they can take jobs. Childcare providers also complete a medical checkup. Listings are reviewed before they are published.
 
 ## Main pages
-- [Home](${base}/)
+- [Home](${base}/home)
 - [About ${BRAND_NAME}](${base}/about)
 - [All services](${base}/services)
 - [Home services in Addis Ababa](${base}/locations/addis-ababa)
+- [Compare Zemen and Etalem](${base}/compare/etalem-alternative)
 - [Become a provider](${base}/become-a-provider)
 - [Blog](${base}/blog)
 

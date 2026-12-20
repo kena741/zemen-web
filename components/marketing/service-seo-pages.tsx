@@ -824,6 +824,16 @@ export function ServiceSubCategoryView({
 				</section>
 			) : null}
 
+			{category.slug === "domestic-help" && ["housemaid", "cleaning-service", "cooking-service", "babysitting"].includes(subcategory.slug) ? (
+				<section className="border-t border-primary/8 bg-white py-10">
+					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+						<h2 className="text-xl font-bold">Comparing home service options?</h2>
+						<p className="mt-3 text-sm leading-relaxed text-[#3d5240]">See how Zemen Service and Etalem describe their different booking models.</p>
+						<Link href="/compare/etalem-alternative" className="mt-3 inline-block font-semibold text-primary underline underline-offset-4">Compare Zemen Service and Etalem</Link>
+					</div>
+				</section>
+			) : null}
+
 			{relatedSubs.length > 0 ? (
 				<section className="border-t border-primary/8 bg-[#eef5ea] py-12 sm:py-14">
 					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
@@ -891,7 +901,6 @@ export function LocationAddisView({
 			<JsonLd
 				data={breadcrumbJsonLd([
 					{ name: "Home", path: "/home" },
-					{ name: "Locations", path: "/locations/addis-ababa" },
 					{ name: "Addis Ababa", path: "/locations/addis-ababa" },
 				])}
 			/>
@@ -912,6 +921,14 @@ export function LocationAddisView({
 						electrical work, AC repair, CCTV, movers, and more.
 					</p>
 					<BookingCta className="mt-7" />
+				</div>
+			</section>
+
+			<section className="border-t border-primary/8 bg-white py-10">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+					<h2 className="text-2xl font-bold">Find help in your part of Addis Ababa</h2>
+					<p className="mt-4 max-w-3xl text-[15px] leading-relaxed text-[#3d5240]">Looking for help in Bole, Yeka, Kirkos, Arada, Nifas Silk-Lafto, Akaki Kality or Lemi Kura? Availability depends on the provider, service and schedule. Share your exact location when booking, or call {SHORT_CODE} to check.</p>
+					<p className="mt-4 text-sm"><Link href="/services/domestic-help/housemaid" className="font-semibold text-primary underline underline-offset-4">Explore housemaid services</Link>{" · "}<Link href="/services/domestic-help/cleaning-service" className="font-semibold text-primary underline underline-offset-4">Explore cleaning services</Link></p>
 				</div>
 			</section>
 

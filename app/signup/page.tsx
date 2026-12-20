@@ -146,7 +146,9 @@ function SignupForm({ draft }: { draft: SignupDraft | null }) {
 		setError(null);
 		setPhoneTaken(false);
 		setShowAllValidation(true);
+		trackEvent("sign_up_submit", { method: mode === "provider" ? "provider" : "customer" });
 		if (!validation.success) {
+			trackEvent("sign_up_error", { method: mode === "provider" ? "provider" : "customer", reason: "validation" });
 			const invalid = new Set(validation.error.issues.map((issue) => issue.path[0]));
 			const first = FIELD_ORDER.find((field) => invalid.has(field));
 			if (first) document.getElementById(first)?.focus();
@@ -169,6 +171,7 @@ function SignupForm({ draft }: { draft: SignupDraft | null }) {
 					return;
 				}
 				if (check.taken) {
+					trackEvent("sign_up_error", { method: "customer", reason: "phone_taken" });
 					setPhoneTaken(true);
 					return;
 				}
@@ -185,7 +188,7 @@ function SignupForm({ draft }: { draft: SignupDraft | null }) {
 				next: nextPath,
 			});
 			router.push(
-				`/verify-phone?mode=service&signup=1&phone=${encodeURIComponent(validatedPhone)}`,
+				"/verify-phone?mode=service&signup=1",
 			);
 			return;
 		}
@@ -198,7 +201,8 @@ function SignupForm({ draft }: { draft: SignupDraft | null }) {
 				return;
 			}
 			if (phoneCheck.taken) {
-				setPhoneTaken(true);
+				trackEvent("sign_up_error", { method: "provider", reason: "phone_taken" });
+					setPhoneTaken(true);
 				return;
 			}
 			const result = await signUpProvider({
@@ -210,6 +214,7 @@ function SignupForm({ draft }: { draft: SignupDraft | null }) {
 				signupSource,
 			});
 			if (!result.userId) {
+				trackEvent("sign_up_error", { method: "provider", reason: "account_creation" });
 				setError(result.error);
 				return;
 			}

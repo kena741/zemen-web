@@ -1,4 +1,5 @@
 import { BRAND_NAME } from "@/lib/brand";
+import { blogLanguage } from "@/lib/blog-taxonomy";
 import { OFFICE, WHATSAPP_PHONE } from "@/lib/marketing";
 import { getMetadataBaseUrl, SEO_DESCRIPTION, SEO_GEO } from "@/lib/seo";
 
@@ -139,7 +140,7 @@ export function blogPostingJsonLd(post: {
 		mainEntityOfPage: url,
 		datePublished: post.publishedAt ?? undefined,
 		dateModified: post.updatedAt,
-		inLanguage: "en",
+		inLanguage: blogLanguage(post),
 		author: post.authorName
 			? { "@type": "Person", name: post.authorName }
 			: { "@id": `${base}/#organization` },

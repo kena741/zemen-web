@@ -50,9 +50,8 @@ export default function ForgotPasswordPage() {
 
 		const raw = identifier.trim();
 		if (looksLikePhoneIdentifier(raw)) {
-			router.push(
-				`/verify-phone?mode=${mode}&reset=1&phone=${encodeURIComponent(raw)}`,
-			);
+			window.sessionStorage.setItem("zemen_reset_phone", raw);
+			router.push(`/verify-phone?mode=${mode}&reset=1`);
 			return;
 		}
 
