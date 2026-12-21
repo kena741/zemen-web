@@ -1,4 +1,5 @@
 import { BRAND_NAME } from "@/lib/brand";
+import { blogLanguage } from "@/lib/blog-taxonomy";
 import { OFFICE, WHATSAPP_PHONE } from "@/lib/marketing";
 import { getMetadataBaseUrl, SEO_DESCRIPTION, SEO_GEO } from "@/lib/seo";
 
@@ -79,6 +80,30 @@ export function faqJsonLd(
 	};
 }
 
+/** A free browser tool (calculator or checklist). */
+export function webApplicationJsonLd(input: {
+	name: string;
+	description: string;
+	path: string;
+	language: string;
+}): Record<string, unknown> {
+	const base = getMetadataBaseUrl().origin;
+	return {
+		"@context": "https://schema.org",
+		"@type": "WebApplication",
+		name: input.name,
+		description: input.description,
+		url: `${base}${input.path}`,
+		applicationCategory: "UtilitiesApplication",
+		operatingSystem: "Any",
+		browserRequirements: "Requires JavaScript",
+		inLanguage: input.language,
+		isAccessibleForFree: true,
+		offers: { "@type": "Offer", price: 0, priceCurrency: "ETB" },
+		publisher: { "@id": `${base}/#organization` },
+	};
+}
+
 export function localBusinessJsonLd(): Record<string, unknown> {
 	const base = getMetadataBaseUrl().origin;
 	return {
@@ -139,7 +164,7 @@ export function blogPostingJsonLd(post: {
 		mainEntityOfPage: url,
 		datePublished: post.publishedAt ?? undefined,
 		dateModified: post.updatedAt,
-		inLanguage: "en",
+		inLanguage: blogLanguage(post),
 		author: post.authorName
 			? { "@type": "Person", name: post.authorName }
 			: { "@id": `${base}/#organization` },

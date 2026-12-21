@@ -354,6 +354,26 @@ export function MarketingFooter() {
 							</Link>
 						</li>
 						<li>
+							<Link href="/tools" className="transition hover:text-white">
+								Cost calculators
+							</Link>
+						</li>
+						<li>
+							<Link href="/research/home-service-prices-addis-ababa" className="transition hover:text-white">
+								Price index
+							</Link>
+						</li>
+						<li>
+							<Link href="/trust" className="transition hover:text-white">
+								Verification and protection
+							</Link>
+						</li>
+						<li>
+							<Link href="/contact" className="transition hover:text-white">
+								Contact
+							</Link>
+						</li>
+						<li>
 							<Link href="/become-a-provider" className="transition hover:text-white">
 								Become a provider
 							</Link>

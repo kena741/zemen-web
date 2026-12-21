@@ -17,6 +17,7 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@/components/ui/input-group";
+import { trackEvent } from "@/lib/analytics";
 import { BRAND_NAME, homePathForMode, type AppMode } from "@/lib/brand";
 import { authHref, modeForNextPath, safeNextPath } from "@/lib/auth-links";
 import { createLoginSchema } from "@/lib/auth-validation";
@@ -98,12 +99,17 @@ function LoginForm() {
 			return;
 		}
 
+		trackEvent("login_attempt", { method: mode === "provider" ? "provider" : "customer" });
 		const success = await login(
 			validation.data.emailOrPhone,
 			validation.data.password,
 			mode,
 		);
-		if (!success) return;
+		if (!success) {
+			trackEvent("login_failed", { method: mode === "provider" ? "provider" : "customer" });
+			return;
+		}
+		trackEvent("login", { method: mode === "provider" ? "provider" : "customer" });
 
 		try {
 			if (rememberMe) {

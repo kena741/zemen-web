@@ -20,6 +20,7 @@ import {
 import { buttonVariants } from "@/components/ui/button";
 import { BRAND_NAME } from "@/lib/brand";
 import { OFFICE, SHORT_CODE, WHATSAPP_URL } from "@/lib/marketing";
+import { toolPath, toolsForService } from "@/lib/tools/content";
 import { pricePackages, type CategorySeoCopy } from "@/lib/seo-services";
 import { cn } from "@/lib/utils";
 import type {
@@ -124,6 +125,32 @@ function listingPhotoMedia(
 	return fallback.src
 		? { kind: "image", src: fallback.src, alt: fallback.alt, title: fallback.title }
 		: null;
+}
+
+/** Calculators and checklists that help with the service on this page. */
+function RelatedTools({ path }: { path: string }) {
+	const tools = toolsForService(path);
+	if (!tools.length) return null;
+	return (
+		<section className="border-t border-primary/8 bg-white py-12 sm:py-14">
+			<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+				<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">Plan before you book</h2>
+				<ul className="mt-4 divide-y divide-black/10 border-y border-black/10">
+					{tools.map((tool) => (
+						<li key={tool.slug}>
+							<Link href={toolPath("en", tool.slug)} className="group flex items-start justify-between gap-4 py-4">
+								<span>
+									<span className="block font-semibold text-[#0f1a0c] group-hover:text-primary group-hover:underline">{tool.en.name}</span>
+									<span className="mt-1 block text-[15px] leading-relaxed text-[#3d5240]">{tool.en.description}</span>
+								</span>
+								<ArrowRightIcon className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
+							</Link>
+						</li>
+					))}
+				</ul>
+			</div>
+		</section>
+	);
 }
 
 export function ServicesHubView({
@@ -797,6 +824,8 @@ export function ServiceSubCategoryView({
 				</div>
 			</section>
 
+			<RelatedTools path={path} />
+
 			<BookingConfidence />
 
 			{copy.faqs.length > 0 ? (
@@ -820,6 +849,16 @@ export function ServiceSubCategoryView({
 								</li>
 							))}
 						</ul>
+					</div>
+				</section>
+			) : null}
+
+			{category.slug === "domestic-help" && ["housemaid", "cleaning-service", "cooking-service", "babysitting"].includes(subcategory.slug) ? (
+				<section className="border-t border-primary/8 bg-white py-10">
+					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+						<h2 className="text-xl font-bold">Comparing home service options?</h2>
+						<p className="mt-3 text-sm leading-relaxed text-[#3d5240]">See how Zemen Service and Etalem describe their different booking models.</p>
+						<Link href="/compare/etalem-alternative" className="mt-3 inline-block font-semibold text-primary underline underline-offset-4">Compare Zemen Service and Etalem</Link>
 					</div>
 				</section>
 			) : null}
@@ -891,7 +930,6 @@ export function LocationAddisView({
 			<JsonLd
 				data={breadcrumbJsonLd([
 					{ name: "Home", path: "/home" },
-					{ name: "Locations", path: "/locations/addis-ababa" },
 					{ name: "Addis Ababa", path: "/locations/addis-ababa" },
 				])}
 			/>
@@ -912,6 +950,14 @@ export function LocationAddisView({
 						electrical work, AC repair, CCTV, movers, and more.
 					</p>
 					<BookingCta className="mt-7" />
+				</div>
+			</section>
+
+			<section className="border-t border-primary/8 bg-white py-10">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+					<h2 className="text-2xl font-bold">Find help in your part of Addis Ababa</h2>
+					<p className="mt-4 max-w-3xl text-[15px] leading-relaxed text-[#3d5240]">Looking for help in Bole, Yeka, Kirkos, Arada, Nifas Silk-Lafto, Akaki Kality or Lemi Kura? Availability depends on the provider, service and schedule. Share your exact location when booking, or call {SHORT_CODE} to check.</p>
+					<p className="mt-4 text-sm"><Link href="/services/domestic-help/housemaid" className="font-semibold text-primary underline underline-offset-4">Explore housemaid services</Link>{" · "}<Link href="/services/domestic-help/cleaning-service" className="font-semibold text-primary underline underline-offset-4">Explore cleaning services</Link>{" · "}<Link href="/research/home-service-prices-addis-ababa" className="font-semibold text-primary underline underline-offset-4">See current prices</Link></p>
 				</div>
 			</section>
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { EyeIcon, EyeOffIcon, Loader2Icon } from "lucide-react";
 
 import { AuthShell } from "@/components/auth/auth-shell";
@@ -41,6 +41,14 @@ import { useAuth } from "@/store/useAuth";
 
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 60;
+const noSubscribe = () => () => {};
+
+function readVerificationPhone(isSignup: boolean, isReset: boolean): string {
+	try {
+		return isSignup ? (parseSignupDraft(readRawSignupDraft())?.phone ?? "") :
+			isReset ? (window.sessionStorage.getItem("zemen_reset_phone") ?? "") : "";
+	} catch { return ""; }
+}
 
 function readSignupDraft(phoneFromQuery: string): SignupDraft | null {
 	const draft = parseSignupDraft(readRawSignupDraft());
@@ -56,10 +64,7 @@ function VerifyPhoneForm() {
 	const mode = (search.get("mode") === "provider" ? "provider" : "service") as AppMode;
 	const isSignup = search.get("signup") === "1";
 	const isReset = search.get("reset") === "1";
-	const phone = search.get("phone") ?? "";
-	const firstName = search.get("firstName") ?? "";
-	const lastName = search.get("lastName") ?? "";
-	const password = search.get("password") ?? "";
+	const phone = useSyncExternalStore(noSubscribe, () => readVerificationPhone(isSignup, isReset), () => "");
 
 	const [verificationId, setVerificationId] = useState<string | null>(null);
 	const [code, setCode] = useState("");
@@ -117,6 +122,7 @@ function VerifyPhoneForm() {
 		const result = await sendPhoneOtp(phone);
 		setBusy(false);
 		if (!result.success) {
+			if (isSignup) trackEvent("sign_up_error", { method: "customer", reason: "code_send" });
 			setError(result.error ?? t("commonError"));
 			return;
 		}
@@ -124,6 +130,7 @@ function VerifyPhoneForm() {
 		setCode("");
 		setVerificationId(result.verificationId ?? null);
 		setResendIn(RESEND_SECONDS);
+		if (isSignup) trackEvent("sign_up_code_sent", { method: "customer" });
 	}
 
 	useEffect(() => {
@@ -154,6 +161,7 @@ function VerifyPhoneForm() {
 			const result = await sendPhoneOtp(phone);
 			setBusy(false);
 			if (!result.success) {
+				if (isSignup) trackEvent("sign_up_error", { method: "customer", reason: "code_send" });
 				// Keep autoSendStarted true — never loop on failure; user can tap Send.
 				setError(result.error ?? t("commonError"));
 				return;
@@ -186,11 +194,13 @@ function VerifyPhoneForm() {
 		if (acceptedCode.current !== enteredCode) {
 			const verified = await verifyPhoneOtp(phone, enteredCode, verificationId);
 			if (!verified.success) {
+				if (isSignup) trackEvent("sign_up_error", { method: "customer", reason: "code_verify" });
 				setBusy(false);
 				setError(verified.error ?? t("invalidCode"));
 				return;
 			}
 			acceptedCode.current = enteredCode;
+			if (isSignup) trackEvent("sign_up_code_verified", { method: "customer" });
 		}
 
 		if (isReset) {
@@ -216,15 +226,16 @@ function VerifyPhoneForm() {
 				setError(result.error);
 				return;
 			}
+			window.sessionStorage.removeItem("zemen_reset_phone");
 			router.replace("/login");
 			return;
 		}
 
 		if (isSignup) {
 			const draft = readSignupDraft(phone);
-			const signupFirst = draft?.firstName || firstName;
-			const signupLast = draft?.lastName || lastName;
-			const signupPassword = draft?.password || password;
+			const signupFirst = draft?.firstName;
+			const signupLast = draft?.lastName;
+			const signupPassword = draft?.password;
 			const signupEmail = draft?.email?.trim() || "";
 			if (!signupFirst || !signupLast || !signupPassword) {
 				setBusy(false);
@@ -241,6 +252,7 @@ function VerifyPhoneForm() {
 				signupSource: draft?.signupSource,
 			});
 			if (!signup.userId) {
+				trackEvent("sign_up_error", { method: "customer", reason: "account_creation" });
 				setBusy(false);
 				setError(signup.error);
 				return;
@@ -273,6 +285,7 @@ function VerifyPhoneForm() {
 
 	return (
 		<AuthShell title={t("otpTitle")}>
+			{!phone ? <Alert variant="destructive" className="mt-6"><AlertDescription>{t("signupDraftMissing")} <Link className="underline" href={isReset ? "/forgot-password" : "/signup"}>{isReset ? t("forgotPassword") : t("createAccount")}</Link></AlertDescription></Alert> : null}
 			{error ? (
 				<Alert variant="destructive" className="mt-6">
 					<AlertDescription>{error}</AlertDescription>
