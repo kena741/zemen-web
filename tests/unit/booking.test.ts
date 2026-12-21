@@ -136,8 +136,8 @@ describe("guest browse paths", () => {
 
 	it("builds login next URL", () => {
 		expect(loginPathForGuest("/service/bookings")).toBe(
-			"/login?next=%2Fservice%2Fbookings",
+			"/login?mode=service&next=%2Fservice%2Fbookings",
 		);
-		expect(loginPathForGuest()).toBe("/login");
+		expect(loginPathForGuest()).toBe("/login?mode=service");
 	});
 });

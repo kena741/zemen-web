@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 
 import { ServiceCategoryView } from "@/components/marketing/service-seo-pages";
 import {
@@ -54,6 +54,8 @@ export default async function ServiceCategoryPage({
 	const { slug } = await params;
 	const category = await fetchPublicCategoryBySlug(slug);
 	if (!category) notFound();
+	// Loose matches (e.g. /services/domestic) would duplicate the real page.
+	if (category.slug !== slug) permanentRedirect(`/services/${category.slug}`);
 
 	const [services, allCategories, subcategories] = await Promise.all([
 		fetchPublicServicesByCategory(category.id, 12),

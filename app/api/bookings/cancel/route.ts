@@ -5,17 +5,9 @@ import {
 	getAuthUserFromRequest,
 	getSupabaseAdmin,
 } from "@/lib/supabase/admin";
-import {
-	customerBookingRefundAmount,
-	resolveCustomerCancelRefundAmount,
-} from "@/services/customer/bookingRefund";
+import { refundBookingToWallet } from "@/services/payments/bookingRefundServer";
 
 export const runtime = "nodejs";
-
-function asNumber(value: unknown): number {
-	const amount = Number(value ?? 0);
-	return Number.isFinite(amount) ? amount : 0;
-}
 
 export async function POST(request: Request) {
 	const cloned = request.clone();
@@ -63,33 +55,22 @@ export async function POST(request: Request) {
 		const bookingCustomerId = String(
 			bookingRow.customer_id ?? bookingRow.customerId ?? "",
 		).trim();
-		let { data: customer, error: customerError } = await admin
+		const { data: customerRow, error: customerError } = await admin
 			.from("customer")
 			.select("id, user_id, wallet_amount")
-			.eq("id", auth.userId)
+			.or(`id.eq.${auth.userId},user_id.eq.${auth.userId}`)
 			.maybeSingle();
 		if (customerError) {
 			return NextResponse.json({ error: customerError.message }, { status: 500 });
 		}
-		if (!customer) {
-			({ data: customer, error: customerError } = await admin
-				.from("customer")
-				.select("id, user_id, wallet_amount")
-				.eq("user_id", auth.userId)
-				.maybeSingle());
-			if (customerError) {
-				return NextResponse.json(
-					{ error: customerError.message },
-					{ status: 500 },
-				);
-			}
-		}
-
-		const customerRow = customer as Record<string, unknown> | null;
-		const customerId = String(customerRow?.id ?? "").trim();
+		const customer = customerRow as Record<string, unknown> | null;
+		const customerId = String(customer?.id ?? "").trim();
+		const customerUserId = String(customer?.user_id ?? "").trim();
 		if (
 			!bookingCustomerId ||
-			(bookingCustomerId !== auth.userId && bookingCustomerId !== customerId)
+			(bookingCustomerId !== auth.userId &&
+				bookingCustomerId !== customerId &&
+				bookingCustomerId !== customerUserId)
 		) {
 			return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 		}
@@ -155,119 +136,25 @@ export async function POST(request: Request) {
 			);
 		}
 
-		const refundTransactionId = `booking-refund:${bookingId}`;
-		const { data: existingRefund, error: refundLookupError } = await admin
-			.from("wallet_transaction")
-			.select("id")
-			.eq("transactionId", refundTransactionId)
-			.eq("type", "customer")
-			.eq("isCredit", true)
-			.maybeSingle();
-		if (refundLookupError) {
-			return NextResponse.json(
-				{ error: refundLookupError.message },
-				{ status: 500 },
-			);
-		}
-
-		if (existingRefund) {
-			const balance = asNumber(customerRow?.wallet_amount);
-			return NextResponse.json({
-				ok: true,
-				refunded: 0,
-				newBalance: balance,
-			});
-		}
-
-		const { data: debits, error: debitError } = await admin
-			.from("wallet_transaction")
-			.select("amount, userId")
-			.eq("transactionId", bookingId)
-			.eq("type", "customer")
-			.eq("isCredit", false);
-		if (debitError) {
-			return NextResponse.json({ error: debitError.message }, { status: 500 });
-		}
-
-		const debitTotal = customerBookingRefundAmount(debits ?? []);
-		let escrowAmount: number | null = null;
-		const paymentType = String(bookingRow.paymentType ?? "");
-		if (paymentType.toLowerCase().includes("chapa")) {
-			const { data: paymentRow } = await admin
-				.from("payments")
-				.select("amount")
-				.eq("booking_id", bookingId)
-				.maybeSingle();
-			escrowAmount = asNumber(
-				(paymentRow as { amount?: unknown } | null)?.amount,
-			);
-			if (escrowAmount <= 0) escrowAmount = null;
-		}
-
-		// Match mobile: only refund paid bookings; amount from debits → escrow → total.
-		const refunded = resolveCustomerCancelRefundAmount({
-			paymentCompleted: bookingRow.paymentCompleted,
-			paymentType,
-			totalAmount: bookingRow.totalAmount,
-			subTotal: bookingRow.subTotal,
-			debitTotal,
-			escrowAmount,
+		const refund = await refundBookingToWallet({
+			admin,
+			bookingId,
+			bookingRow,
+			note: `Order #${bookingId.slice(0, 6)} cancel refund`,
 		});
-		if (refunded <= 0) {
-			return NextResponse.json({
-				ok: true,
-				refunded: 0,
-				newBalance:
-					customerRow == null ? null : asNumber(customerRow.wallet_amount),
-			});
-		}
-		if (!customerRow || !customerId) {
+		if (!refund.ok) {
 			return NextResponse.json(
-				{ error: "Customer wallet not found." },
-				{ status: 404 },
+				{ error: refund.error },
+				{ status: refund.error === "Customer wallet not found." ? 404 : 500 },
 			);
 		}
 
-		const balance = asNumber(customerRow.wallet_amount);
-		const newBalance = Math.round((balance + refunded) * 100) / 100;
-		const txUserId = String(
-			debits?.[0]?.userId ?? bookingCustomerId ?? customerId,
-		);
-		const orderShort = bookingId.slice(0, 6);
-		const { error: txError } = await admin.from("wallet_transaction").insert({
-			id: crypto.randomUUID(),
-			userId: txUserId,
-			amount: refunded.toFixed(2),
-			createdDate: new Date().toISOString(),
-			paymentType: paymentType.trim() || "wallet",
-			transactionId: refundTransactionId,
-			isCredit: true,
-			type: "customer",
-			note: `Order #${orderShort} cancel refund`,
+		return NextResponse.json({
+			ok: true,
+			refunded: refund.refunded,
+			newBalance: refund.newBalance,
+			method: refund.method ?? "wallet",
 		});
-		if (txError) {
-			console.error("cancel booking refund transaction", txError);
-			return NextResponse.json({ error: txError.message }, { status: 500 });
-		}
-
-		const { error: walletError } = await admin
-			.from("customer")
-			.update({
-				wallet_amount: newBalance.toFixed(2),
-			})
-			.eq("id", customerId);
-		if (walletError) {
-			console.error("cancel booking refund wallet", walletError);
-			return NextResponse.json(
-				{
-					error:
-						"Refund recorded but wallet update failed. Contact support.",
-				},
-				{ status: 500 },
-			);
-		}
-
-		return NextResponse.json({ ok: true, refunded, newBalance });
 	} catch (error) {
 		const message = error instanceof Error ? error.message : "Cancel failed";
 		console.error("cancel customer booking", error);

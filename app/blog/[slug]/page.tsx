@@ -12,6 +12,7 @@ import { buildOpenGraph, buildTwitter } from "@/lib/seo";
 import {
 	fetchApprovedBlogComments,
 	fetchPublishedBlogPostBySlug,
+	fetchPublishedBlogPosts,
 	fetchPublishedBlogSlugs,
 } from "@/services/blog/publicBlog";
 
@@ -69,7 +70,10 @@ export default async function BlogSlugPage({ params }: PageProps) {
 	const { slug } = await params;
 	const post = await fetchPublishedBlogPostBySlug(slug);
 	if (!post) notFound();
-	const comments = await fetchApprovedBlogComments(post.id);
+	const [comments, allPosts] = await Promise.all([
+		fetchApprovedBlogComments(post.id),
+		fetchPublishedBlogPosts(),
+	]);
 	return (
 		<>
 			<JsonLd
@@ -82,7 +86,7 @@ export default async function BlogSlugPage({ params }: PageProps) {
 					]),
 				]}
 			/>
-			<BlogPostPage post={post} comments={comments} />
+			<BlogPostPage post={post} comments={comments} allPosts={allPosts} />
 		</>
 	);
 }

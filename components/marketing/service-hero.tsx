@@ -77,6 +77,7 @@ function HeroMedia({ media }: { media: ServiceHeroMedia }) {
 				title={video.title}
 				caption={video.caption}
 				captionHref={`/videos/${video.slug}`}
+				loadOnInteraction
 				durationSeconds={video.durationSeconds}
 				className={`aspect-[13/18] ${MEDIA_CLASS}`}
 			/>
@@ -135,7 +136,7 @@ export function ServiceHero({
 }) {
 	return (
 		<section className="bg-[#eef5ea] py-12 sm:py-14">
-			<div className="mx-auto max-w-6xl px-4 sm:px-6">
+			<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 				{/* Phones: intro, media, then actions. Desktop: text left, media right. */}
 				<div
 					className={

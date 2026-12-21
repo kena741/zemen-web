@@ -39,6 +39,35 @@ const VIRTUAL_SUBCATEGORIES: {
 	},
 ];
 
+/**
+ * Internal test listings ("Maid - test", "Testing Catering service") that were
+ * approved in the live catalog. The patterns only match names that end in
+ * "- test" or start with "Testing", so real services such as "Electrical
+ * testing" stay visible.
+ */
+export function isTestListing(serviceName: string | null | undefined): boolean {
+	const name = (serviceName ?? "").trim();
+	return /[-–]\s*test$/i.test(name) || /^test(ing)?\b/i.test(name);
+}
+
+/** Removes the back-office note that admins' listings carry in the description. */
+export function publicDescription(description: string | null): string | null {
+	if (!description) return description;
+	return description.replace(/^\s*\[Admin[^\]]*\][^—\n]*—\s*/i, "");
+}
+
+/** Listings as visitors should see them, capped after test rows are removed. */
+function toPublicListings(rows: unknown[] | null, limit: number): ProviderService[] {
+	return (rows ?? [])
+		.map((row) => mapServiceRow(row as Record<string, unknown>))
+		.filter((listing) => !listing.archived && !isTestListing(listing.serviceName))
+		.map((listing) => ({ ...listing, description: publicDescription(listing.description) }))
+		.slice(0, limit);
+}
+
+/** Extra rows to read so a page stays full after hidden listings are dropped. */
+const HIDDEN_LISTING_MARGIN = 20;
+
 export async function fetchPublicCategories(): Promise<PublicCategory[]> {
 	if (isBackendMode()) return backend.fetchPublicCategories();
 
@@ -171,22 +200,73 @@ export async function fetchPublicSubCategoryBySlugs(
 	return { category, subcategory };
 }
 
+/** Every subcategory (real and virtual) under the active categories. */
+export async function fetchAllPublicSubCategories(
+	categories?: PublicCategory[],
+): Promise<PublicSubCategory[]> {
+	const list = categories ?? (await fetchPublicCategories());
+	const nested = await Promise.all(
+		list.map((category) => fetchPublicSubCategories(category.id, category.slug)),
+	);
+	return nested.flat();
+}
+
 export async function fetchAllPublicSubCategoryParams(): Promise<
 	{ slug: string; subSlug: string }[]
 > {
-	const categories = await fetchPublicCategories();
-	const pairs: { slug: string; subSlug: string }[] = [];
+	const subs = await fetchAllPublicSubCategories();
+	return subs.map((sub) => ({ slug: sub.categorySlug, subSlug: sub.slug }));
+}
 
-	await Promise.all(
-		categories.map(async (category) => {
-			const subs = await fetchPublicSubCategories(category.id, category.slug);
-			for (const sub of subs) {
-				pairs.push({ slug: category.slug, subSlug: sub.slug });
+export type PublicListingDates = {
+	/** Newest visible listing overall. */
+	latest: Date | null;
+	byCategoryId: Map<string, Date>;
+	bySubCategoryId: Map<string, Date>;
+};
+
+/**
+ * When the newest visible listing in each category/subcategory was created.
+ * Category and subcategory rows have no timestamps, and their pages are built
+ * around these listings, so this is the most honest "last modified" we have.
+ */
+export async function fetchPublicListingDates(): Promise<PublicListingDates> {
+	const result: PublicListingDates = {
+		latest: null,
+		byCategoryId: new Map(),
+		bySubCategoryId: new Map(),
+	};
+	const pageSize = 1000;
+	for (let from = 0; from < 20_000; from += pageSize) {
+		const { data, error } = await getPublicSupabase()
+			.from("service")
+			.select("categoryId, subCategoryId, createdAt, serviceName")
+			.eq("status", true)
+			.eq("approved", true)
+			.order("createdAt", { ascending: false })
+			.range(from, from + pageSize - 1);
+		if (error) {
+			console.error("fetchPublicListingDates", error);
+			break;
+		}
+		for (const row of (data ?? []) as Record<string, unknown>[]) {
+			if (isTestListing(row.serviceName == null ? null : String(row.serviceName))) continue;
+			const created = row.createdAt ? new Date(String(row.createdAt)) : null;
+			if (!created || Number.isNaN(created.getTime())) continue;
+			// Rows arrive newest first, so the first date seen per key is the max.
+			if (!result.latest) result.latest = created;
+			const categoryId = row.categoryId ? String(row.categoryId) : "";
+			const subCategoryId = row.subCategoryId ? String(row.subCategoryId) : "";
+			if (categoryId && !result.byCategoryId.has(categoryId)) {
+				result.byCategoryId.set(categoryId, created);
 			}
-		}),
-	);
-
-	return pairs;
+			if (subCategoryId && !result.bySubCategoryId.has(subCategoryId)) {
+				result.bySubCategoryId.set(subCategoryId, created);
+			}
+		}
+		if (!data || data.length < pageSize) break;
+	}
+	return result;
 }
 
 export async function fetchPublicServicesByCategory(
@@ -204,16 +284,14 @@ export async function fetchPublicServicesByCategory(
 		.eq("approved", true)
 		.eq("categoryId", categoryId)
 		.order("createdAt", { ascending: false })
-		.limit(limit);
+		.limit(limit + HIDDEN_LISTING_MARGIN);
 
 	if (error) {
 		console.error("fetchPublicServicesByCategory", error);
 		return [];
 	}
 
-	return (data ?? []).map((row) =>
-		mapServiceRow(row as Record<string, unknown>),
-	);
+	return toPublicListings(data, limit);
 }
 
 /** Listings for a subcategory page, filtering the source for virtual ones. */
@@ -251,16 +329,14 @@ export async function fetchPublicServicesBySubCategory(
 		.eq("approved", true)
 		.eq("subCategoryId", subCategoryId)
 		.order("createdAt", { ascending: false })
-		.limit(limit);
+		.limit(limit + HIDDEN_LISTING_MARGIN);
 
 	if (error) {
 		console.error("fetchPublicServicesBySubCategory", error);
 		return [];
 	}
 
-	return (data ?? []).map((row) =>
-		mapServiceRow(row as Record<string, unknown>),
-	);
+	return toPublicListings(data, limit);
 }
 
 export async function fetchPublicFeaturedServices(
@@ -280,14 +356,52 @@ export async function fetchPublicFeaturedServices(
 		.eq("status", true)
 		.eq("approved", true)
 		.order("createdAt", { ascending: false })
-		.limit(limit);
+		.limit(limit + HIDDEN_LISTING_MARGIN);
 
 	if (error) {
 		console.error("fetchPublicFeaturedServices", error);
 		return [];
 	}
 
-	return (data ?? []).map((row) =>
-		mapServiceRow(row as Record<string, unknown>),
-	);
+	return toPublicListings(data, limit);
+}
+
+export type PublicPriceRow = {
+	subCategoryId: string;
+	providerId: string;
+	price: number;
+	/** "MONTH" for monthly listings, null for one-off jobs. */
+	interval: string | null;
+};
+
+/** Every visible listing price, for the price index. No names or contact data. */
+export async function fetchPublicPriceRows(): Promise<PublicPriceRow[]> {
+	const rows: PublicPriceRow[] = [];
+	const pageSize = 1000;
+	for (let from = 0; from < 20_000; from += pageSize) {
+		const { data, error } = await getPublicSupabase()
+			.from("service")
+			.select("subCategoryId, provider_id, serviceName, price, isArchived, pricing_type, billing_interval")
+			.eq("status", true)
+			.eq("approved", true)
+			.order("id", { ascending: true })
+			.range(from, from + pageSize - 1);
+		if (error) throw new Error(`fetchPublicPriceRows: ${error.message}`);
+		for (const row of (data ?? []) as Record<string, unknown>[]) {
+			const price = Number(String(row.price ?? "").replace(/[^0-9.]/g, ""));
+			if (row.isArchived === true || isTestListing(String(row.serviceName ?? ""))) continue;
+			if (!row.subCategoryId || !row.provider_id || !Number.isFinite(price) || price <= 0) continue;
+			rows.push({
+				subCategoryId: String(row.subCategoryId),
+				providerId: String(row.provider_id),
+				price,
+				interval:
+					String(row.pricing_type ?? "").toUpperCase() === "RECURRING"
+						? String(row.billing_interval ?? "").toUpperCase() || null
+						: null,
+			});
+		}
+		if (!data || data.length < pageSize) break;
+	}
+	return rows;
 }

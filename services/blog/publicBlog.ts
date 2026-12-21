@@ -104,7 +104,7 @@ export async function fetchPublishedBlogPostBySlug(
 }
 
 export async function fetchPublishedBlogSlugs(): Promise<
-	{ slug: string; updatedAt: string }[]
+	{ slug: string; updatedAt: string | null }[]
 > {
 	if (isBackendMode()) return [];
 
@@ -120,7 +120,7 @@ export async function fetchPublishedBlogSlugs(): Promise<
 
 	return ((data ?? []) as BlogPostRow[]).map((row) => ({
 		slug: row.slug,
-		updatedAt: row.updated_at ?? row.published_at ?? new Date().toISOString(),
+		updatedAt: row.updated_at ?? row.published_at ?? null,
 	}));
 }
 

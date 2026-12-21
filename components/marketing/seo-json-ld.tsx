@@ -1,4 +1,5 @@
 import { BRAND_NAME } from "@/lib/brand";
+import { blogLanguage } from "@/lib/blog-taxonomy";
 import { OFFICE, WHATSAPP_PHONE } from "@/lib/marketing";
 import { getMetadataBaseUrl, SEO_DESCRIPTION, SEO_GEO } from "@/lib/seo";
 
@@ -7,11 +8,16 @@ const AREA_SERVED = [
 	{ "@type": "Country", name: "Ethiopia" },
 ];
 
+/** JSON for a <script> tag: `<` is escaped so content such as a blog title cannot close the tag. */
+export function serializeJsonLd(data: unknown): string {
+	return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
 export function JsonLd({ data }: { data: Record<string, unknown> | Record<string, unknown>[] }) {
 	return (
 		<script
 			type="application/ld+json"
-			dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+			dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
 		/>
 	);
 }
@@ -71,6 +77,30 @@ export function faqJsonLd(
 				text: faq.answer,
 			},
 		})),
+	};
+}
+
+/** A free browser tool (calculator or checklist). */
+export function webApplicationJsonLd(input: {
+	name: string;
+	description: string;
+	path: string;
+	language: string;
+}): Record<string, unknown> {
+	const base = getMetadataBaseUrl().origin;
+	return {
+		"@context": "https://schema.org",
+		"@type": "WebApplication",
+		name: input.name,
+		description: input.description,
+		url: `${base}${input.path}`,
+		applicationCategory: "UtilitiesApplication",
+		operatingSystem: "Any",
+		browserRequirements: "Requires JavaScript",
+		inLanguage: input.language,
+		isAccessibleForFree: true,
+		offers: { "@type": "Offer", price: 0, priceCurrency: "ETB" },
+		publisher: { "@id": `${base}/#organization` },
 	};
 }
 
@@ -134,7 +164,7 @@ export function blogPostingJsonLd(post: {
 		mainEntityOfPage: url,
 		datePublished: post.publishedAt ?? undefined,
 		dateModified: post.updatedAt,
-		inLanguage: "en",
+		inLanguage: blogLanguage(post),
 		author: post.authorName
 			? { "@type": "Person", name: post.authorName }
 			: { "@id": `${base}/#organization` },

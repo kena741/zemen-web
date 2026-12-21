@@ -21,21 +21,42 @@ export type LaunchTelebirrPaymentResult =
 
 export { getTelebirrPayMode, isTelebirrMiniApp };
 
-/** Telebirr H5 paygate rejects missing Referer with 60320006 — never use noreferrer. */
+/**
+ * Telebirr H5 paygate returns 60320006 without a Referer.
+ * Same-tab assign sends Referer in Safari/desktop; SuperApp WebView keeps `<a>` + origin policy.
+ */
 function openCheckoutUrl(url: string): void {
+	if (!isTelebirrMiniApp()) {
+		window.location.assign(url);
+		return;
+	}
 	const a = document.createElement("a");
 	a.href = url;
 	a.rel = "noopener";
+	a.referrerPolicy = "origin";
 	a.style.display = "none";
 	document.body.appendChild(a);
 	a.click();
 	a.remove();
 }
 
+function donePathFor(
+	options: { donePath?: string } | undefined,
+	txRef: string,
+): string {
+	if (options?.donePath) return options.donePath;
+	return `/pay/done?purpose=wallet${txRef ? `&tx_ref=${encodeURIComponent(txRef)}` : ""}`;
+}
+
 /**
  * After `/api/pay/telebirr` succeeds:
  * - SuperApp (`window.consumerapp`) → `js_fun_start_pay`
- * - Browser / fallback → H5 paygate via `<a>` click
+ * - Browser → H5 paygate via location / `<a>` click
+ *
+ * Never open a miniapp (`trade_type=InApp`) checkout URL on the H5 paygate —
+ * Telebirr shows "The trade type is not filled in, or it is incorrect."
+ * If startPay fails/times out after money may already have cleared, go to
+ * /pay/done so queryOrder can still fulfill.
  */
 export async function launchTelebirrPayment(
 	data: TelebirrPayApiResponse,
@@ -48,15 +69,15 @@ export async function launchTelebirrPayment(
 		data.mode === "miniapp" || (data.mode == null && isTelebirrMiniApp());
 
 	if (useMiniApp) {
-		// Never fall back to checkout URL query — it URL-encodes `sign` and adds
-		// trade_type/version, which SuperApp rejects as "parameter incorrectly filled".
 		if (!rawRequest) {
-			if (checkoutUrl) {
+			// InApp preOrder cannot be opened on H5 paygate. Verify if we have a ref.
+			if (txRef) {
 				console.warn(
-					"[telebirr] miniapp missing raw_request; falling back to H5 paygate",
+					"[telebirr] miniapp missing raw_request; verifying via /pay/done",
+					{ txRef },
 				);
-				openCheckoutUrl(checkoutUrl);
-				return { ok: true, mode: "h5" };
+				window.location.href = donePathFor(options, txRef);
+				return { ok: true, mode: "miniapp" };
 			}
 			return { ok: false, error: "Missing Telebirr rawRequest for mini app" };
 		}
@@ -72,25 +93,19 @@ export async function launchTelebirrPayment(
 		if (result.canceled) {
 			return { ok: false, canceled: true, error: result.message || "Canceled" };
 		}
+
+		const done = donePathFor(options, txRef);
 		if (!result.ok) {
-			// SuperApp often returns this when startPay payload is rejected; H5
-			// paygate URL for the same prepay is a workable escape hatch.
-			if (checkoutUrl) {
-				console.warn("[telebirr] startPay failed; falling back to H5", {
-					message: result.message,
-				});
-				openCheckoutUrl(checkoutUrl);
-				return { ok: true, mode: "h5" };
-			}
-			return {
-				ok: false,
-				error: result.message || "Mini-app payment failed",
-			};
+			// Callback miss / timeout often happens AFTER Telebirr already charged.
+			// Old H5 fallback used the InApp checkout URL → "trade type … incorrect".
+			console.warn("[telebirr] startPay inconclusive; verifying via /pay/done", {
+				message: result.message,
+				txRef: txRef || null,
+			});
+			window.location.href = done;
+			return { ok: true, mode: "miniapp" };
 		}
 
-		const done =
-			options?.donePath ||
-			`/pay/done?purpose=wallet${txRef ? `&tx_ref=${encodeURIComponent(txRef)}` : ""}`;
 		window.location.href = done;
 		return { ok: true, mode: "miniapp" };
 	}

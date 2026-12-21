@@ -341,6 +341,7 @@ export const loadWallet = createAsyncThunk(
 	},
 );
 
+// Addresses load through fetchCustomerAddresses (customer_addresses table).
 export const loadAddresses = createAsyncThunk(
 	"customerCache/addresses",
 	async (params: {

@@ -205,6 +205,58 @@ export async function updateBookingStatus(params: {
 	return { ok: true, error: null };
 }
 
+/** Provider rejects a booking; server refunds the customer wallet (item 11). */
+export async function rejectBookingWithRefund(params: {
+	bookingId: string;
+	reason?: string | null;
+}): Promise<{ ok: boolean; refunded: number; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/bookings/${params.bookingId}/reject`, {
+				method: "POST",
+				auth: true,
+				body: { reason: params.reason ?? null },
+			});
+			return { ok: true, refunded: 0, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				refunded: 0,
+				error: e instanceof Error ? e.message : "Failed to reject booking.",
+			};
+		}
+	}
+
+	const { data } = await getSupabase().auth.getSession();
+	const token = data.session?.access_token;
+	if (!token) return { ok: false, refunded: 0, error: "You must be signed in." };
+
+	const res = await fetch("/api/bookings/provider-reject", {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${token}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({
+			bookingId: params.bookingId,
+			reason: params.reason ?? undefined,
+		}),
+	});
+	const json = (await res.json()) as {
+		ok?: boolean;
+		refunded?: number;
+		error?: string;
+	};
+	if (!res.ok || !json.ok) {
+		return {
+			ok: false,
+			refunded: 0,
+			error: json.error || "Failed to reject booking.",
+		};
+	}
+	return { ok: true, refunded: Number(json.refunded ?? 0) || 0, error: null };
+}
+
 export async function assignBookingWorker(params: {
 	bookingId: string;
 	providerMySelf: boolean;

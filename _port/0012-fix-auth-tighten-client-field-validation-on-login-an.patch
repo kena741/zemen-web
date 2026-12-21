@@ -1,0 +1,344 @@
+From bce1bf7625f12f60b0b2b83bfde7ea40603d8ec2 Mon Sep 17 00:00:00 2001
+From: fi-taa <fi27ta@gmail.com>
+Date: Wed, 2 Dec 2026 13:59:03 +0300
+Subject: [PATCH 12/35] fix(auth): tighten client field validation on login and
+ recovery flows
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ app/forgot-password/page.tsx |  6 ++++-
+ app/login/page.tsx           | 12 +++++++++
+ app/reset-password/page.tsx  |  5 ++++
+ app/signup/page.tsx          | 48 +++++++++++++++++++++++++++++-------
+ app/verify-email/page.tsx    | 30 ++++++++++++++++++++--
+ app/verify-phone/page.tsx    | 33 ++++++++++++++++++++++---
+ 6 files changed, 119 insertions(+), 15 deletions(-)
+
+diff --git a/app/forgot-password/page.tsx b/app/forgot-password/page.tsx
+index 2d46137..88197ad 100644
+--- a/app/forgot-password/page.tsx
++++ b/app/forgot-password/page.tsx
+@@ -79,12 +79,16 @@ export default function ForgotPasswordPage() {
+ 
+ 	async function handleVerifyEmail(e: React.FormEvent) {
+ 		e.preventDefault();
++		setError(null);
++		if (newPassword.length < 6) {
++			setError(t("passwordMinLength"));
++			return;
++		}
+ 		if (newPassword !== confirm) {
+ 			setError(t("passwordMismatch"));
+ 			return;
+ 		}
+ 		setBusy(true);
+-		setError(null);
+ 		const result = await resetPasswordWithEmailOtp({
+ 			email,
+ 			token: code,
+diff --git a/app/login/page.tsx b/app/login/page.tsx
+index be67741..caad62d 100644
+--- a/app/login/page.tsx
++++ b/app/login/page.tsx
+@@ -20,6 +20,7 @@ import {
+ import { BRAND_NAME, homePathForMode, type AppMode } from "@/lib/brand";
+ import { clearGuestBrowse, enableGuestBrowse } from "@/lib/guest";
+ import { useLocale } from "@/lib/i18n";
++import { validateEmailOrPhone } from "@/lib/phone";
+ import { cn } from "@/lib/utils";
+ import { useAuth } from "@/store/useAuth";
+ 
+@@ -82,6 +83,16 @@ function LoginForm() {
+ 		e.preventDefault();
+ 		setError("");
+ 
++		const identifierError = validateEmailOrPhone(emailOrPhone);
++		if (identifierError) {
++			setError(identifierError);
++			return;
++		}
++		if (password.length < 6) {
++			setError(t("passwordMinLength"));
++			return;
++		}
++
+ 		const success = await login(emailOrPhone, password, mode);
+ 		if (!success) return;
+ 
+@@ -231,6 +242,7 @@ function LoginForm() {
+ 									type={showPassword ? "text" : "password"}
+ 									autoComplete="current-password"
+ 									required
++									minLength={6}
+ 									placeholder={t("passwordPlaceholder")}
+ 									value={password}
+ 									onChange={(e) => setPassword(e.target.value)}
+diff --git a/app/reset-password/page.tsx b/app/reset-password/page.tsx
+index 7dc01e3..0a3c1bb 100644
+--- a/app/reset-password/page.tsx
++++ b/app/reset-password/page.tsx
+@@ -62,6 +62,11 @@ export default function ResetPasswordPage() {
+ 
+ 	async function handleSubmit(e: React.FormEvent) {
+ 		e.preventDefault();
++		setError(null);
++		if (password.length < 6) {
++			setError(t("passwordMinLength"));
++			return;
++		}
+ 		if (password !== confirm) {
+ 			setError(t("passwordMismatch"));
+ 			return;
+diff --git a/app/signup/page.tsx b/app/signup/page.tsx
+index 7b3ab50..fb75da8 100644
+--- a/app/signup/page.tsx
++++ b/app/signup/page.tsx
+@@ -12,6 +12,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+ import { Input } from "@/components/ui/input";
+ import { type AppMode } from "@/lib/brand";
+ import { useLocale } from "@/lib/i18n";
++import { validateEmail, validateLoginPhoneNumber } from "@/lib/phone";
+ import { cn } from "@/lib/utils";
+ import { sanitizeSignupRef } from "@/lib/signup-ref";
+ import {
+@@ -46,6 +47,23 @@ function SignupForm() {
+ 	async function handleSubmit(e: React.FormEvent) {
+ 		e.preventDefault();
+ 		setError(null);
++		if (!firstName.trim() || !lastName.trim()) {
++			setError(`${t("firstName")} / ${t("lastName")}: ${t("commonRequired")}`);
++			return;
++		}
++		const phoneErr = validateLoginPhoneNumber(phone);
++		if (phoneErr) {
++			setError(phoneErr);
++			return;
++		}
++		const emailTrimmed = email.trim();
++		if (mode === "provider" || emailTrimmed) {
++			const emailErr = validateEmail(emailTrimmed);
++			if (emailErr) {
++				setError(emailErr);
++				return;
++			}
++		}
+ 		if (!terms) {
+ 			setError(t("signupAcceptTerms"));
+ 			return;
+@@ -77,10 +95,10 @@ function SignupForm() {
+ 			sessionStorage.setItem(
+ 				"zemen_signup_draft",
+ 				JSON.stringify({
+-					firstName,
+-					lastName,
++					firstName: firstName.trim(),
++					lastName: lastName.trim(),
+ 					email: email.trim(),
+-					phone,
++					phone: phone.trim(),
+ 					password,
+ 					signupSource,
+ 				}),
+@@ -103,10 +121,10 @@ function SignupForm() {
+ 				return;
+ 			}
+ 			const result = await signUpProvider({
+-				firstName,
+-				lastName,
+-				email,
+-				phone,
++				firstName: firstName.trim(),
++				lastName: lastName.trim(),
++				email: email.trim(),
++				phone: phone.trim(),
+ 				password,
+ 				signupSource,
+ 			});
+@@ -192,11 +210,23 @@ function SignupForm() {
+ 					)}
+ 					<Field>
+ 						<FieldLabel>{t("password")}</FieldLabel>
+-						<Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
++						<Input
++							type="password"
++							required
++							minLength={6}
++							value={password}
++							onChange={(e) => setPassword(e.target.value)}
++						/>
+ 					</Field>
+ 					<Field>
+ 						<FieldLabel>{t("confirmPassword")}</FieldLabel>
+-						<Input type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
++						<Input
++							type="password"
++							required
++							minLength={6}
++							value={confirm}
++							onChange={(e) => setConfirm(e.target.value)}
++						/>
+ 					</Field>
+ 				</FieldGroup>
+ 				<label className="flex items-start gap-2 text-sm text-muted-foreground">
+diff --git a/app/verify-email/page.tsx b/app/verify-email/page.tsx
+index 7168d69..a48fdfc 100644
+--- a/app/verify-email/page.tsx
++++ b/app/verify-email/page.tsx
+@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
+ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+ import { Input } from "@/components/ui/input";
+ import { useLocale } from "@/lib/i18n";
++import { validateEmail } from "@/lib/phone";
+ import {
+ 	sendSignupEmailOtp,
+ 	verifySignupEmailOtp,
+@@ -23,6 +24,11 @@ export default function VerifyEmailPage() {
+ 
+ 	async function send() {
+ 		setError(null);
++		const emailErr = validateEmail(email);
++		if (emailErr) {
++			setError(emailErr);
++			return;
++		}
+ 		const result = await sendSignupEmailOtp(email);
+ 		if (result.error) {
+ 			setError(result.error);
+@@ -33,6 +39,15 @@ export default function VerifyEmailPage() {
+ 
+ 	async function verify() {
+ 		setError(null);
++		const emailErr = validateEmail(email);
++		if (emailErr) {
++			setError(emailErr);
++			return;
++		}
++		if (!code.trim()) {
++			setError(t("invalidCode"));
++			return;
++		}
+ 		const result = await verifySignupEmailOtp(email, code);
+ 		if (result.error) {
+ 			setError(result.error);
+@@ -55,12 +70,23 @@ export default function VerifyEmailPage() {
+ 					<FieldGroup>
+ 						<Field>
+ 							<FieldLabel>{t("email")}</FieldLabel>
+-							<Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
++							<Input
++								type="email"
++								required
++								value={email}
++								onChange={(e) => setEmail(e.target.value)}
++							/>
+ 						</Field>
+ 						{sent ? (
+ 							<Field>
+ 								<FieldLabel>{t("verificationCode")}</FieldLabel>
+-								<Input value={code} onChange={(e) => setCode(e.target.value)} />
++								<Input
++									required
++									inputMode="numeric"
++									autoComplete="one-time-code"
++									value={code}
++									onChange={(e) => setCode(e.target.value)}
++								/>
+ 							</Field>
+ 						) : null}
+ 					</FieldGroup>
+diff --git a/app/verify-phone/page.tsx b/app/verify-phone/page.tsx
+index c892b57..e626189 100644
+--- a/app/verify-phone/page.tsx
++++ b/app/verify-phone/page.tsx
+@@ -17,6 +17,7 @@ import {
+ } from "@/components/ui/input-group";
+ import { homePathForMode, type AppMode } from "@/lib/brand";
+ import { useLocale } from "@/lib/i18n";
++import { validateLoginPhoneNumber } from "@/lib/phone";
+ import { syntheticEmailFromPhone } from "@/lib/synthetic-email";
+ import { sendPhoneOtp, verifyPhoneOtp } from "@/services/sms/smsApi";
+ import {
+@@ -75,8 +76,9 @@ function VerifyPhoneForm() {
+ 
+ 	async function guardSignupPhone(): Promise<boolean> {
+ 		if (!isSignup) return true;
+-		if (!phone.trim()) {
+-			setError(t("commonError"));
++		const phoneErr = validateLoginPhoneNumber(phone);
++		if (phoneErr) {
++			setError(phoneErr);
+ 			return false;
+ 		}
+ 		const check = await phoneAlreadyRegistered(phone, mode);
+@@ -94,6 +96,12 @@ function VerifyPhoneForm() {
+ 	async function sendCode() {
+ 		setBusy(true);
+ 		setError(null);
++		const phoneErr = validateLoginPhoneNumber(phone);
++		if (phoneErr) {
++			setBusy(false);
++			setError(phoneErr);
++			return;
++		}
+ 		const allowed = await guardSignupPhone();
+ 		if (!allowed) {
+ 			setBusy(false);
+@@ -114,6 +122,12 @@ function VerifyPhoneForm() {
+ 		void (async () => {
+ 			setBusy(true);
+ 			setError(null);
++			const phoneErr = validateLoginPhoneNumber(phone);
++			if (phoneErr) {
++				setBusy(false);
++				setError(phoneErr);
++				return;
++			}
+ 			if (isSignup) {
+ 				const check = await phoneAlreadyRegistered(phone, mode);
+ 				if (check.taken == null) {
+@@ -142,6 +156,11 @@ function VerifyPhoneForm() {
+ 		if (!verificationId) return;
+ 		setBusy(true);
+ 		setError(null);
++		if (!code.trim()) {
++			setBusy(false);
++			setError(t("invalidCode"));
++			return;
++		}
+ 		const verified = await verifyPhoneOtp(phone, code, verificationId);
+ 		if (!verified.success) {
+ 			setBusy(false);
+@@ -236,7 +255,13 @@ function VerifyPhoneForm() {
+ 				<FieldGroup>
+ 					<Field>
+ 						<FieldLabel>{t("otp")}</FieldLabel>
+-						<Input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" />
++						<Input
++							required
++							value={code}
++							onChange={(e) => setCode(e.target.value)}
++							inputMode="numeric"
++							autoComplete="one-time-code"
++						/>
+ 					</Field>
+ 					{isReset ? (
+ 						<>
+@@ -247,6 +272,7 @@ function VerifyPhoneForm() {
+ 										type={showPassword ? "text" : "password"}
+ 										autoComplete="new-password"
+ 										required
++										minLength={6}
+ 										value={newPassword}
+ 										onChange={(e) => setNewPassword(e.target.value)}
+ 									/>
+@@ -276,6 +302,7 @@ function VerifyPhoneForm() {
+ 										type={showConfirmPassword ? "text" : "password"}
+ 										autoComplete="new-password"
+ 										required
++										minLength={6}
+ 										value={confirmPassword}
+ 										onChange={(e) => setConfirmPassword(e.target.value)}
+ 									/>
+-- 
+2.51.0
+

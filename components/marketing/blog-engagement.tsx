@@ -194,7 +194,7 @@ export function BlogEngagement({
 					Share your thoughts. We only show your name with your comment.
 				</p>
 
-				<form onSubmit={submitComment} className="mt-6 space-y-3">
+				<form onSubmit={submitComment} className="mt-6 space-y-3" data-clarity-mask="true">
 					<div className="grid gap-3 sm:grid-cols-2">
 						<label className="block">
 							<span className="mb-1.5 block text-xs font-medium tracking-wide text-[#52634c] uppercase">
@@ -266,7 +266,7 @@ export function BlogEngagement({
 						No comments yet. Be the first to share your thoughts.
 					</p>
 				) : (
-					<ul className="mt-10 divide-y divide-[#e4eee0]">
+					<ul className="mt-10 divide-y divide-[#e4eee0]" data-clarity-mask="true">
 						{comments.map((comment) => (
 							<li key={comment.id} className="flex gap-3 py-5 first:pt-0">
 								<div

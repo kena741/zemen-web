@@ -1,0 +1,2577 @@
+From ab7c76419ba3de7df4c0173ed3bc9c52091641c8 Mon Sep 17 00:00:00 2001
+From: Ketema Girma <ketemagirma15@gmail.com>
+Date: Sun, 20 Dec 2026 21:00:24 +0300
+Subject: [PATCH 34/35] feat(seo): add cost tools, price index, trust and
+ contact pages
+
+- Add nine calculators and checklists in English and Amharic
+- Add a home service price index built from public listings
+- Add /trust and /contact, plus redirects for old addresses
+- Server-render public pages that only sent a loading state
+- Hide test listings and internal notes on public pages
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/am/tools/[slug]/page.tsx                  |  36 ++
+ app/am/tools/page.tsx                         |  12 +
+ app/contact/page.tsx                          |  50 ++
+ app/llms.txt/route.ts                         |   7 +
+ .../home-service-prices-addis-ababa/page.tsx  | 122 ++++
+ app/sitemap.ts                                |  20 +
+ app/tools/[slug]/page.tsx                     |  36 ++
+ app/tools/page.tsx                            |  12 +
+ app/trust/page.tsx                            |  81 +++
+ components/app/app-gate.tsx                   |  22 +-
+ components/marketing/seo-json-ld.tsx          |  24 +
+ components/marketing/service-seo-pages.tsx    |  31 +-
+ components/marketing/site-chrome.tsx          |  20 +
+ components/marketing/tools/calculator.tsx     | 229 +++++++
+ components/marketing/tools/checklist.tsx      | 102 ++++
+ components/marketing/tools/tool-pages.tsx     | 207 +++++++
+ lib/public-routes.ts                          |  26 +
+ lib/tools/calculate.ts                        | 191 ++++++
+ lib/tools/content.ts                          | 570 ++++++++++++++++++
+ lib/tools/live-prices.ts                      |  40 ++
+ lib/tools/metadata.ts                         |  34 ++
+ lib/tools/price-index.ts                      |  58 ++
+ lib/tools/types.ts                            |  41 ++
+ next.config.ts                                |  10 +
+ services/catalog/publicCatalog.ts             |  90 ++-
+ tests/unit/public-routes.test.ts              |  27 +
+ tests/unit/tools.test.ts                      |  93 +++
+ 27 files changed, 2157 insertions(+), 34 deletions(-)
+ create mode 100644 app/am/tools/[slug]/page.tsx
+ create mode 100644 app/am/tools/page.tsx
+ create mode 100644 app/contact/page.tsx
+ create mode 100644 app/research/home-service-prices-addis-ababa/page.tsx
+ create mode 100644 app/tools/[slug]/page.tsx
+ create mode 100644 app/tools/page.tsx
+ create mode 100644 app/trust/page.tsx
+ create mode 100644 components/marketing/tools/calculator.tsx
+ create mode 100644 components/marketing/tools/checklist.tsx
+ create mode 100644 components/marketing/tools/tool-pages.tsx
+ create mode 100644 lib/public-routes.ts
+ create mode 100644 lib/tools/calculate.ts
+ create mode 100644 lib/tools/content.ts
+ create mode 100644 lib/tools/live-prices.ts
+ create mode 100644 lib/tools/metadata.ts
+ create mode 100644 lib/tools/price-index.ts
+ create mode 100644 lib/tools/types.ts
+ create mode 100644 tests/unit/public-routes.test.ts
+ create mode 100644 tests/unit/tools.test.ts
+
+diff --git a/app/am/tools/[slug]/page.tsx b/app/am/tools/[slug]/page.tsx
+new file mode 100644
+index 0000000..8dd25d2
+--- /dev/null
++++ b/app/am/tools/[slug]/page.tsx
+@@ -0,0 +1,36 @@
++import type { Metadata } from "next";
++import { notFound } from "next/navigation";
++
++import { ToolView } from "@/components/marketing/tools/tool-pages";
++import { getTool, TOOLS } from "@/lib/tools/content";
++import { fetchMaintenanceDefaults } from "@/lib/tools/live-prices";
++import { buildToolMetadata } from "@/lib/tools/metadata";
++
++export const dynamicParams = false;
++export const revalidate = 86400;
++
++type Props = { params: Promise<{ slug: string }> };
++
++export function generateStaticParams() {
++	return TOOLS.map((tool) => ({ slug: tool.slug }));
++}
++
++export async function generateMetadata({ params }: Props): Promise<Metadata> {
++	const { slug } = await params;
++	const tool = getTool(slug);
++	if (!tool) return {};
++	return buildToolMetadata({
++		locale: "am",
++		slug,
++		title: tool.am.title,
++		description: tool.am.description,
++	});
++}
++
++export default async function ToolPage({ params }: Props) {
++	const { slug } = await params;
++	const tool = getTool(slug);
++	if (!tool) notFound();
++	const fieldValues = tool.calculator === "maintenance" ? await fetchMaintenanceDefaults() : undefined;
++	return <ToolView tool={tool} locale="am" fieldValues={fieldValues} />;
++}
+diff --git a/app/am/tools/page.tsx b/app/am/tools/page.tsx
+new file mode 100644
+index 0000000..126ef48
+--- /dev/null
++++ b/app/am/tools/page.tsx
+@@ -0,0 +1,12 @@
++import { HUB_COPY, ToolsHubView } from "@/components/marketing/tools/tool-pages";
++import { buildToolMetadata } from "@/lib/tools/metadata";
++
++export const metadata = buildToolMetadata({
++	locale: "am",
++	title: HUB_COPY.am.title,
++	description: HUB_COPY.am.description,
++});
++
++export default function ToolsPage() {
++	return <ToolsHubView locale="am" />;
++}
+diff --git a/app/contact/page.tsx b/app/contact/page.tsx
+new file mode 100644
+index 0000000..8318eac
+--- /dev/null
++++ b/app/contact/page.tsx
+@@ -0,0 +1,50 @@
++import type { Metadata } from "next";
++import Link from "next/link";
++
++import { MarketingBreadcrumbs } from "@/components/marketing/breadcrumbs";
++import { OfficeMap } from "@/components/marketing/office-map";
++import { breadcrumbJsonLd, JsonLd, localBusinessJsonLd } from "@/components/marketing/seo-json-ld";
++import { MarketingShell } from "@/components/marketing/site-chrome";
++import { OFFICE, OPERATOR_NAME, SHORT_CODE, TELEGRAM_URL, WHATSAPP_DISPLAY, WHATSAPP_PHONE, WHATSAPP_URL } from "@/lib/marketing";
++import { buildPageMetadata } from "@/lib/seo-services";
++
++export const metadata: Metadata = buildPageMetadata({
++	title: "Contact Zemen Service: Call 8323 in Addis Ababa",
++	description: `Contact Zemen Service in Addis Ababa. Call short code ${SHORT_CODE}, call or WhatsApp ${WHATSAPP_DISPLAY}, or visit our office at ${OFFICE.building}.`,
++	path: "/contact",
++});
++
++const linkClass = "font-semibold text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary";
++
++export default function ContactPage() {
++	return (
++		<MarketingShell>
++			<JsonLd data={localBusinessJsonLd()} />
++			<JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/home" }, { name: "Contact", path: "/contact" }])} />
++			<main className="bg-white">
++				<div className="mx-auto grid max-w-[1200px] gap-12 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-2">
++					<div>
++						<MarketingBreadcrumbs items={[{ label: "Home", href: "/home" }, { label: "Contact" }]} />
++						<h1 className="mt-5 text-[clamp(1.85rem,4vw,2.75rem)] font-bold leading-tight tracking-tight">Contact Zemen Service</h1>
++						<p className="mt-4 max-w-xl text-lg leading-relaxed text-[#3d5240]">Call for help choosing a service, making a booking or solving a problem with one. We answer in Amharic and English.</p>
++						<dl className="mt-8 divide-y divide-black/10 border-y border-black/10 text-lg">
++							<div className="py-4"><dt className="text-[15px] text-[#52634c]">Short code, from an Ethiopian phone</dt><dd><a href={`tel:${SHORT_CODE}`} className={linkClass}>{SHORT_CODE}</a></dd></div>
++							<div className="py-4"><dt className="text-[15px] text-[#52634c]">Phone, also from abroad</dt><dd><a href={`tel:+${WHATSAPP_PHONE}`} className={linkClass}>{WHATSAPP_DISPLAY}</a></dd></div>
++							<div className="py-4"><dt className="text-[15px] text-[#52634c]">Messages</dt><dd className="flex flex-wrap gap-x-5"><a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className={linkClass}>WhatsApp</a><a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" className={linkClass}>Telegram</a></dd></div>
++							<div className="py-4"><dt className="text-[15px] text-[#52634c]">Office</dt><dd><a href={OFFICE.mapsUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>{OFFICE.building}, {OFFICE.city}</a></dd></div>
++							<div className="py-4"><dt className="text-[15px] text-[#52634c]">Company</dt><dd>{OPERATOR_NAME}</dd></div>
++						</dl>
++						<h2 className="mt-10 text-2xl font-bold tracking-tight">Before you call about a booking</h2>
++						<ul className="mt-3 list-disc space-y-1.5 pl-5 leading-relaxed text-[#3d5240]">
++							<li>Have the service, date and your area of Addis Ababa ready.</li>
++							<li>For a problem with a job, take photos and note what was agreed.</li>
++							<li>We will never need your Telebirr PIN or password. Do not share them with anyone.</li>
++						</ul>
++						<p className="mt-6 leading-relaxed text-[#3d5240]">See also <Link href="/trust" className={linkClass}>how we check providers and protect payments</Link>, or <Link href="/become-a-provider" className={linkClass}>join as a provider</Link>.</p>
++					</div>
++					<OfficeMap className="h-80 w-full rounded-2xl lg:h-full lg:max-h-[36rem]" />
++				</div>
++			</main>
++		</MarketingShell>
++	);
++}
+diff --git a/app/llms.txt/route.ts b/app/llms.txt/route.ts
+index d2f0891..4e63f92 100644
+--- a/app/llms.txt/route.ts
++++ b/app/llms.txt/route.ts
+@@ -8,6 +8,7 @@ import {
+ 	WHATSAPP_DISPLAY,
+ } from "@/lib/marketing";
+ import { getMetadataBaseUrl } from "@/lib/seo";
++import { toolPath, TOOLS } from "@/lib/tools/content";
+ import {
+ 	fetchAllPublicSubCategoryParams,
+ 	fetchPublicCategories,
+@@ -53,6 +54,12 @@ export async function GET() {
+ - [Compare Zemen and Etalem](${base}/compare/etalem-alternative)
+ - [Become a provider](${base}/become-a-provider)
+ - [Blog](${base}/blog)
++- [Contact](${base}/contact)
++- [Provider verification and customer protection](${base}/trust)
++
++## Prices and tools
++- [Home service price index, Addis Ababa](${base}/research/home-service-prices-addis-ababa): median asking prices from live listings, with method and sample sizes
++${TOOLS.map((tool) => `- [${tool.en.name}](${base}${toolPath("en", tool.slug)}) ([Amharic](${base}${toolPath("am", tool.slug)}))`).join("\n")}
+ 
+ ## Services
+ ${services}
+diff --git a/app/research/home-service-prices-addis-ababa/page.tsx b/app/research/home-service-prices-addis-ababa/page.tsx
+new file mode 100644
+index 0000000..4762b81
+--- /dev/null
++++ b/app/research/home-service-prices-addis-ababa/page.tsx
+@@ -0,0 +1,122 @@
++import type { Metadata } from "next";
++import Link from "next/link";
++
++import { MarketingBreadcrumbs } from "@/components/marketing/breadcrumbs";
++import { breadcrumbJsonLd, JsonLd } from "@/components/marketing/seo-json-ld";
++import { MarketingShell } from "@/components/marketing/site-chrome";
++import { getMetadataBaseUrl } from "@/lib/seo";
++import { buildPageMetadata } from "@/lib/seo-services";
++import { fetchPriceIndex, type NamedPriceGroup } from "@/lib/tools/live-prices";
++import { MIN_PROVIDERS } from "@/lib/tools/price-index";
++
++const PATH = "/research/home-service-prices-addis-ababa";
++const TITLE = "Home Service Prices in Addis Ababa: Live Price Index";
++const DESCRIPTION = "Median asking prices for electricians, CCTV installers, handymen, nannies and other home services in Addis Ababa, from live Zemen Service listings.";
++
++export const metadata: Metadata = buildPageMetadata({ title: TITLE, description: DESCRIPTION, path: PATH });
++
++export const revalidate = 86400;
++
++const linkClass = "font-semibold text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary";
++
++function etb(value: number): string {
++	return Math.round(value).toLocaleString("en");
++}
++
++function label(group: NamedPriceGroup): string {
++	return `${group.name.charAt(0).toUpperCase()}${group.name.slice(1)}${group.interval === "MONTH" ? ", per month" : group.interval ? `, per ${group.interval.toLowerCase()}` : ""}`;
++}
++
++export default async function PriceIndexPage() {
++	// A failed read throws, so a revalidation keeps the last good page instead
++	// of replacing it with an empty table.
++	const groups = await fetchPriceIndex();
++	const now = new Date();
++	const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Africa/Addis_Ababa" }).format(now);
++	const isoDate = now.toISOString().slice(0, 10);
++	const listings = groups.reduce((sum, group) => sum + group.listings, 0);
++	const base = getMetadataBaseUrl().origin;
++
++	return (
++		<MarketingShell active="services">
++			<JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/home" }, { name: "Price index", path: PATH }])} />
++			<JsonLd
++				data={{
++					"@context": "https://schema.org",
++					"@type": "Dataset",
++					name: TITLE,
++					description: `${DESCRIPTION} Groups with fewer than ${MIN_PROVIDERS} providers are not shown.`,
++					url: `${base}${PATH}`,
++					dateModified: isoDate,
++					isAccessibleForFree: true,
++					creator: { "@id": `${base}/#organization` },
++					spatialCoverage: "Addis Ababa, Ethiopia",
++					variableMeasured: "Asking price in ETB",
++				}}
++			/>
++			<main className="bg-white">
++				<div className="mx-auto max-w-[1200px] px-4 py-12 sm:px-6 sm:py-16">
++					<MarketingBreadcrumbs items={[{ label: "Home", href: "/home" }, { label: "Price index" }]} />
++					<h1 className="mt-5 max-w-3xl text-balance text-[clamp(1.85rem,4vw,2.75rem)] font-bold leading-tight tracking-tight">What home services cost in Addis Ababa</h1>
++					<p className="mt-4 max-w-2xl text-lg leading-relaxed text-[#3d5240]">Asking prices from {listings} live listings on Zemen Service, calculated on <time dateTime={isoDate}>{date}</time>. Half of the listings for each service fall inside the typical range.</p>
++
++					{groups.length ? (
++						<div className="mt-10 overflow-x-auto">
++							<table className="w-full min-w-[40rem] border-collapse text-left">
++								<caption className="sr-only">Asking prices in ETB by service</caption>
++								<thead>
++									<tr className="border-b-2 border-[#0f1a0c] text-[15px]">
++										<th scope="col" className="py-3 pr-4">Service</th>
++										<th scope="col" className="px-4 py-3 text-right">Median (ETB)</th>
++										<th scope="col" className="px-4 py-3 text-right">Typical range (ETB)</th>
++										<th scope="col" className="px-4 py-3 text-right">Listings</th>
++										<th scope="col" className="py-3 pl-4 text-right">Providers</th>
++									</tr>
++								</thead>
++								<tbody>
++									{groups.map((group) => (
++										<tr key={`${group.subCategoryId}-${group.interval}`} className="border-b border-black/10 tabular-nums">
++											<th scope="row" className="py-4 pr-4 font-semibold"><Link href={group.href} className={linkClass}>{label(group)}</Link></th>
++											<td className="px-4 py-4 text-right text-lg font-bold">{etb(group.median)}</td>
++											<td className="whitespace-nowrap px-4 py-4 text-right">{etb(group.lowerQuartile)} – {etb(group.upperQuartile)}</td>
++											<td className="px-4 py-4 text-right">{group.listings}</td>
++											<td className="py-4 pl-4 text-right">{group.providers}</td>
++										</tr>
++									))}
++								</tbody>
++							</table>
++						</div>
++					) : (
++						<p className="mt-10 text-lg">No service currently has enough providers to show a price.</p>
++					)}
++
++					<div className="mt-14 grid gap-12 lg:grid-cols-2">
++						<section>
++							<h2 className="text-2xl font-bold tracking-tight">Method</h2>
++							<ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-[#3d5240]">
++								<li>We use every approved, active listing on Zemen Service, excluding archived and test listings.</li>
++								<li>A service appears only when at least {MIN_PROVIDERS} different providers list it. Smaller groups are left out to protect providers and avoid misleading figures.</li>
++								<li>The median is the middle price. The typical range runs from the 25th to the 75th percentile.</li>
++								<li>Monthly and one-off prices are never mixed.</li>
++								<li>The page is recalculated about once a day.</li>
++							</ul>
++						</section>
++						<section>
++							<h2 className="text-2xl font-bold tracking-tight">Limits</h2>
++							<ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-[#3d5240]">
++								<li>These are asking prices on one platform, not amounts paid and not a survey of the whole city.</li>
++								<li>Jobs inside one service differ. A price may cover a visit, one item or a small installation.</li>
++								<li>Most samples are small, so a few new listings can move a median.</li>
++								<li>Housemaid and cleaning prices are missing while too few providers list them. Use the <Link href="/tools/housemaid-salary-calculator" className={linkClass}>salary</Link> and <Link href="/tools/home-cleaning-cost-calculator" className={linkClass}>cleaning</Link> calculators instead.</li>
++							</ul>
++						</section>
++					</div>
++					<section className="mt-12 border-t border-black/10 pt-8">
++						<h2 className="text-2xl font-bold tracking-tight">Using this data</h2>
++						<p className="mt-3 max-w-2xl leading-relaxed text-[#3d5240]">You may quote these figures with the date shown above and a link to this page. For questions about the data, <Link href="/contact" className={linkClass}>contact us</Link>.</p>
++					</section>
++				</div>
++			</main>
++		</MarketingShell>
++	);
++}
+diff --git a/app/sitemap.ts b/app/sitemap.ts
+index 955d5ef..e797356 100644
+--- a/app/sitemap.ts
++++ b/app/sitemap.ts
+@@ -2,6 +2,8 @@ import type { MetadataRoute } from "next";
+ 
+ import { getMetadataBaseUrl } from "@/lib/seo";
+ import { getSeoCopyForPath, listServiceVideos } from "@/lib/seo-services";
++import { PRICES_CHECKED } from "@/lib/tools/calculate";
++import { toolPath, TOOLS } from "@/lib/tools/content";
+ import { fetchPublishedBlogSlugs } from "@/services/blog/publicBlog";
+ import {
+ 	fetchAllPublicSubCategories,
+@@ -79,10 +81,27 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+ 		entry(`${base}/compare/etalem-alternative`, undefined, "monthly", 0.6),
+ 		entry(`${base}/blog`, latestPost, "weekly", 0.75),
+ 		entry(`${base}/become-a-provider`, undefined, "monthly", 0.6),
++		entry(`${base}/contact`, undefined, "monthly", 0.6),
++		entry(`${base}/trust`, undefined, "monthly", 0.6),
++		entry(`${base}/research/home-service-prices-addis-ababa`, latestListing, "weekly", 0.7),
+ 		entry(`${base}/legal/privacy`, undefined, "yearly", 0.3),
+ 		entry(`${base}/legal/terms`, undefined, "yearly", 0.3),
+ 	];
+ 
++	// Each language version lists both, as hreflang requires.
++	const toolRoutes: MetadataRoute.Sitemap = [undefined, ...TOOLS.map((tool) => tool.slug)].flatMap(
++		(slug) => {
++			const languages = {
++				en: `${base}${toolPath("en", slug)}`,
++				am: `${base}${toolPath("am", slug)}`,
++			};
++			return [languages.en, languages.am].map((url) => ({
++				...entry(url, new Date(PRICES_CHECKED), "monthly", 0.7),
++				alternates: { languages },
++			}));
++		},
++	);
++
+ 	const categoryRoutes = categories.map((category) =>
+ 		entry(
+ 			`${base}/services/${category.slug}`,
+@@ -137,6 +156,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+ 	const seen = new Set<string>();
+ 	return [
+ 		...staticRoutes,
++		...toolRoutes,
+ 		...categoryRoutes,
+ 		...subcategoryRoutes,
+ 		...videoRoutes,
+diff --git a/app/tools/[slug]/page.tsx b/app/tools/[slug]/page.tsx
+new file mode 100644
+index 0000000..0dec069
+--- /dev/null
++++ b/app/tools/[slug]/page.tsx
+@@ -0,0 +1,36 @@
++import type { Metadata } from "next";
++import { notFound } from "next/navigation";
++
++import { ToolView } from "@/components/marketing/tools/tool-pages";
++import { getTool, TOOLS } from "@/lib/tools/content";
++import { fetchMaintenanceDefaults } from "@/lib/tools/live-prices";
++import { buildToolMetadata } from "@/lib/tools/metadata";
++
++export const dynamicParams = false;
++export const revalidate = 86400;
++
++type Props = { params: Promise<{ slug: string }> };
++
++export function generateStaticParams() {
++	return TOOLS.map((tool) => ({ slug: tool.slug }));
++}
++
++export async function generateMetadata({ params }: Props): Promise<Metadata> {
++	const { slug } = await params;
++	const tool = getTool(slug);
++	if (!tool) return {};
++	return buildToolMetadata({
++		locale: "en",
++		slug,
++		title: tool.en.title,
++		description: tool.en.description,
++	});
++}
++
++export default async function ToolPage({ params }: Props) {
++	const { slug } = await params;
++	const tool = getTool(slug);
++	if (!tool) notFound();
++	const fieldValues = tool.calculator === "maintenance" ? await fetchMaintenanceDefaults() : undefined;
++	return <ToolView tool={tool} locale="en" fieldValues={fieldValues} />;
++}
+diff --git a/app/tools/page.tsx b/app/tools/page.tsx
+new file mode 100644
+index 0000000..66dca58
+--- /dev/null
++++ b/app/tools/page.tsx
+@@ -0,0 +1,12 @@
++import { HUB_COPY, ToolsHubView } from "@/components/marketing/tools/tool-pages";
++import { buildToolMetadata } from "@/lib/tools/metadata";
++
++export const metadata = buildToolMetadata({
++	locale: "en",
++	title: HUB_COPY.en.title,
++	description: HUB_COPY.en.description,
++});
++
++export default function ToolsPage() {
++	return <ToolsHubView locale="en" />;
++}
+diff --git a/app/trust/page.tsx b/app/trust/page.tsx
+new file mode 100644
+index 0000000..048aa1b
+--- /dev/null
++++ b/app/trust/page.tsx
+@@ -0,0 +1,81 @@
++import type { Metadata } from "next";
++import Link from "next/link";
++
++import { MarketingBreadcrumbs } from "@/components/marketing/breadcrumbs";
++import { breadcrumbJsonLd, JsonLd } from "@/components/marketing/seo-json-ld";
++import { MarketingShell } from "@/components/marketing/site-chrome";
++import { SHORT_CODE } from "@/lib/marketing";
++import { buildPageMetadata } from "@/lib/seo-services";
++
++export const metadata: Metadata = buildPageMetadata({
++	title: "Provider Verification & Customer Protection",
++	description: "How Zemen Service checks providers with Fayda National ID and document review, how payments are held, and what to do if a job goes wrong.",
++	path: "/trust",
++});
++
++const linkClass = "font-semibold text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary";
++
++/** Each statement mirrors published copy or the booking flow (see booking-confidence.tsx). */
++const SECTIONS: { title: string; items: string[] }[] = [
++	{
++		title: "Before a provider can take jobs",
++		items: [
++			"The provider submits a Fayda National ID.",
++			"They submit the documents required for each service they offer.",
++			"The Zemen Service team reviews both, along with training or work history.",
++			"Childcare providers also complete a medical checkup.",
++			"Each service listing is reviewed before it is published.",
++		],
++	},
++	{
++		title: "When you book and pay",
++		items: [
++			"The listing price is shown before you book.",
++			"You pay through the website or app, with Telebirr or your Zemen Service wallet.",
++			"The payment is held in escrow while the job is open.",
++			"If you cancel before work starts, the amount you paid returns to your wallet.",
++		],
++	},
++	{
++		title: "If something goes wrong",
++		items: [
++			`Call ${SHORT_CODE} or message us on WhatsApp as soon as you can.`,
++			"Explain what was agreed and what happened, and send photos if they help.",
++			"Our support team follows up with you and the provider.",
++			"Keep payments and agreements on the platform so there is a record to check.",
++		],
++	},
++];
++
++export default function TrustPage() {
++	return (
++		<MarketingShell mobileCta={{ label: "Browse services", href: "/services" }}>
++			<JsonLd data={breadcrumbJsonLd([{ name: "Home", path: "/home" }, { name: "Verification and protection", path: "/trust" }])} />
++			<main className="bg-white">
++				<div className="mx-auto max-w-[1200px] px-4 py-12 sm:px-6 sm:py-16">
++					<MarketingBreadcrumbs items={[{ label: "Home", href: "/home" }, { label: "Verification and protection" }]} />
++					<h1 className="mt-5 max-w-3xl text-balance text-[clamp(1.85rem,4vw,2.75rem)] font-bold leading-tight tracking-tight">How we check providers and protect your booking</h1>
++					<p className="mt-4 max-w-2xl text-lg leading-relaxed text-[#3d5240]">You are letting someone into your home. Here is what we check, how payment works and what you should still check yourself.</p>
++					<div className="mt-10 divide-y divide-black/10 border-y border-black/10">
++						{SECTIONS.map((section) => (
++							<section key={section.title} className="grid gap-4 py-8 md:grid-cols-[1fr_2fr]">
++								<h2 className="text-2xl font-bold tracking-tight">{section.title}</h2>
++								<ul className="list-disc space-y-2 pl-5 text-[17px] leading-relaxed text-[#3d5240]">
++									{section.items.map((item) => <li key={item}>{item}</li>)}
++								</ul>
++							</section>
++						))}
++						<section className="grid gap-4 py-8 md:grid-cols-[1fr_2fr]">
++							<h2 className="text-2xl font-bold tracking-tight">What verification does not cover</h2>
++							<div className="max-w-2xl space-y-4 text-[17px] leading-relaxed text-[#3d5240]">
++								<p>Providers are independent professionals, not Zemen Service employees. Our checks reduce risk but cannot guarantee how any person will act or how a job will turn out.</p>
++								<p>Meet the provider, confirm the tasks and be present for a first visit. For regular help at home, use our <Link href="/tools/domestic-worker-interview-checklist" className={linkClass}>interview checklist</Link>.</p>
++								<p>The full conditions are in our <Link href="/legal/terms" className={linkClass}>terms of service</Link>. Questions? <Link href="/contact" className={linkClass}>Contact us</Link>.</p>
++							</div>
++						</section>
++					</div>
++				</div>
++			</main>
++		</MarketingShell>
++	);
++}
+diff --git a/components/app/app-gate.tsx b/components/app/app-gate.tsx
+index f9035e6..f69ebc7 100644
+--- a/components/app/app-gate.tsx
++++ b/components/app/app-gate.tsx
+@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
+ import { usePathname, useRouter } from "next/navigation";
+ 
+ import { AppLoading } from "@/components/ui/app-loading";
++import { isPublicSeoPath } from "@/lib/public-routes";
+ import { fetchWebAppConfig } from "@/services/config/appConfigApi";
+ 
+ /** Auth/utility routes that skip config checks entirely. */
+@@ -19,34 +20,15 @@ const BYPASS = [
+ 	"/force-update",
+ ];
+ 
+-/** Public marketing/SEO routes: render immediately for crawlers and users. */
+-const PUBLIC_SEO = [
+-	"/home",
+-	"/about",
+-	"/services",
+-	"/locations",
+-	"/legal",
+-	"/blog",
+-	"/videos",
+-	"/become-a-provider",
+-];
+-
+ function isBypass(pathname: string | null): boolean {
+ 	if (!pathname) return false;
+ 	return BYPASS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+ }
+ 
+-function isPublicSeo(pathname: string | null): boolean {
+-	if (!pathname) return false;
+-	return PUBLIC_SEO.some(
+-		(p) => pathname === p || pathname.startsWith(`${p}/`),
+-	);
+-}
+-
+ export function AppGate({ children }: { children: ReactNode }) {
+ 	const pathname = usePathname();
+ 	const router = useRouter();
+-	const publicSeo = isPublicSeo(pathname);
++	const publicSeo = isPublicSeoPath(pathname);
+ 	const bypass = isBypass(pathname);
+ 	const [ready, setReady] = useState(publicSeo || bypass);
+ 
+diff --git a/components/marketing/seo-json-ld.tsx b/components/marketing/seo-json-ld.tsx
+index 1f85582..49b2d1c 100644
+--- a/components/marketing/seo-json-ld.tsx
++++ b/components/marketing/seo-json-ld.tsx
+@@ -80,6 +80,30 @@ export function faqJsonLd(
+ 	};
+ }
+ 
++/** A free browser tool (calculator or checklist). */
++export function webApplicationJsonLd(input: {
++	name: string;
++	description: string;
++	path: string;
++	language: string;
++}): Record<string, unknown> {
++	const base = getMetadataBaseUrl().origin;
++	return {
++		"@context": "https://schema.org",
++		"@type": "WebApplication",
++		name: input.name,
++		description: input.description,
++		url: `${base}${input.path}`,
++		applicationCategory: "UtilitiesApplication",
++		operatingSystem: "Any",
++		browserRequirements: "Requires JavaScript",
++		inLanguage: input.language,
++		isAccessibleForFree: true,
++		offers: { "@type": "Offer", price: 0, priceCurrency: "ETB" },
++		publisher: { "@id": `${base}/#organization` },
++	};
++}
++
+ export function localBusinessJsonLd(): Record<string, unknown> {
+ 	const base = getMetadataBaseUrl().origin;
+ 	return {
+diff --git a/components/marketing/service-seo-pages.tsx b/components/marketing/service-seo-pages.tsx
+index 277017e..5960281 100644
+--- a/components/marketing/service-seo-pages.tsx
++++ b/components/marketing/service-seo-pages.tsx
+@@ -20,6 +20,7 @@ import {
+ import { buttonVariants } from "@/components/ui/button";
+ import { BRAND_NAME } from "@/lib/brand";
+ import { OFFICE, SHORT_CODE, WHATSAPP_URL } from "@/lib/marketing";
++import { toolPath, toolsForService } from "@/lib/tools/content";
+ import { pricePackages, type CategorySeoCopy } from "@/lib/seo-services";
+ import { cn } from "@/lib/utils";
+ import type {
+@@ -126,6 +127,32 @@ function listingPhotoMedia(
+ 		: null;
+ }
+ 
++/** Calculators and checklists that help with the service on this page. */
++function RelatedTools({ path }: { path: string }) {
++	const tools = toolsForService(path);
++	if (!tools.length) return null;
++	return (
++		<section className="border-t border-primary/8 bg-white py-12 sm:py-14">
++			<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
++				<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">Plan before you book</h2>
++				<ul className="mt-4 divide-y divide-black/10 border-y border-black/10">
++					{tools.map((tool) => (
++						<li key={tool.slug}>
++							<Link href={toolPath("en", tool.slug)} className="group flex items-start justify-between gap-4 py-4">
++								<span>
++									<span className="block font-semibold text-[#0f1a0c] group-hover:text-primary group-hover:underline">{tool.en.name}</span>
++									<span className="mt-1 block text-[15px] leading-relaxed text-[#3d5240]">{tool.en.description}</span>
++								</span>
++								<ArrowRightIcon className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
++							</Link>
++						</li>
++					))}
++				</ul>
++			</div>
++		</section>
++	);
++}
++
+ export function ServicesHubView({
+ 	categories,
+ }: {
+@@ -797,6 +824,8 @@ export function ServiceSubCategoryView({
+ 				</div>
+ 			</section>
+ 
++			<RelatedTools path={path} />
++
+ 			<BookingConfidence />
+ 
+ 			{copy.faqs.length > 0 ? (
+@@ -928,7 +957,7 @@ export function LocationAddisView({
+ 				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<h2 className="text-2xl font-bold">Find help in your part of Addis Ababa</h2>
+ 					<p className="mt-4 max-w-3xl text-[15px] leading-relaxed text-[#3d5240]">Looking for help in Bole, Yeka, Kirkos, Arada, Nifas Silk-Lafto, Akaki Kality or Lemi Kura? Availability depends on the provider, service and schedule. Share your exact location when booking, or call {SHORT_CODE} to check.</p>
+-					<p className="mt-4 text-sm"><Link href="/services/domestic-help/housemaid" className="font-semibold text-primary underline underline-offset-4">Explore housemaid services</Link>{" · "}<Link href="/services/domestic-help/cleaning-service" className="font-semibold text-primary underline underline-offset-4">Explore cleaning services</Link></p>
++					<p className="mt-4 text-sm"><Link href="/services/domestic-help/housemaid" className="font-semibold text-primary underline underline-offset-4">Explore housemaid services</Link>{" · "}<Link href="/services/domestic-help/cleaning-service" className="font-semibold text-primary underline underline-offset-4">Explore cleaning services</Link>{" · "}<Link href="/research/home-service-prices-addis-ababa" className="font-semibold text-primary underline underline-offset-4">See current prices</Link></p>
+ 				</div>
+ 			</section>
+ 
+diff --git a/components/marketing/site-chrome.tsx b/components/marketing/site-chrome.tsx
+index 40fc99f..6e40964 100644
+--- a/components/marketing/site-chrome.tsx
++++ b/components/marketing/site-chrome.tsx
+@@ -353,6 +353,26 @@ export function MarketingFooter() {
+ 								Blog
+ 							</Link>
+ 						</li>
++						<li>
++							<Link href="/tools" className="transition hover:text-white">
++								Cost calculators
++							</Link>
++						</li>
++						<li>
++							<Link href="/research/home-service-prices-addis-ababa" className="transition hover:text-white">
++								Price index
++							</Link>
++						</li>
++						<li>
++							<Link href="/trust" className="transition hover:text-white">
++								Verification and protection
++							</Link>
++						</li>
++						<li>
++							<Link href="/contact" className="transition hover:text-white">
++								Contact
++							</Link>
++						</li>
+ 						<li>
+ 							<Link href="/become-a-provider" className="transition hover:text-white">
+ 								Become a provider
+diff --git a/components/marketing/tools/calculator.tsx b/components/marketing/tools/calculator.tsx
+new file mode 100644
+index 0000000..88c440d
+--- /dev/null
++++ b/components/marketing/tools/calculator.tsx
+@@ -0,0 +1,229 @@
++"use client";
++
++import { Suspense, useState } from "react";
++import { useSearchParams } from "next/navigation";
++import { CheckIcon, Share2Icon } from "lucide-react";
++
++import { trackEvent } from "@/lib/analytics";
++import { calculate, type CalculatorId, type ToolValues } from "@/lib/tools/calculate";
++import type { ToolField, ToolLocale } from "@/lib/tools/types";
++import { cn } from "@/lib/utils";
++
++const LINE_LABELS: Record<string, Record<ToolLocale, string>> = {
++	monthlyPay: { en: "Pay per month", am: "ክፍያ በወር" },
++	perDay: { en: "Per working day", am: "በአንድ የስራ ቀን" },
++	perHour: { en: "Per working hour", am: "በአንድ የስራ ሰዓት" },
++	extras: { en: "Extras", am: "ተጨማሪ ወጪ" },
++	monthlyTotal: { en: "Total per month", am: "ጠቅላላ በወር" },
++	yearlyTotal: { en: "Total per year", am: "ጠቅላላ በዓመት" },
++	cleanerPerVisit: { en: "Cleaning per visit", am: "ጽዳት በአንድ ጊዜ" },
++	extrasPerVisit: { en: "Supplies and transport per visit", am: "ዕቃና ትራንስፖርት በአንድ ጊዜ" },
++	costPerVisit: { en: "Cost per visit", am: "ወጪ በአንድ ጊዜ" },
++	sofaCleaning: { en: "Sofa cleaning", am: "የሶፋ ጽዳት" },
++	jobTotal: { en: "Estimated total", am: "ጠቅላላ ግምት" },
++	area: { en: "Area (m²)", am: "ስፋት (ካሬ ሜትር)" },
++	salaries: { en: "Salaries", am: "ደሞዝ" },
++	visitsCost: { en: "Cleaner visits", am: "የጽዳት ጉብኝት" },
++	householdCosts: { en: "Meals, transport and supplies", am: "ምግብ፣ ትራንስፖርትና ዕቃ" },
++	reserveAmount: { en: "Reserve", am: "መጠባበቂያ" },
++	partTimeMonth: { en: "Part-time per month", am: "ከፊል ጊዜ በወር" },
++	fullTimeMonth: { en: "Full-time per month", am: "ሙሉ ጊዜ በወር" },
++	difference: { en: "Difference per month", am: "ልዩነት በወር" },
++	breakEven: { en: "Visits per month that cost the same as full-time", am: "ከሙሉ ጊዜ ጋር የሚተካከል የጉብኝት ብዛት በወር" },
++	labour: { en: "Work", am: "የስራ ዋጋ" },
++	partsCost: { en: "Parts and materials", am: "መለዋወጫና ዕቃ" },
++	monthlySaving: { en: "Set aside per month", am: "በየወሩ የሚቀመጥ" },
++};
++
++const UI: Record<ToolLocale, Record<"result" | "share" | "copied" | "estimate" | "inputs", string>> = {
++	en: {
++		inputs: "Your details",
++		result: "Your estimate",
++		share: "Share this result",
++		copied: "Link copied",
++		estimate: "An estimate for planning, not a quote. The provider sets the final price.",
++	},
++	am: {
++		inputs: "የእርስዎ መረጃ",
++		result: "የእርስዎ ግምት",
++		share: "ውጤቱን ያጋሩ",
++		copied: "ሊንኩ ተቀድቷል",
++		estimate: "ይህ ለዕቅድ የሚረዳ ግምት እንጂ የመጨረሻ ዋጋ አይደለም። የመጨረሻውን ዋጋ አገልግሎት ሰጪው ይወስናል።",
++	},
++};
++
++type CalculatorProps = {
++	id: CalculatorId;
++	slug: string;
++	locale: ToolLocale;
++	fields: ToolField[];
++};
++
++function defaults(fields: ToolField[]): Record<string, string> {
++	return Object.fromEntries(fields.map((field) => [field.id, String(field.value)]));
++}
++
++/** Values from a shared link. Anything that does not fit the field is ignored. */
++function fromQuery(fields: ToolField[], params: URLSearchParams): Record<string, string> {
++	const values = defaults(fields);
++	for (const field of fields) {
++		const raw = params.get(field.id);
++		if (raw == null || raw === "") continue;
++		if (field.type === "select") {
++			if (field.options.some((option) => option.value === raw)) values[field.id] = raw;
++			continue;
++		}
++		const number = Number(raw);
++		if (Number.isFinite(number)) values[field.id] = String(clamp(field, number));
++	}
++	return values;
++}
++
++function clamp(field: Extract<ToolField, { type: "number" }>, value: number): number {
++	return Math.min(field.max ?? Infinity, Math.max(field.min ?? 0, value));
++}
++
++function format(value: number, plain?: boolean): string {
++	return value.toLocaleString("en", { maximumFractionDigits: plain ? 1 : 0 });
++}
++
++function Calculator({ id, slug, locale, fields, initial }: CalculatorProps & { initial: Record<string, string> }) {
++	const [values, setValues] = useState(initial);
++	const [copied, setCopied] = useState(false);
++	const ui = UI[locale];
++
++	const numeric: ToolValues = Object.fromEntries(
++		fields.map((field) => [
++			field.id,
++			field.type === "number" ? clamp(field, Number(values[field.id]) || 0) : values[field.id],
++		]),
++	);
++	const lines = calculate(id, numeric);
++
++	function update(fieldId: string, value: string) {
++		setCopied(false);
++		setValues((current) => ({ ...current, [fieldId]: value }));
++	}
++
++	async function share() {
++		const query = new URLSearchParams(fields.map((field) => [field.id, String(numeric[field.id])]));
++		const url = `${window.location.origin}${window.location.pathname}?${query}`;
++		trackEvent("tool_share", { tool: slug });
++		if (navigator.share) {
++			try {
++				await navigator.share({ title: document.title, url });
++				return;
++			} catch (error) {
++				if (error instanceof DOMException && error.name === "AbortError") return;
++			}
++		}
++		try {
++			await navigator.clipboard.writeText(url);
++			setCopied(true);
++		} catch {
++			window.prompt(ui.share, url);
++		}
++	}
++
++	const inputClass =
++		"h-11 w-full rounded-lg border border-black/15 bg-white px-3 text-base text-[#0f1a0c] outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30";
++
++	return (
++		<div className="grid items-start gap-8 lg:grid-cols-[1.25fr_1fr]">
++			<form onSubmit={(event) => event.preventDefault()} aria-label={ui.inputs}>
++				<div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
++					{fields.map((field) => {
++						const inputId = `${slug}-${field.id}`;
++						return (
++							<div key={field.id}>
++								<label htmlFor={inputId} className="block text-[15px] font-medium text-[#0f1a0c]">
++									{field.label}
++									{field.type === "number" && field.unit ? (
++										<span className="font-normal text-[#52634c]"> ({field.unit})</span>
++									) : null}
++								</label>
++								{field.type === "select" ? (
++									<select
++										id={inputId}
++										value={values[field.id]}
++										onChange={(event) => update(field.id, event.target.value)}
++										className={cn(inputClass, "mt-1.5")}
++									>
++										{field.options.map((option) => (
++											<option key={option.value} value={option.value}>
++												{option.label}
++											</option>
++										))}
++									</select>
++								) : (
++									<input
++										id={inputId}
++										type="number"
++										inputMode="decimal"
++										min={field.min}
++										max={field.max}
++										step="any"
++										value={values[field.id]}
++										onChange={(event) => update(field.id, event.target.value)}
++										aria-describedby={field.help ? `${inputId}-help` : undefined}
++										className={cn(inputClass, "mt-1.5")}
++									/>
++								)}
++								{field.help ? (
++									<p id={`${inputId}-help`} className="mt-1.5 text-sm leading-snug text-[#52634c]">
++										{field.help}
++									</p>
++								) : null}
++							</div>
++						);
++					})}
++				</div>
++			</form>
++
++			<section aria-label={ui.result} className="rounded-2xl bg-[#13452A] p-5 text-white sm:p-6 lg:sticky lg:top-24">
++				<h2 className="text-lg font-semibold">{ui.result}</h2>
++				<dl className="mt-4 divide-y divide-white/15" aria-live="polite">
++					{lines.map((line) => (
++						<div
++							key={line.key}
++							className={cn(
++								"flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3",
++								line.total ? "text-xl font-bold" : "text-[15px] text-white/90",
++							)}
++						>
++							<dt>{LINE_LABELS[line.key][locale]}</dt>
++							<dd className="tabular-nums">
++								{line.plain ? "" : "ETB "}
++								{format(line.low, line.plain)}
++								{line.high != null && line.high !== line.low ? ` – ${format(line.high, line.plain)}` : ""}
++							</dd>
++						</div>
++					))}
++				</dl>
++				<p className="mt-3 text-sm leading-relaxed text-white/80">{ui.estimate}</p>
++				<button
++					type="button"
++					onClick={share}
++					className="mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-[15px] font-semibold text-[#13452A] hover:bg-white/90"
++				>
++					{copied ? <CheckIcon className="size-4" aria-hidden /> : <Share2Icon className="size-4" aria-hidden />}
++					<span aria-live="polite">{copied ? ui.copied : ui.share}</span>
++				</button>
++			</section>
++		</div>
++	);
++}
++
++function CalculatorFromUrl(props: CalculatorProps) {
++	const params = useSearchParams();
++	return <Calculator {...props} initial={fromQuery(props.fields, new URLSearchParams(params))} />;
++}
++
++/** The fallback is the working calculator with defaults, so it is in the server HTML. */
++export function ToolCalculator(props: CalculatorProps) {
++	return (
++		<Suspense fallback={<Calculator {...props} initial={defaults(props.fields)} />}>
++			<CalculatorFromUrl {...props} />
++		</Suspense>
++	);
++}
+diff --git a/components/marketing/tools/checklist.tsx b/components/marketing/tools/checklist.tsx
+new file mode 100644
+index 0000000..a4b54a0
+--- /dev/null
++++ b/components/marketing/tools/checklist.tsx
+@@ -0,0 +1,102 @@
++"use client";
++
++import { useSyncExternalStore } from "react";
++import { PrinterIcon } from "lucide-react";
++
++import type { ChecklistSection, ToolLocale } from "@/lib/tools/types";
++
++const UI: Record<ToolLocale, { done: (n: number, total: number) => string; print: string; reset: string }> = {
++	en: { done: (n, total) => `${n} of ${total} done`, print: "Print", reset: "Clear ticks" },
++	am: { done: (n, total) => `ከ${total} ውስጥ ${n} ተጠናቋል`, print: "ያትሙ", reset: "ምልክቶችን ያጥፉ" },
++};
++
++const CHANGE_EVENT = "zemen-checklist-change";
++
++function subscribe(onChange: () => void) {
++	window.addEventListener("storage", onChange);
++	window.addEventListener(CHANGE_EVENT, onChange);
++	return () => {
++		window.removeEventListener("storage", onChange);
++		window.removeEventListener(CHANGE_EVENT, onChange);
++	};
++}
++
++/** Used when the browser blocks storage: ticks then last until the page closes. */
++const memory = new Map<string, string>();
++
++function read(key: string): string {
++	try {
++		return window.localStorage.getItem(key) ?? memory.get(key) ?? "";
++	} catch {
++		return memory.get(key) ?? "";
++	}
++}
++
++function write(key: string, value: string) {
++	memory.set(key, value);
++	try {
++		window.localStorage.setItem(key, value);
++	} catch {
++		// Storage is blocked; `memory` still holds the ticks.
++	}
++	window.dispatchEvent(new Event(CHANGE_EVENT));
++}
++
++export function ToolChecklist({ slug, locale, sections }: { slug: string; locale: ToolLocale; sections: ChecklistSection[] }) {
++	const key = `zemen.checklist.${slug}`;
++	const stored = useSyncExternalStore(subscribe, () => read(key), () => "");
++	const ticked = new Set(stored.split(",").filter(Boolean));
++	const total = sections.reduce((sum, section) => sum + section.items.length, 0);
++	const ui = UI[locale];
++
++	function toggle(id: string) {
++		const next = new Set(ticked);
++		if (next.has(id)) next.delete(id);
++		else next.add(id);
++		write(key, [...next].join(","));
++	}
++
++	return (
++		<div>
++			<div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-black/10 pb-4">
++				<p className="font-semibold text-[#0f1a0c]" aria-live="polite">
++					{ui.done(ticked.size, total)}
++				</p>
++				<button type="button" onClick={() => window.print()} className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary hover:underline print:hidden">
++					<PrinterIcon className="size-4" aria-hidden />
++					{ui.print}
++				</button>
++				{ticked.size > 0 ? (
++					<button type="button" onClick={() => write(key, "")} className="min-h-11 font-medium text-[#3d5240] hover:underline print:hidden">
++						{ui.reset}
++					</button>
++				) : null}
++			</div>
++			<div className="mt-8 grid gap-x-12 gap-y-10 md:grid-cols-2">
++				{sections.map((section, sectionIndex) => (
++					<fieldset key={section.title} className="break-inside-avoid">
++						<legend className="text-xl font-bold text-[#0f1a0c]">{section.title}</legend>
++						<ul className="mt-3">
++							{section.items.map((item, itemIndex) => {
++								const id = `${sectionIndex}-${itemIndex}`;
++								return (
++									<li key={id}>
++										<label className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-base leading-relaxed text-[#142610]">
++											<input
++												type="checkbox"
++												checked={ticked.has(id)}
++												onChange={() => toggle(id)}
++												className="mt-1 size-5 shrink-0 accent-[#174309]"
++											/>
++											{item}
++										</label>
++									</li>
++								);
++							})}
++						</ul>
++					</fieldset>
++				))}
++			</div>
++		</div>
++	);
++}
+diff --git a/components/marketing/tools/tool-pages.tsx b/components/marketing/tools/tool-pages.tsx
+new file mode 100644
+index 0000000..4e19da7
+--- /dev/null
++++ b/components/marketing/tools/tool-pages.tsx
+@@ -0,0 +1,207 @@
++import Link from "next/link";
++import { ArrowRightIcon } from "lucide-react";
++
++import { MarketingBreadcrumbs } from "@/components/marketing/breadcrumbs";
++import { breadcrumbJsonLd, faqJsonLd, JsonLd, webApplicationJsonLd } from "@/components/marketing/seo-json-ld";
++import { MarketingShell } from "@/components/marketing/site-chrome";
++import { ToolCalculator } from "@/components/marketing/tools/calculator";
++import { ToolChecklist } from "@/components/marketing/tools/checklist";
++import { SHORT_CODE } from "@/lib/marketing";
++import { PRICES_CHECKED } from "@/lib/tools/calculate";
++import { getTool, TOOL_SOURCES, toolPath, TOOLS } from "@/lib/tools/content";
++import type { ToolDefinition, ToolField, ToolLocale } from "@/lib/tools/types";
++
++export const HUB_COPY: Record<ToolLocale, { title: string; h1: string; description: string; intro: string; name: string }> = {
++	en: {
++		name: "Tools",
++		title: "Free Home Service Calculators & Checklists, Ethiopia",
++		h1: "Free calculators and checklists for your home",
++		description: "Free tools for households in Addis Ababa: housemaid salary, cleaning, sofa and carpet cost calculators, plus hiring and moving checklists.",
++		intro: "Plan a budget before you book, or prepare for an interview or a move. Every price shows where it comes from and when it was checked.",
++	},
++	am: {
++		name: "ማስያዎች",
++		title: "ነጻ የቤት አገልግሎት ማስያዎችና ዝርዝሮች",
++		h1: "ለቤትዎ የሚሆኑ ነጻ ማስያዎችና ማረጋገጫ ዝርዝሮች",
++		description: "ለአዲስ አበባ ቤተሰቦች ነጻ መሳሪያዎች፦ የቤት ሰራተኛ ደሞዝ፣ የጽዳት፣ የሶፋና የምንጣፍ ዋጋ ማስያ እንዲሁም የቅጥርና የቤት መቀየሪያ ዝርዝሮች።",
++		intro: "ከማዘዝዎ በፊት በጀት ያቅዱ፣ ወይም ለቃለ መጠይቅና ቤት ለመቀየር ይዘጋጁ። እያንዳንዱ ዋጋ ከየት እንደመጣና መቼ እንደተረጋገጠ ይታያል።",
++	},
++};
++
++const UI = {
++	en: {
++		home: "Home", method: "How this works", sources: "Price sources", checked: "Prices checked 20 December 2026.",
++		faq: "Common questions", related: "Related tools", book: "Compare providers and book", call: `Call ${SHORT_CODE}`,
++		ctaTitle: "Ready to book?", cta: "See current listings and prices on Zemen Service, or call and our team will help you.", other: "አማርኛ",
++	},
++	am: {
++		home: "መነሻ", method: "እንዴት እንደሚሰላ", sources: "የዋጋ ምንጮች", checked: "ዋጋዎቹ የተረጋገጡት በዲሴምበር 20 ቀን 2026 ነው።",
++		faq: "ተደጋጋሚ ጥያቄዎች", related: "ተዛማጅ መሳሪያዎች", book: "አቅራቢዎችን አወዳድረው ይዘዙ", call: `በ${SHORT_CODE} ይደውሉ`,
++		ctaTitle: "ለማዘዝ ዝግጁ ነዎት?", cta: "ወቅታዊ ማስታወቂያዎችንና ዋጋዎችን በዘመን ሰርቪስ ይመልከቱ፣ ወይም ይደውሉ፤ ቡድናችን ያግዝዎታል።", other: "English",
++	},
++} as const;
++
++const linkClass = "font-semibold text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary";
++
++function LanguageLink({ locale, slug }: { locale: ToolLocale; slug?: string }) {
++	const other: ToolLocale = locale === "en" ? "am" : "en";
++	return (
++		<Link href={toolPath(other, slug)} hrefLang={other} lang={other} className={linkClass}>
++			{UI[locale].other}
++		</Link>
++	);
++}
++
++export function ToolsHubView({ locale }: { locale: ToolLocale }) {
++	const copy = HUB_COPY[locale];
++	const groups = [TOOLS.filter((tool) => tool.calculator), TOOLS.filter((tool) => !tool.calculator)];
++	return (
++		<MarketingShell active="services">
++			<JsonLd data={breadcrumbJsonLd([{ name: UI[locale].home, path: "/home" }, { name: copy.name, path: toolPath(locale) }])} />
++			<main lang={locale} className="bg-white">
++				<div className="mx-auto max-w-[1200px] px-4 py-12 sm:px-6 sm:py-16">
++					<div className="flex flex-wrap items-center justify-between gap-3">
++						<MarketingBreadcrumbs items={[{ label: UI[locale].home, href: "/home" }, { label: copy.name }]} />
++						<LanguageLink locale={locale} />
++					</div>
++					<h1 className="mt-5 max-w-3xl text-balance text-[clamp(1.85rem,4vw,2.75rem)] font-bold leading-tight tracking-tight text-[#0f1a0c]">{copy.h1}</h1>
++					<p className="mt-4 max-w-2xl text-lg leading-relaxed text-[#3d5240]">{copy.intro}</p>
++					{groups.map((group, index) => (
++						<ul key={index} className="mt-10 grid gap-x-10 border-t border-black/10 md:grid-cols-2">
++							{group.map((tool) => (
++								<li key={tool.slug} className="border-b border-black/10">
++									<Link href={toolPath(locale, tool.slug)} className="group flex h-full items-start justify-between gap-4 py-5">
++										<span>
++											<span className="block text-lg font-semibold text-[#0f1a0c] group-hover:text-primary group-hover:underline">{tool[locale].name}</span>
++											<span className="mt-1 block text-[15px] leading-relaxed text-[#3d5240]">{tool[locale].description}</span>
++										</span>
++										<ArrowRightIcon className="mt-1.5 size-5 shrink-0 text-primary" aria-hidden />
++									</Link>
++								</li>
++							))}
++						</ul>
++					))}
++				</div>
++			</main>
++		</MarketingShell>
++	);
++}
++
++export function ToolView({ tool, locale, fieldValues = {} }: {
++	tool: ToolDefinition;
++	locale: ToolLocale;
++	/** Starting values worked out on the server, such as live listing medians. */
++	fieldValues?: Record<string, number>;
++}) {
++	const copy = tool[locale];
++	const ui = UI[locale];
++	const path = toolPath(locale, tool.slug);
++	const faq = faqJsonLd(copy.faqs);
++	const fields = copy.fields?.map((field): ToolField =>
++		field.type === "number" && fieldValues[field.id] != null ? { ...field, value: fieldValues[field.id] } : field,
++	);
++
++	return (
++		<MarketingShell active="services" mobileCta={{ label: locale === "am" ? "ይዘዙ" : "Book now", href: tool.serviceHref }}>
++			<JsonLd
++				data={breadcrumbJsonLd([
++					{ name: ui.home, path: "/home" },
++					{ name: HUB_COPY[locale].name, path: toolPath(locale) },
++					{ name: copy.name, path },
++				])}
++			/>
++			<JsonLd data={webApplicationJsonLd({ name: copy.name, description: copy.description, path, language: locale })} />
++			{faq ? <JsonLd data={faq} /> : null}
++
++			<main lang={locale} className="bg-white">
++				<div className="mx-auto max-w-[1200px] px-4 py-12 sm:px-6 sm:py-14">
++					<div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
++						<MarketingBreadcrumbs
++							items={[
++								{ label: ui.home, href: "/home" },
++								{ label: HUB_COPY[locale].name, href: toolPath(locale) },
++								{ label: copy.name },
++							]}
++						/>
++						<LanguageLink locale={locale} slug={tool.slug} />
++					</div>
++					<h1 className="mt-5 max-w-3xl text-balance text-[clamp(1.85rem,4vw,2.75rem)] font-bold leading-tight tracking-tight text-[#0f1a0c]">{copy.h1}</h1>
++					<p className="mt-4 max-w-2xl text-lg leading-relaxed text-[#3d5240]">{copy.intro}</p>
++
++					<div className="mt-10">
++						{tool.calculator && fields ? (
++							<ToolCalculator id={tool.calculator} slug={tool.slug} locale={locale} fields={fields} />
++						) : null}
++						{copy.checklist ? <ToolChecklist slug={tool.slug} locale={locale} sections={copy.checklist} /> : null}
++					</div>
++
++					<div className="mt-14 grid gap-12 border-t border-black/10 pt-10 lg:grid-cols-2 print:hidden">
++						<section>
++							<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">{ui.method}</h2>
++							<ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-[#3d5240]">
++								{copy.method.map((item) => <li key={item}>{item}</li>)}
++							</ul>
++							{tool.sources.length ? (
++								<>
++									<h3 className="mt-8 text-lg font-bold text-[#0f1a0c]">{ui.sources}</h3>
++									<p className="mt-2 text-[15px] text-[#3d5240]"><time dateTime={PRICES_CHECKED}>{ui.checked}</time></p>
++									<ul className="mt-3 space-y-2 text-[15px] leading-relaxed">
++										{tool.sources.map((id) => {
++											const source = TOOL_SOURCES[id];
++											return (
++												<li key={id}>
++													{source.href.startsWith("/") ? (
++														<Link href={source.href} className={linkClass}>{source[locale]}</Link>
++													) : (
++														<a href={source.href} target="_blank" rel="noopener nofollow" className={linkClass}>{source[locale]}</a>
++													)}
++												</li>
++											);
++										})}
++									</ul>
++								</>
++							) : null}
++						</section>
++						<section>
++							<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">{ui.faq}</h2>
++							<div className="mt-2 divide-y divide-black/10">
++								{copy.faqs.map((item) => (
++									<div key={item.question} className="py-4">
++										<h3 className="text-lg font-semibold text-[#0f1a0c]">{item.question}</h3>
++										<p className="mt-1.5 leading-relaxed text-[#3d5240]">{item.answer}</p>
++									</div>
++								))}
++							</div>
++						</section>
++					</div>
++				</div>
++
++				<section className="bg-[#eef5ea] print:hidden">
++					<div className="mx-auto grid max-w-[1200px] gap-10 px-4 py-12 sm:px-6 lg:grid-cols-2">
++						<div>
++							<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">{ui.ctaTitle}</h2>
++							<p className="mt-3 max-w-md leading-relaxed text-[#3d5240]">{ui.cta}</p>
++							<div className="mt-6 flex flex-wrap gap-3">
++								<Link href={tool.serviceHref} className="inline-flex h-12 items-center rounded-full bg-primary px-6 font-semibold text-primary-foreground hover:bg-[#1f5a0b]">{ui.book}</Link>
++								<a href={`tel:${SHORT_CODE}`} className="inline-flex h-12 items-center rounded-full border border-primary/30 bg-white px-6 font-semibold text-primary">{ui.call}</a>
++							</div>
++						</div>
++						<div>
++							<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">{ui.related}</h2>
++							<ul className="mt-3 space-y-1">
++								{tool.related.map((slug) => {
++									const item = getTool(slug);
++									return item ? (
++										<li key={slug}>
++											<Link href={toolPath(locale, slug)} className={`${linkClass} inline-flex min-h-11 items-center`}>{item[locale].name}</Link>
++										</li>
++									) : null;
++								})}
++							</ul>
++						</div>
++					</div>
++				</section>
++			</main>
++		</MarketingShell>
++	);
++}
+diff --git a/lib/public-routes.ts b/lib/public-routes.ts
+new file mode 100644
+index 0000000..d32c603
+--- /dev/null
++++ b/lib/public-routes.ts
+@@ -0,0 +1,26 @@
++/**
++ * Public marketing routes that render straight away. Any route missing here is
++ * served to crawlers as only a loading spinner, so every page in the sitemap
++ * must be covered (tests/unit/public-routes.test.ts checks this).
++ */
++const PUBLIC_SEO = [
++	"/home",
++	"/about",
++	"/services",
++	"/locations",
++	"/legal",
++	"/blog",
++	"/videos",
++	"/become-a-provider",
++	"/compare",
++	"/tools",
++	"/am",
++	"/research",
++	"/trust",
++	"/contact",
++];
++
++export function isPublicSeoPath(pathname: string | null): boolean {
++	if (!pathname) return false;
++	return PUBLIC_SEO.some((p) => pathname === p || pathname.startsWith(`${p}/`));
++}
+diff --git a/lib/tools/calculate.ts b/lib/tools/calculate.ts
+new file mode 100644
+index 0000000..259f602
+--- /dev/null
++++ b/lib/tools/calculate.ts
+@@ -0,0 +1,191 @@
++/**
++ * Pure arithmetic behind the public calculators. Every figure is either typed
++ * by the visitor or a published price from `PUBLISHED_PRICES`; nothing is
++ * scaled by guessed multipliers (rooms, neighbourhood, experience...).
++ */
++
++/** Public prices in ETB, read on the providers' own pages on `PRICES_CHECKED`. */
++export const PRICES_CHECKED = "2026-12-20";
++
++export const PUBLISHED_PRICES = {
++	standardVisit: 2500,
++	deepClean: 6000,
++	moveClean: 5000,
++	sofaLow: 3500,
++	sofaHigh: 4500,
++	carpetLow: 150,
++	carpetHigh: 200,
++	/** The one genuine housemaid listing on Zemen Service on that date. */
++	housemaidMonth: 12000,
++} as const;
++
++export type ToolValues = Record<string, number | string>;
++
++export type ResultLine = {
++	key: string;
++	low: number;
++	/** Set when published prices give a range instead of one figure. */
++	high?: number;
++	/** Plain number (visits, m²) instead of ETB. */
++	plain?: boolean;
++	total?: boolean;
++};
++
++export const WEEKS_PER_MONTH = 52 / 12;
++
++export type CalculatorId =
++	| "salary"
++	| "cleaning"
++	| "sofa"
++	| "carpet"
++	| "monthly"
++	| "compare"
++	| "maintenance";
++
++function num(values: ToolValues, key: string): number {
++	const value = Number(values[key]);
++	return Number.isFinite(value) && value > 0 ? value : 0;
++}
++
++function salary(v: ToolValues): ResultLine[] {
++	const daysPerMonth = num(v, "days") * WEEKS_PER_MONTH;
++	const hoursPerMonth = daysPerMonth * num(v, "hours");
++	const rate = num(v, "rate");
++	const monthly =
++		v.basis === "day" ? rate * daysPerMonth : v.basis === "hour" ? rate * hoursPerMonth : rate;
++	const extras = num(v, "transport") + num(v, "meals");
++	return [
++		{ key: "monthlyPay", low: monthly },
++		{ key: "perDay", low: daysPerMonth ? monthly / daysPerMonth : 0 },
++		{ key: "perHour", low: hoursPerMonth ? monthly / hoursPerMonth : 0 },
++		{ key: "extras", low: extras },
++		{ key: "monthlyTotal", low: monthly + extras, total: true },
++		{ key: "yearlyTotal", low: (monthly + extras) * 12 + monthly * num(v, "bonus") },
++	];
++}
++
++function cleaning(v: ToolValues): ResultLine[] {
++	const published =
++		v.type === "deep"
++			? PUBLISHED_PRICES.deepClean
++			: v.type === "move"
++				? PUBLISHED_PRICES.moveClean
++				: PUBLISHED_PRICES.standardVisit;
++	const visit = num(v, "quote") || published;
++	const extras = num(v, "supplies") + num(v, "transport");
++	const visits = num(v, "visits");
++	return [
++		{ key: "cleanerPerVisit", low: visit },
++		{ key: "extrasPerVisit", low: extras },
++		{ key: "costPerVisit", low: visit + extras },
++		{ key: "monthlyTotal", low: (visit + extras) * visits, total: true },
++	];
++}
++
++/** A visitor's own quote replaces the published range with one figure. */
++function range(quote: number, low: number, high: number, quantity: number) {
++	return quote
++		? { low: quote * quantity }
++		: { low: low * quantity, high: high * quantity };
++}
++
++function plus(base: { low: number; high?: number }, extra: number) {
++	return {
++		low: base.low + extra,
++		...(base.high != null ? { high: base.high + extra } : {}),
++	};
++}
++
++function sofa(v: ToolValues): ResultLine[] {
++	const cleaningCost = range(
++		num(v, "quote"),
++		PUBLISHED_PRICES.sofaLow,
++		PUBLISHED_PRICES.sofaHigh,
++		num(v, "pieces"),
++	);
++	const extra = num(v, "extra");
++	return [
++		{ key: "sofaCleaning", ...cleaningCost },
++		{ key: "extras", low: extra },
++		{ key: "jobTotal", ...plus(cleaningCost, extra), total: true },
++	];
++}
++
++function carpet(v: ToolValues): ResultLine[] {
++	const area = num(v, "length") * num(v, "width") * num(v, "count");
++	const cost = range(
++		num(v, "quote"),
++		PUBLISHED_PRICES.carpetLow,
++		PUBLISHED_PRICES.carpetHigh,
++		area,
++	);
++	const minimum = num(v, "minimum");
++	return [
++		{ key: "area", low: area, plain: true },
++		{
++			key: "jobTotal",
++			low: area ? Math.max(cost.low, minimum) : 0,
++			...(cost.high != null ? { high: area ? Math.max(cost.high, minimum) : 0 } : {}),
++			total: true,
++		},
++	];
++}
++
++function monthly(v: ToolValues): ResultLine[] {
++	const pay = num(v, "housemaid") + num(v, "nanny") + num(v, "cook");
++	const visits = num(v, "visits") * num(v, "visitCost");
++	const household = num(v, "meals") + num(v, "transport") + num(v, "supplies");
++	const subtotal = pay + visits + household;
++	const reserve = subtotal * (num(v, "reserve") / 100);
++	return [
++		{ key: "salaries", low: pay },
++		{ key: "visitsCost", low: visits },
++		{ key: "householdCosts", low: household },
++		{ key: "reserveAmount", low: reserve },
++		{ key: "monthlyTotal", low: subtotal + reserve, total: true },
++		{ key: "yearlyTotal", low: (subtotal + reserve) * 12 },
++	];
++}
++
++function compare(v: ToolValues): ResultLine[] {
++	const visitCost = num(v, "visitCost") + num(v, "visitExtras");
++	const partTime = visitCost * num(v, "visitsPerWeek") * WEEKS_PER_MONTH;
++	const fullTime = num(v, "fullSalary") + num(v, "fullExtras");
++	return [
++		{ key: "partTimeMonth", low: partTime, total: true },
++		{ key: "fullTimeMonth", low: fullTime, total: true },
++		{ key: "difference", low: Math.abs(partTime - fullTime) },
++		{ key: "breakEven", low: visitCost ? fullTime / visitCost : 0, plain: true },
++	];
++}
++
++export const MAINTENANCE_TRADES = ["electrician", "plumber", "handyman", "ac", "deepClean"] as const;
++
++function maintenance(v: ToolValues): ResultLine[] {
++	const labour = MAINTENANCE_TRADES.reduce(
++		(sum, trade) => sum + num(v, `${trade}Jobs`) * num(v, `${trade}Cost`),
++		0,
++	);
++	const parts = num(v, "parts");
++	const yearly = labour + parts;
++	return [
++		{ key: "labour", low: labour },
++		{ key: "partsCost", low: parts },
++		{ key: "yearlyTotal", low: yearly, total: true },
++		{ key: "monthlySaving", low: yearly / 12 },
++	];
++}
++
++const CALCULATORS: Record<CalculatorId, (values: ToolValues) => ResultLine[]> = {
++	salary,
++	cleaning,
++	sofa,
++	carpet,
++	monthly,
++	compare,
++	maintenance,
++};
++
++export function calculate(id: CalculatorId, values: ToolValues): ResultLine[] {
++	return CALCULATORS[id](values);
++}
+diff --git a/lib/tools/content.ts b/lib/tools/content.ts
+new file mode 100644
+index 0000000..de1528d
+--- /dev/null
++++ b/lib/tools/content.ts
+@@ -0,0 +1,570 @@
++import { PUBLISHED_PRICES as P } from "@/lib/tools/calculate";
++import type { ToolDefinition, ToolField, ToolLocale, ToolSourceId } from "@/lib/tools/types";
++
++const HOUSEMAID = "/services/domestic-help/housemaid";
++const NANNY = "/services/domestic-help/babysitting";
++const CLEANING = "/services/domestic-help/cleaning-service";
++const SOFA = "/services/domestic-help/sofa-and-carpet-cleaning";
++const MOVING = "/services/logistics/furniture-moving";
++const MAINTENANCE = "/services/maintenance";
++
++function etb(id: string, label: string, value: number, help?: string): ToolField {
++	return { id, type: "number", label, value, min: 0, max: 1_000_000, step: 50, unit: "ETB", help };
++}
++
++function count(id: string, label: string, value: number, max: number, help?: string, step = 1): ToolField {
++	return { id, type: "number", label, value, min: 0, max, step, help };
++}
++
++export const TOOL_SOURCES: Record<ToolSourceId, { href: string; en: string; am: string }> = {
++	che: {
++		href: "https://www.checleans.com/pricing",
++		en: `Che Cleaning Services price page: standard visit from ${P.standardVisit.toLocaleString("en")} ETB, deep cleaning from ${P.deepClean.toLocaleString("en")} ETB, move-in or move-out from ${P.moveClean.toLocaleString("en")} ETB, small sofa from ${P.sofaLow.toLocaleString("en")} ETB, carpet from ${P.carpetLow} ETB per m²`,
++		am: `የChe Cleaning Services የዋጋ ገጽ፦ መደበኛ ጽዳት ከ${P.standardVisit.toLocaleString("en")} ብር፣ ጥልቅ ጽዳት ከ${P.deepClean.toLocaleString("en")} ብር፣ የመግቢያ ወይም የመውጫ ጽዳት ከ${P.moveClean.toLocaleString("en")} ብር፣ ትንሽ ሶፋ ከ${P.sofaLow.toLocaleString("en")} ብር፣ ምንጣፍ በካሬ ሜትር ከ${P.carpetLow} ብር ጀምሮ`,
++	},
++	sameclean: {
++		href: "https://sameclean.com/pricing.html",
++		en: `SameClean price list: sofa from ${P.sofaHigh.toLocaleString("en")} ETB, carpet ${P.carpetLow} ETB per m² with pickup and delivery`,
++		am: `የSameClean የዋጋ ዝርዝር፦ ሶፋ ከ${P.sofaHigh.toLocaleString("en")} ብር ጀምሮ፣ ምንጣፍ በካሬ ሜትር ${P.carpetLow} ብር (መውሰድና መመለስን ጨምሮ)`,
++	},
++	zemenHousemaid: {
++		href: HOUSEMAID,
++		en: `Zemen Service housemaid listing at ${P.housemaidMonth.toLocaleString("en")} ETB per month. This is one listing, not a market average`,
++		am: `በዘመን ሰርቪስ ላይ ያለ አንድ የቤት ሰራተኛ ማስታወቂያ፦ በወር ${P.housemaidMonth.toLocaleString("en")} ብር። ይህ የአንድ ማስታወቂያ ዋጋ እንጂ የገበያ አማካይ አይደለም`,
++	},
++	zemenCarpet: {
++		href: SOFA,
++		en: `Zemen Service carpet cleaning listing at ${P.carpetHigh} ETB per m²`,
++		am: `በዘመን ሰርቪስ ላይ ያለ የምንጣፍ ጽዳት ማስታወቂያ፦ በካሬ ሜትር ${P.carpetHigh} ብር`,
++	},
++	zemenIndex: {
++		href: "/research/home-service-prices-addis-ababa",
++		en: "Zemen Service price index, calculated from live listings",
++		am: "ከዘመን ሰርቪስ ወቅታዊ ማስታወቂያዎች የተሰላ የዋጋ መረጃ (በእንግሊዝኛ)",
++	},
++};
++
++export const TOOLS: ToolDefinition[] = [
++	{
++		slug: "housemaid-salary-calculator",
++		calculator: "salary",
++		serviceHref: HOUSEMAID,
++		related: ["monthly-domestic-help-cost-calculator", "part-time-vs-full-time-maid", "domestic-worker-interview-checklist"],
++		sources: ["zemenHousemaid"],
++		en: {
++			name: "Housemaid salary calculator",
++			title: "Housemaid Salary Calculator for Ethiopia",
++			h1: "Housemaid salary calculator",
++			description: "Turn a housemaid's monthly, daily or hourly pay into the full cost in birr, with transport, meals and a yearly bonus. Free, in English and Amharic.",
++			intro: "Compare pay offers on equal terms. Enter a monthly, daily or hourly rate and the working schedule to see what it means per hour, per month and per year.",
++			fields: [
++				{
++					id: "basis", type: "select", label: "The rate is paid", value: "month",
++					options: [{ value: "month", label: "Per month" }, { value: "day", label: "Per day" }, { value: "hour", label: "Per hour" }],
++				},
++				etb("rate", "Rate", P.housemaidMonth, "Replace this example with the rate you are discussing."),
++				count("days", "Working days per week", 6, 7),
++				count("hours", "Working hours per day", 8, 24),
++				etb("transport", "Transport allowance per month", 0),
++				etb("meals", "Meals or other allowances per month", 0),
++				count("bonus", "Bonus, in months of pay per year", 0, 3, "For example 1 for an extra month at a holiday.", 0.5),
++			],
++			method: [
++				"A month is counted as 52 ÷ 12 weeks, about 4.33.",
++				"Daily and hourly rates are multiplied by the days and hours you enter. Monthly pay is divided by them.",
++				"The calculator does not guess a fair wage. Experience, duties, live-in terms and location all change what people agree.",
++				"Taxes, pension and agency or platform fees are not included.",
++			],
++			faqs: [
++				{ question: "What is the average housemaid salary in Addis Ababa?", answer: "We do not publish an average because there is not enough reliable data yet. The starting figure in this calculator is one listing on Zemen Service in December 2026. Compare several current listings and agree the duties before settling a rate." },
++				{ question: "Is there a minimum wage for housemaids in Ethiopia?", answer: "Ethiopia has no general minimum wage for private employment that we could confirm when this page was checked. Pay is agreed between the household and the worker, so put the amount, schedule and rest days in writing." },
++				{ question: "Should live-in and live-out pay be the same?", answer: "Not necessarily. A live-in worker receives housing and meals but is often asked to work longer hours. Enter the real hours for each arrangement and compare the hourly result." },
++			],
++		},
++		am: {
++			name: "የቤት ሰራተኛ ደሞዝ ማስያ",
++			title: "የቤት ሰራተኛ ደሞዝ ማስያ",
++			h1: "የቤት ሰራተኛ ደሞዝ ማስያ",
++			description: "የቤት ሰራተኛ የወር፣ የቀን ወይም የሰዓት ክፍያን ከትራንስፖርት፣ ከምግብና ከዓመታዊ ጉርሻ ጋር በብር ያስሉ። በነጻ ይጠቀሙ።",
++			intro: "የክፍያ አማራጮችን በእኩል መለኪያ ያወዳድሩ። የወር፣ የቀን ወይም የሰዓት ክፍያውንና የስራ ሰዓቱን ያስገቡ፤ በሰዓት፣ በወርና በዓመት ስንት እንደሚሆን ይመልከቱ።",
++			fields: [
++				{
++					id: "basis", type: "select", label: "ክፍያው የሚከፈለው", value: "month",
++					options: [{ value: "month", label: "በወር" }, { value: "day", label: "በቀን" }, { value: "hour", label: "በሰዓት" }],
++				},
++				etb("rate", "የክፍያ መጠን", P.housemaidMonth, "ይህ ምሳሌ ነው። የሚነጋገሩበትን ክፍያ ያስገቡ።"),
++				count("days", "በሳምንት የስራ ቀናት", 6, 7),
++				count("hours", "በቀን የስራ ሰዓት", 8, 24),
++				etb("transport", "የትራንስፖርት አበል በወር", 0),
++				etb("meals", "የምግብ ወይም ሌላ አበል በወር", 0),
++				count("bonus", "ዓመታዊ ጉርሻ (በወር ደሞዝ ብዛት)", 0, 3, "ለምሳሌ ለበዓል አንድ ተጨማሪ ወር ከሆነ 1 ያስገቡ።", 0.5),
++			],
++			method: [
++				"አንድ ወር 52 ÷ 12 ሳምንታት (4.33 ገደማ) ተደርጎ ይሰላል።",
++				"የቀንና የሰዓት ክፍያ ባስገቡት ቀንና ሰዓት ይባዛል፤ የወር ክፍያ ደግሞ ይካፈላል።",
++				"ማስያው ተገቢ ደሞዝ አይገምትም። ልምድ፣ የስራ ዓይነት፣ አዳሪ ወይም ተመላላሽ መሆንና አካባቢ ክፍያን ይለውጣሉ።",
++				"ግብር፣ ጡረታና የደላላ ወይም የመድረክ ክፍያ አልተካተቱም።",
++			],
++			faqs: [
++				{ question: "በአዲስ አበባ የቤት ሰራተኛ አማካይ ደሞዝ ስንት ነው?", answer: "እስካሁን በቂ አስተማማኝ መረጃ ስለሌለ አማካይ ዋጋ አናወጣም። በማስያው ላይ ያለው መነሻ ዋጋ በታኅሣሥ 2019 ዓ.ም. በዘመን ሰርቪስ ላይ የነበረ የአንድ ማስታወቂያ ዋጋ ነው። ብዙ ማስታወቂያዎችን አወዳድረው ስራውን በግልጽ ከተስማሙ በኋላ ክፍያውን ይወስኑ።" },
++				{ question: "አዳሪና ተመላላሽ ሰራተኛ እኩል ይከፈላቸዋል?", answer: "የግድ አይደለም። አዳሪ ሰራተኛ መኖሪያና ምግብ ታገኛለች፤ ነገር ግን ብዙ ጊዜ ረጅም ሰዓት ትሰራለች። ትክክለኛውን የስራ ሰዓት አስገብተው የሰዓት ክፍያውን ያወዳድሩ።" },
++			],
++		},
++	},
++	{
++		slug: "home-cleaning-cost-calculator",
++		calculator: "cleaning",
++		serviceHref: CLEANING,
++		related: ["sofa-cleaning-cost-calculator", "carpet-cleaning-cost-calculator", "part-time-vs-full-time-maid"],
++		sources: ["che"],
++		en: {
++			name: "Home cleaning cost calculator",
++			title: "Home Cleaning Cost Calculator, Addis Ababa",
++			h1: "Home cleaning cost calculator for Addis Ababa",
++			description: "Estimate the cost of standard, deep or move-out home cleaning in Addis Ababa in birr, per visit and per month, from published local prices.",
++			intro: "Start from a published local price or type in a quote you have received, then add supplies, transport and the number of visits.",
++			fields: [
++				{
++					id: "type", type: "select", label: "Type of cleaning", value: "standard",
++					options: [{ value: "standard", label: "Standard cleaning" }, { value: "deep", label: "Deep cleaning" }, { value: "move", label: "Move-in or move-out" }],
++				},
++				etb("quote", "Your own quote per visit", 0, "Leave at 0 to use the published starting price."),
++				count("visits", "Visits per month", 1, 31),
++				etb("supplies", "Cleaning supplies per visit", 0, "Enter 0 if the cleaner brings them."),
++				etb("transport", "Transport per visit", 0),
++			],
++			method: [
++				`Published starting prices: ${P.standardVisit.toLocaleString("en")} ETB for a standard visit, ${P.deepClean.toLocaleString("en")} ETB for deep cleaning and ${P.moveClean.toLocaleString("en")} ETB for a move-in or move-out clean.`,
++				"These are “from” prices from one company. Larger or dirtier homes cost more, so treat the result as a minimum.",
++				"We do not add a made-up charge per room. Ask for a quote based on your home's size and condition.",
++			],
++			faqs: [
++				{ question: "How much does house cleaning cost in Addis Ababa?", answer: `One Addis Ababa company publishes standard home cleaning from ${P.standardVisit.toLocaleString("en")} ETB per visit (checked 20 December 2026). The final price depends on home size, condition and what is included.` },
++				{ question: "What is the difference between standard and deep cleaning?", answer: "Standard cleaning covers floors, dusting, kitchens and bathrooms. Deep cleaning adds built-up grease, behind and under furniture, and other areas that regular visits skip. Confirm the task list with the provider." },
++				{ question: "Is it cheaper to book regular cleaning?", answer: "Some companies lower the price per visit for weekly or fortnightly plans. Enter the discounted quote here and compare the monthly total." },
++			],
++		},
++		am: {
++			name: "የቤት ጽዳት ዋጋ ማስያ",
++			title: "የቤት ጽዳት ዋጋ ማስያ በአዲስ አበባ",
++			h1: "የቤት ጽዳት ዋጋ ማስያ በአዲስ አበባ",
++			description: "በአዲስ አበባ የመደበኛ፣ የጥልቅ ወይም የቤት መልቀቂያ ጽዳት ዋጋን በአንድ ጊዜና በወር በብር ያስሉ።",
++			intro: "ከታተመ የአካባቢ ዋጋ ይጀምሩ ወይም የተነገረዎትን ዋጋ ያስገቡ፤ ከዚያ የጽዳት ዕቃ፣ ትራንስፖርትና የጉብኝት ብዛት ይጨምሩ።",
++			fields: [
++				{
++					id: "type", type: "select", label: "የጽዳት ዓይነት", value: "standard",
++					options: [{ value: "standard", label: "መደበኛ ጽዳት" }, { value: "deep", label: "ጥልቅ ጽዳት" }, { value: "move", label: "የመግቢያ ወይም የመውጫ ጽዳት" }],
++				},
++				etb("quote", "የተነገረዎት ዋጋ በአንድ ጊዜ", 0, "የታተመውን መነሻ ዋጋ ለመጠቀም 0 ይተዉት።"),
++				count("visits", "በወር የጉብኝት ብዛት", 1, 31),
++				etb("supplies", "የጽዳት ዕቃ በአንድ ጊዜ", 0, "አጽጂው የሚያመጣ ከሆነ 0 ያስገቡ።"),
++				etb("transport", "ትራንስፖርት በአንድ ጊዜ", 0),
++			],
++			method: [
++				`የታተሙ መነሻ ዋጋዎች፦ መደበኛ ${P.standardVisit.toLocaleString("en")} ብር፣ ጥልቅ ጽዳት ${P.deepClean.toLocaleString("en")} ብር፣ የመግቢያ ወይም የመውጫ ጽዳት ${P.moveClean.toLocaleString("en")} ብር።`,
++				"እነዚህ የአንድ ድርጅት መነሻ ዋጋዎች ናቸው። ሰፊ ወይም በጣም የቆሸሸ ቤት የበለጠ ያስከፍላል፤ ውጤቱን እንደ ዝቅተኛ ግምት ይውሰዱት።",
++				"በክፍል ብዛት የተገመተ ጭማሪ አናክልም። በቤትዎ ስፋትና ሁኔታ ላይ የተመሰረተ ዋጋ ይጠይቁ።",
++			],
++			faqs: [
++				{ question: "በአዲስ አበባ የቤት ጽዳት ስንት ያስከፍላል?", answer: `አንድ የአዲስ አበባ ድርጅት መደበኛ የቤት ጽዳት ከ${P.standardVisit.toLocaleString("en")} ብር ጀምሮ እንደሚሰጥ አሳትሟል (በዲሴምበር 20 ቀን 2026 የተረጋገጠ)። የመጨረሻው ዋጋ በቤቱ ስፋት፣ በሁኔታውና በሚካተቱት ስራዎች ይወሰናል።` },
++				{ question: "በመደበኛና በጥልቅ ጽዳት መካከል ያለው ልዩነት ምንድን ነው?", answer: "መደበኛ ጽዳት ወለል፣ አቧራ፣ ወጥ ቤትና መታጠቢያ ቤትን ይሸፍናል። ጥልቅ ጽዳት የተጠራቀመ ቅባትን፣ ከዕቃዎች ኋላና ስር ያለውን ቆሻሻ ይጨምራል። የስራ ዝርዝሩን ከአገልግሎት ሰጪው ጋር ያረጋግጡ።" },
++			],
++		},
++	},
++	{
++		slug: "sofa-cleaning-cost-calculator",
++		calculator: "sofa",
++		serviceHref: SOFA,
++		related: ["carpet-cleaning-cost-calculator", "home-cleaning-cost-calculator", "moving-into-new-apartment-checklist"],
++		sources: ["che", "sameclean"],
++		en: {
++			name: "Sofa cleaning cost calculator",
++			title: "Sofa Cleaning Price Calculator, Addis Ababa",
++			h1: "Sofa cleaning cost calculator for Addis Ababa",
++			description: "Estimate sofa cleaning costs in Addis Ababa in birr from two published local prices, or check a quote you have received.",
++			intro: "Enter how many sofas you want cleaned. The estimate uses the starting prices that two Addis Ababa cleaning companies publish.",
++			fields: [
++				count("pieces", "Number of sofas", 1, 20),
++				etb("quote", "Your own quote per sofa", 0, "Leave at 0 to use the published starting prices."),
++				etb("extra", "Extra costs for the job", 0, "Stain treatment, chairs, ottomans or transport."),
++			],
++			method: [
++				`The low figure uses ${P.sofaLow.toLocaleString("en")} ETB per small sofa and the high figure uses ${P.sofaHigh.toLocaleString("en")} ETB, the two published starting prices.`,
++				"Both are “from” prices. L-shaped, sectional and majlis seating is quoted by size and can cost more than the high figure.",
++				"Companies may charge less per sofa for several at once. Ask for one price for the full job.",
++			],
++			faqs: [
++				{ question: "How much does sofa cleaning cost in Addis Ababa?", answer: `Two local companies publish starting prices of ${P.sofaLow.toLocaleString("en")} ETB and ${P.sofaHigh.toLocaleString("en")} ETB (checked 20 December 2026). Size, fabric and stains decide the final price.` },
++				{ question: "What should I send to get an accurate quote?", answer: "Send photos of the whole set, the number of seats, the fabric care label and close-ups of any stains. Ask about drying time and whether transport is included." },
++			],
++		},
++		am: {
++			name: "የሶፋ ጽዳት ዋጋ ማስያ",
++			title: "የሶፋ ጽዳት ዋጋ ማስያ በአዲስ አበባ",
++			h1: "የሶፋ ጽዳት ዋጋ ማስያ በአዲስ አበባ",
++			description: "በአዲስ አበባ የሶፋ ጽዳት ዋጋን ከሁለት የታተሙ የአካባቢ ዋጋዎች በመነሳት በብር ያስሉ።",
++			intro: "ማጽዳት የሚፈልጉትን የሶፋ ብዛት ያስገቡ። ግምቱ ሁለት የአዲስ አበባ የጽዳት ድርጅቶች ባሳተሟቸው መነሻ ዋጋዎች ላይ የተመሰረተ ነው።",
++			fields: [
++				count("pieces", "የሶፋ ብዛት", 1, 20),
++				etb("quote", "ለአንድ ሶፋ የተነገረዎት ዋጋ", 0, "የታተሙትን መነሻ ዋጋዎች ለመጠቀም 0 ይተዉት።"),
++				etb("extra", "ተጨማሪ ወጪ", 0, "ለዕድፍ ማስለቀቂያ፣ ለወንበር ወይም ለትራንስፖርት።"),
++			],
++			method: [
++				`ዝቅተኛው ግምት በአንድ ትንሽ ሶፋ ${P.sofaLow.toLocaleString("en")} ብር፣ ከፍተኛው ደግሞ ${P.sofaHigh.toLocaleString("en")} ብር በሆኑ ሁለት የታተሙ መነሻ ዋጋዎች ላይ የተመሰረተ ነው።`,
++				"ሁለቱም መነሻ ዋጋዎች ናቸው። ኤል ቅርጽ ያላቸው ሶፋዎችና መጅሊስ በመጠናቸው ስለሚተመኑ ከዚህ በላይ ሊያስከፍሉ ይችላሉ።",
++				"ብዙ ሶፋ በአንድ ጊዜ ሲጸዳ ዋጋው ሊቀንስ ስለሚችል ለሙሉ ስራው አንድ ዋጋ ይጠይቁ።",
++			],
++			faqs: [
++				{ question: "በአዲስ አበባ የሶፋ ጽዳት ስንት ያስከፍላል?", answer: `ሁለት የአካባቢ ድርጅቶች ከ${P.sofaLow.toLocaleString("en")} ብር እና ከ${P.sofaHigh.toLocaleString("en")} ብር ጀምሮ ዋጋ አሳትመዋል (በዲሴምበር 20 ቀን 2026 የተረጋገጠ)። መጠን፣ የጨርቅ ዓይነትና ዕድፍ የመጨረሻውን ዋጋ ይወስናሉ።` },
++				{ question: "ትክክለኛ ዋጋ ለማግኘት ምን መላክ አለብኝ?", answer: "የሶፋውን ሙሉ ፎቶ፣ የመቀመጫ ብዛት፣ የጨርቁን ዓይነትና የዕድፉን ቅርብ ፎቶ ይላኩ። የሚደርቅበትን ጊዜና ትራንስፖርት መካተቱን ይጠይቁ።" },
++			],
++		},
++	},
++	{
++		slug: "carpet-cleaning-cost-calculator",
++		calculator: "carpet",
++		serviceHref: SOFA,
++		related: ["sofa-cleaning-cost-calculator", "home-cleaning-cost-calculator", "moving-into-new-apartment-checklist"],
++		sources: ["che", "sameclean", "zemenCarpet"],
++		en: {
++			name: "Carpet cleaning cost calculator",
++			title: "Carpet Cleaning Price Calculator (per m²), Addis Ababa",
++			h1: "Carpet cleaning cost calculator for Addis Ababa",
++			description: "Work out carpet cleaning costs in Addis Ababa from the carpet size in square metres, using published local rates in birr.",
++			intro: "Measure the carpet in metres. Carpet cleaning in Addis Ababa is usually priced per square metre, so size gives you a good first estimate.",
++			fields: [
++				{ id: "length", type: "number", label: "Length", value: 3, min: 0, max: 100, step: 0.1, unit: "m" },
++				{ id: "width", type: "number", label: "Width", value: 4, min: 0, max: 100, step: 0.1, unit: "m" },
++				count("count", "Carpets of this size", 1, 50),
++				etb("quote", "Your own quote per m²", 0, "Leave at 0 to use the published rates."),
++				etb("minimum", "Minimum charge, if any", 0),
++			],
++			method: [
++				"Area is length × width × number of carpets.",
++				`The range uses the published rates of ${P.carpetLow} and ${P.carpetHigh} ETB per m².`,
++				"Both companies at the lower rate say pickup and delivery in Addis Ababa is included. Confirm this before booking.",
++				"Wool, silk, heavy stains and fitted carpet may be priced differently.",
++			],
++			faqs: [
++				{ question: "How much is carpet cleaning per square metre in Addis Ababa?", answer: `Published rates checked on 20 December 2026 were ${P.carpetLow} to ${P.carpetHigh} ETB per m². A 3 × 4 metre carpet at those rates costs ${(12 * P.carpetLow).toLocaleString("en")} to ${(12 * P.carpetHigh).toLocaleString("en")} ETB.` },
++				{ question: "Is pickup included?", answer: "Two of the companies we checked include pickup and delivery within Addis Ababa for area rugs. Others may charge for it or clean at your home." },
++			],
++		},
++		am: {
++			name: "የምንጣፍ ጽዳት ዋጋ ማስያ",
++			title: "የምንጣፍ ጽዳት ዋጋ ማስያ በካሬ ሜትር",
++			h1: "የምንጣፍ ጽዳት ዋጋ ማስያ በአዲስ አበባ",
++			description: "የምንጣፍዎን ስፋት በካሬ ሜትር አስገብተው በአዲስ አበባ የጽዳት ዋጋውን በብር ያስሉ።",
++			intro: "ምንጣፉን በሜትር ይለኩ። በአዲስ አበባ የምንጣፍ ጽዳት ብዙ ጊዜ በካሬ ሜትር ስለሚተመን ስፋቱ ጥሩ የመነሻ ግምት ይሰጣል።",
++			fields: [
++				{ id: "length", type: "number", label: "ርዝመት", value: 3, min: 0, max: 100, step: 0.1, unit: "ሜ" },
++				{ id: "width", type: "number", label: "ስፋት", value: 4, min: 0, max: 100, step: 0.1, unit: "ሜ" },
++				count("count", "ተመሳሳይ መጠን ያላቸው ምንጣፎች", 1, 50),
++				etb("quote", "በካሬ ሜትር የተነገረዎት ዋጋ", 0, "የታተሙትን ዋጋዎች ለመጠቀም 0 ይተዉት።"),
++				etb("minimum", "ዝቅተኛ ክፍያ ካለ", 0),
++			],
++			method: [
++				"ስፋቱ ርዝመት × ወርድ × የምንጣፍ ብዛት ነው።",
++				`ግምቱ በካሬ ሜትር ${P.carpetLow} እና ${P.carpetHigh} ብር በሆኑ የታተሙ ዋጋዎች ላይ የተመሰረተ ነው።`,
++				"ዝቅተኛውን ዋጋ ያሳተሙት ሁለቱም ድርጅቶች በአዲስ አበባ ውስጥ መውሰድና መመለስ እንደሚካተት ይገልጻሉ። ከማዘዝዎ በፊት ያረጋግጡ።",
++				"የሱፍና የሐር ምንጣፍ ወይም ከባድ ዕድፍ የተለየ ዋጋ ሊኖረው ይችላል።",
++			],
++			faqs: [
++				{ question: "በአዲስ አበባ የምንጣፍ ጽዳት በካሬ ሜትር ስንት ነው?", answer: `በዲሴምበር 20 ቀን 2026 የተረጋገጡ የታተሙ ዋጋዎች በካሬ ሜትር ከ${P.carpetLow} እስከ ${P.carpetHigh} ብር ናቸው። 3 × 4 ሜትር ምንጣፍ በዚህ ዋጋ ከ${(12 * P.carpetLow).toLocaleString("en")} እስከ ${(12 * P.carpetHigh).toLocaleString("en")} ብር ያስከፍላል።` },
++				{ question: "መውሰድና መመለስ ይካተታል?", answer: "ካረጋገጥናቸው ድርጅቶች ሁለቱ በአዲስ አበባ ውስጥ መውሰድና መመለስን ያካትታሉ። ሌሎች ሊያስከፍሉ ወይም በቤትዎ ሊያጸዱ ይችላሉ።" },
++			],
++		},
++	},
++	{
++		slug: "monthly-domestic-help-cost-calculator",
++		calculator: "monthly",
++		serviceHref: "/services/domestic-help",
++		related: ["housemaid-salary-calculator", "part-time-vs-full-time-maid", "household-maintenance-cost-estimator"],
++		sources: ["zemenHousemaid", "che"],
++		en: {
++			name: "Monthly domestic help calculator",
++			title: "Monthly Domestic Help Cost Calculator, Ethiopia",
++			h1: "Monthly domestic help cost calculator",
++			description: "Add up housemaid, nanny, cook and cleaning costs with meals, transport and supplies to plan a monthly household help budget in birr.",
++			intro: "Salaries are only part of the budget. Add everyone who helps at home, then meals, transport, supplies and a reserve for holidays or replacement cover.",
++			fields: [
++				etb("housemaid", "Housemaid pay per month", P.housemaidMonth, "Example from one current listing. Enter your own figure."),
++				etb("nanny", "Nanny pay per month", 0),
++				etb("cook", "Cook pay per month", 0),
++				count("visits", "Cleaner visits per month", 0, 31),
++				etb("visitCost", "Cost per cleaner visit", P.standardVisit),
++				etb("meals", "Meals for workers per month", 0),
++				etb("transport", "Transport for workers per month", 0),
++				etb("supplies", "Cleaning supplies per month", 0),
++				{ id: "reserve", type: "number", label: "Reserve", value: 10, min: 0, max: 100, step: 1, unit: "%", help: "For holiday bonuses, sick days or cover." },
++			],
++			method: [
++				"The total is salaries, cleaner visits and household costs, plus the reserve percentage you choose.",
++				"The yearly figure is the monthly total × 12.",
++				"The 10% reserve is a planning example, not a rule. Set it to 0 to leave it out.",
++			],
++			faqs: [
++				{ question: "What costs do families forget when hiring domestic help?", answer: "Meals, transport, cleaning supplies, holiday bonuses and cover for rest days or illness. Add them here before you agree a salary so the arrangement stays affordable." },
++				{ question: "How can I lower the cost without cutting pay?", answer: "Match the schedule to the work. A few planned visits a week may be enough for a small home. Compare both options with our part-time and full-time tool." },
++			],
++		},
++		am: {
++			name: "ወርሃዊ የቤት ውስጥ እገዛ ወጪ ማስያ",
++			title: "ወርሃዊ የቤት ውስጥ እገዛ ወጪ ማስያ",
++			h1: "ወርሃዊ የቤት ውስጥ እገዛ ወጪ ማስያ",
++			description: "የቤት ሰራተኛ፣ የሞግዚት፣ የምግብ አብሳይና የጽዳት ወጪን ከምግብ፣ ከትራንስፖርትና ከጽዳት ዕቃ ጋር ደምረው ወርሃዊ በጀትዎን ያቅዱ።",
++			intro: "ደሞዝ የወጪው አንድ ክፍል ብቻ ነው። በቤትዎ የሚያግዙትን ሁሉ፣ ከዚያ ምግብ፣ ትራንስፖርት፣ የጽዳት ዕቃና ለበዓል ወይም ለተተኪ የሚሆን መጠባበቂያ ይጨምሩ።",
++			fields: [
++				etb("housemaid", "የቤት ሰራተኛ ደሞዝ በወር", P.housemaidMonth, "ከአንድ ማስታወቂያ የተወሰደ ምሳሌ ነው። የራስዎን ያስገቡ።"),
++				etb("nanny", "የሞግዚት ደሞዝ በወር", 0),
++				etb("cook", "የምግብ አብሳይ ደሞዝ በወር", 0),
++				count("visits", "በወር የጽዳት ጉብኝት ብዛት", 0, 31),
++				etb("visitCost", "የአንድ ጽዳት ዋጋ", P.standardVisit),
++				etb("meals", "የሰራተኞች ምግብ በወር", 0),
++				etb("transport", "የሰራተኞች ትራንስፖርት በወር", 0),
++				etb("supplies", "የጽዳት ዕቃ በወር", 0),
++				{ id: "reserve", type: "number", label: "መጠባበቂያ", value: 10, min: 0, max: 100, step: 1, unit: "%", help: "ለበዓል ጉርሻ፣ ለህመም ቀን ወይም ለተተኪ።" },
++			],
++			method: [
++				"ድምሩ ደሞዝ፣ የጽዳት ጉብኝትና የቤት ወጪ ሲደመሩ ከመረጡት መጠባበቂያ ጋር ነው።",
++				"ዓመታዊው ወጪ ወርሃዊው ድምር × 12 ነው።",
++				"10% መጠባበቂያው የዕቅድ ምሳሌ እንጂ ደንብ አይደለም። ላለማካተት 0 ያስገቡ።",
++			],
++			faqs: [
++				{ question: "ቤተሰቦች የቤት ሰራተኛ ሲቀጥሩ የሚረሱት ወጪ ምንድን ነው?", answer: "ምግብ፣ ትራንስፖርት፣ የጽዳት ዕቃ፣ የበዓል ጉርሻ እንዲሁም በዕረፍት ወይም በህመም ቀን የሚተካ ሰው ወጪ ናቸው። ደሞዝ ከመስማማትዎ በፊት እዚህ ይጨምሯቸው።" },
++			],
++		},
++	},
++	{
++		slug: "part-time-vs-full-time-maid",
++		calculator: "compare",
++		serviceHref: HOUSEMAID,
++		related: ["housemaid-salary-calculator", "monthly-domestic-help-cost-calculator", "domestic-worker-interview-checklist"],
++		sources: ["che", "zemenHousemaid"],
++		en: {
++			name: "Part-time vs full-time maid",
++			title: "Part-Time vs Full-Time Maid: Cost Comparison",
++			h1: "Part-time or full-time maid: compare the cost",
++			description: "Compare the monthly cost of a part-time maid and a full-time housemaid in Addis Ababa, and find the number of visits where full-time costs the same.",
++			intro: "Enter what each option would cost you. The comparison shows the monthly difference and how many part-time visits add up to one full-time salary.",
++			fields: [
++				etb("visitCost", "Part-time cost per visit", P.standardVisit, "Example: one company's published cleaning visit. An individual worker's day rate may differ."),
++				etb("visitExtras", "Transport or meals per visit", 0),
++				count("visitsPerWeek", "Part-time visits per week", 1, 7),
++				etb("fullSalary", "Full-time pay per month", P.housemaidMonth, "Example from one current listing."),
++				etb("fullExtras", "Full-time meals, transport and allowances per month", 0),
++			],
++			method: [
++				"Part-time cost is the cost per visit × visits per week × 4.33 weeks.",
++				"The break-even figure is the full-time monthly cost divided by the cost of one visit.",
++				"Cost is one factor. Full-time help also covers cooking, laundry and daily tidying that a cleaning visit may not include.",
++			],
++			faqs: [
++				{ question: "When does a part-time maid make more sense?", answer: "When the work fits into a few set visits, such as weekly cleaning or ironing for a small household. If you need help with meals or children most days, compare a full-time arrangement." },
++				{ question: "What is a temelalash housemaid?", answer: "Temelalash (ተመላላሽ) means someone who commutes: the worker comes for agreed hours and goes home, instead of living in your house. It can be part-time or full-time." },
++			],
++		},
++		am: {
++			name: "ተመላላሽ በከፊል ወይስ በሙሉ ጊዜ?",
++			title: "የከፊል ወይስ የሙሉ ጊዜ የቤት ሰራተኛ? የወጪ ንጽጽር",
++			h1: "የከፊል ጊዜ ወይስ የሙሉ ጊዜ የቤት ሰራተኛ፦ ወጪውን ያወዳድሩ",
++			description: "በአዲስ አበባ የከፊል ጊዜ ተመላላሽና የሙሉ ጊዜ የቤት ሰራተኛ ወርሃዊ ወጪን በብር ያወዳድሩ።",
++			intro: "የእያንዳንዱን አማራጭ ወጪ ያስገቡ። ንጽጽሩ የወር ልዩነቱንና ስንት የከፊል ጊዜ ጉብኝት ከአንድ የሙሉ ጊዜ ደሞዝ ጋር እንደሚተካከል ያሳያል።",
++			fields: [
++				etb("visitCost", "የከፊል ጊዜ ክፍያ በአንድ ጊዜ", P.standardVisit, "ምሳሌ፦ አንድ ድርጅት ያሳተመው የጽዳት ዋጋ። የግለሰብ የቀን ክፍያ ሊለይ ይችላል።"),
++				etb("visitExtras", "ትራንስፖርት ወይም ምግብ በአንድ ጊዜ", 0),
++				count("visitsPerWeek", "በሳምንት የጉብኝት ብዛት", 1, 7),
++				etb("fullSalary", "የሙሉ ጊዜ ደሞዝ በወር", P.housemaidMonth, "ከአንድ ማስታወቂያ የተወሰደ ምሳሌ።"),
++				etb("fullExtras", "የሙሉ ጊዜ ምግብ፣ ትራንስፖርትና አበል በወር", 0),
++			],
++			method: [
++				"የከፊል ጊዜ ወጪ የአንድ ጊዜ ክፍያ × በሳምንት የጉብኝት ብዛት × 4.33 ሳምንታት ነው።",
++				"እኩል የሚሆንበት ነጥብ የሙሉ ጊዜ ወርሃዊ ወጪ ለአንድ ጉብኝት ዋጋ ሲካፈል ነው።",
++				"ወጪ ብቸኛው መስፈርት አይደለም። የሙሉ ጊዜ ሰራተኛ ምግብ ማብሰል፣ ልብስ ማጠብና የዕለት ጽዳትን ልትሸፍን ትችላለች።",
++			],
++			faqs: [
++				{ question: "ተመላላሽ የቤት ሰራተኛ ማለት ምን ማለት ነው?", answer: "በተስማሙበት ሰዓት መጥታ ሰርታ ወደ ቤቷ የምትመለስ ሰራተኛ ማለት ነው። በከፊል ወይም በሙሉ ጊዜ ልትሰራ ትችላለች።" },
++				{ question: "የከፊል ጊዜ ሰራተኛ መቼ ይሻላል?", answer: "ስራው በሳምንት በጥቂት ቀናት የሚያልቅ ከሆነ፣ ለምሳሌ ለትንሽ ቤተሰብ ሳምንታዊ ጽዳት ወይም መተኮስ። በየቀኑ የምግብ ወይም የልጅ እንክብካቤ ካስፈለገ የሙሉ ጊዜን ያወዳድሩ።" },
++			],
++		},
++	},
++	{
++		slug: "household-maintenance-cost-estimator",
++		calculator: "maintenance",
++		serviceHref: MAINTENANCE,
++		related: ["home-cleaning-cost-calculator", "monthly-domestic-help-cost-calculator", "moving-into-new-apartment-checklist"],
++		sources: ["zemenIndex", "che"],
++		en: {
++			name: "Household maintenance estimator",
++			title: "Household Maintenance Cost Estimator, Addis Ababa",
++			h1: "Household maintenance cost estimator",
++			description: "Plan a yearly home maintenance budget in birr for electrical, plumbing, handyman, AC and deep cleaning work in Addis Ababa.",
++			intro: "Enter how many jobs you expect in a year and what each one costs. You get a yearly budget and the amount to put aside each month.",
++			fields: [
++				count("electricianJobs", "Electrician jobs per year", 1, 50),
++				etb("electricianCost", "Cost per electrician job", 0),
++				count("plumberJobs", "Plumber jobs per year", 1, 50),
++				etb("plumberCost", "Cost per plumber job", 0, "Enter a quote. Too few providers list prices for a fair example."),
++				count("handymanJobs", "Handyman jobs per year", 1, 50),
++				etb("handymanCost", "Cost per handyman job", 0),
++				count("acJobs", "AC services per year", 0, 50),
++				etb("acCost", "Cost per AC service", 0, "Enter a quote."),
++				count("deepCleanJobs", "Deep cleans per year", 1, 12),
++				etb("deepCleanCost", "Cost per deep clean", P.deepClean),
++				etb("parts", "Parts and materials per year", 0),
++			],
++			method: [
++				"Each line is jobs per year × cost per job. Parts and materials are added at the end.",
++				"Where a cost is already filled in for an electrician or handyman, it is the middle price (median) of current Zemen Service listings. It is shown only when at least five providers list that service.",
++				"Listing prices are usually for a basic job. Emergency work, large repairs and spare parts cost more.",
++			],
++			faqs: [
++				{ question: "How much should I save for home maintenance?", answer: "It depends on the age of the home, its equipment and whether a landlord pays. List the jobs you had last year, price them here and set aside the monthly amount." },
++				{ question: "Who pays for repairs in a rented home?", answer: "That depends on your rental agreement. Check it, and get the landlord's written approval before paying for larger repairs." },
++			],
++		},
++		am: {
++			name: "የቤት ጥገና ወጪ ማስያ",
++			title: "የቤት ጥገና ወጪ ማስያ በአዲስ አበባ",
++			h1: "የቤት ጥገና ወጪ ማስያ",
++			description: "በአዲስ አበባ ለኤሌክትሪክ፣ ለቧንቧ፣ ለአጠቃላይ ጥገና፣ ለኤሲና ለጥልቅ ጽዳት ዓመታዊ በጀትዎን በብር ያቅዱ።",
++			intro: "በዓመት ስንት ስራ እንደሚጠብቁና የእያንዳንዱን ዋጋ ያስገቡ። ዓመታዊ በጀትዎንና በየወሩ ማስቀመጥ ያለብዎትን ያገኛሉ።",
++			fields: [
++				count("electricianJobs", "የኤሌክትሪክ ስራ በዓመት", 1, 50),
++				etb("electricianCost", "የአንድ ኤሌክትሪክ ስራ ዋጋ", 0),
++				count("plumberJobs", "የቧንቧ ስራ በዓመት", 1, 50),
++				etb("plumberCost", "የአንድ ቧንቧ ስራ ዋጋ", 0, "የተነገረዎትን ዋጋ ያስገቡ። ለምሳሌ የሚሆን በቂ መረጃ የለም።"),
++				count("handymanJobs", "አጠቃላይ ጥገና በዓመት", 1, 50),
++				etb("handymanCost", "የአንድ አጠቃላይ ጥገና ዋጋ", 0),
++				count("acJobs", "የኤሲ ሰርቪስ በዓመት", 0, 50),
++				etb("acCost", "የአንድ ኤሲ ሰርቪስ ዋጋ", 0, "የተነገረዎትን ዋጋ ያስገቡ።"),
++				count("deepCleanJobs", "ጥልቅ ጽዳት በዓመት", 1, 12),
++				etb("deepCleanCost", "የአንድ ጥልቅ ጽዳት ዋጋ", P.deepClean),
++				etb("parts", "መለዋወጫና ዕቃ በዓመት", 0),
++			],
++			method: [
++				"እያንዳንዱ መስመር በዓመት የስራ ብዛት × የአንድ ስራ ዋጋ ነው። መለዋወጫ በመጨረሻ ይደመራል።",
++				"ለኤሌክትሪክ ወይም ለአጠቃላይ ጥገና ዋጋ ተሞልቶ ካገኙት፣ በዘመን ሰርቪስ ላይ ያሉ ወቅታዊ ማስታወቂያዎች መካከለኛ ዋጋ ነው። ቢያንስ አምስት አገልግሎት ሰጪዎች ሲኖሩ ብቻ ይታያል።",
++				"የማስታወቂያ ዋጋ ብዙ ጊዜ ለቀላል ስራ ነው። አስቸኳይ ስራ፣ ትልቅ ጥገናና መለዋወጫ የበለጠ ያስከፍላሉ።",
++			],
++			faqs: [
++				{ question: "ለቤት ጥገና ስንት ማስቀመጥ አለብኝ?", answer: "በቤቱ ዕድሜ፣ በዕቃዎቹና አከራይ በሚከፍለው ይወሰናል። ባለፈው ዓመት ያሰሩትን ይዘርዝሩ፣ ዋጋቸውን እዚህ ያስገቡና ወርሃዊውን መጠን ያስቀምጡ።" },
++			],
++		},
++	},
++	{
++		slug: "domestic-worker-interview-checklist",
++		serviceHref: HOUSEMAID,
++		related: ["housemaid-salary-calculator", "part-time-vs-full-time-maid", "monthly-domestic-help-cost-calculator"],
++		sources: [],
++		en: {
++			name: "Domestic worker interview checklist",
++			title: "Housemaid & Nanny Interview Checklist",
++			h1: "Domestic worker interview checklist",
++			description: "Questions to ask a housemaid, nanny or cook before hiring in Ethiopia: identity, experience, duties, pay, rest days and safety. Tick, print or share.",
++			intro: "Use this list to run a fair, complete interview with a housemaid, nanny or cook. Your ticks stay on this device.",
++			checklist: [
++				{ title: "Before you meet", items: ["Write down the tasks, days and hours you need", "Decide whether the role is live-in or live-out", "Set a pay range and what it includes, such as meals or transport", "Agree who else in the family should be present"] },
++				{ title: "Identity and references", items: ["See an original ID, such as a Fayda National ID, and check that the photo and name match", "Confirm the applicant is an adult", "Ask for a previous employer or another reference, and call them", "Ask permission before you copy or keep any document"] },
++				{ title: "Experience", items: ["Which homes or roles have you worked in, and for how long?", "Which tasks do you do well, and which would you like to be shown?", "Which appliances have you used: washing machine, oven, vacuum cleaner?", "What dishes do you cook most often? Any experience with allergies or fasting meals?"] },
++				{ title: "If children are involved", items: ["What ages have you cared for?", "What would you do if a child had a fever, choked or fell?", "Is there a recent medical checkup?", "Plan a supervised trial before any time alone with children"] },
++				{ title: "Terms to agree in writing", items: ["Duties, start date and trial period", "Pay amount, pay day and payment method", "Working hours, weekly rest day and holidays", "Meals, transport and, for live-in roles, a private and safe place to sleep", "Notice period for both sides"] },
++				{ title: "Safety and respect", items: ["Show the gas, electricity and water shut-offs", "Share emergency numbers and the house address", "Say clearly where cameras are, and never place them in private areas", "Leave time for the applicant's own questions"] },
++			],
++			method: ["This is practical guidance, not legal advice.", "Skip personal questions that have nothing to do with the job, such as religion, ethnicity or plans to have children."],
++			faqs: [
++				{ question: "What documents should I check before hiring a housemaid?", answer: "Check an original ID such as a Fayda National ID, and contact at least one reference. For childcare, also ask about a recent medical checkup. Providers on Zemen Service submit an ID and service documents for review before taking jobs." },
++				{ question: "Should I have a written agreement?", answer: "Yes. Even a one-page agreement on duties, pay, hours and rest days prevents most disputes. Give the worker a copy in a language they read." },
++			],
++		},
++		am: {
++			name: "የቤት ሰራተኛ ቃለ መጠይቅ ዝርዝር",
++			title: "የቤት ሰራተኛና የሞግዚት ቃለ መጠይቅ ዝርዝር",
++			h1: "የቤት ሰራተኛ ቃለ መጠይቅ ማረጋገጫ ዝርዝር",
++			description: "የቤት ሰራተኛ፣ ሞግዚት ወይም ምግብ አብሳይ ከመቅጠርዎ በፊት የሚጠይቋቸው ጥያቄዎች፦ መታወቂያ፣ ልምድ፣ ስራ፣ ክፍያ፣ የዕረፍት ቀንና ደህንነት።",
++			intro: "ከቤት ሰራተኛ፣ ከሞግዚት ወይም ከምግብ አብሳይ ጋር ፍትሃዊና የተሟላ ቃለ መጠይቅ ለማድረግ ይህን ዝርዝር ይጠቀሙ። ምልክት ያደረጉት በዚህ ስልክ ወይም ኮምፒውተር ላይ ብቻ ይቀመጣል።",
++			checklist: [
++				{ title: "ከመገናኘትዎ በፊት", items: ["የሚፈልጉትን ስራ፣ ቀንና ሰዓት ይጻፉ", "አዳሪ ወይስ ተመላላሽ እንደሚፈልጉ ይወስኑ", "የክፍያ መጠንና የሚያካትተውን (ምግብ፣ ትራንስፖርት) ይወስኑ", "ከቤተሰብ ማን መገኘት እንዳለበት ይስማሙ"] },
++				{ title: "መታወቂያና ዋቢ", items: ["ዋናውን መታወቂያ (ለምሳሌ ፋይዳ) ይመልከቱ፤ ፎቶና ስሙ መመሳሰሉን ያረጋግጡ", "አመልካቹ ለአካለ መጠን የደረሰ መሆኑን ያረጋግጡ", "የቀድሞ ቀጣሪ ወይም ሌላ ዋቢ ይጠይቁና ይደውሉ", "ሰነድ ከመገልበጥዎ ወይም ከመያዝዎ በፊት ፈቃድ ይጠይቁ"] },
++				{ title: "የስራ ልምድ", items: ["ከዚህ በፊት የት እና ለምን ያህል ጊዜ ሰርተዋል?", "የትኞቹን ስራዎች በደንብ ይሰራሉ? የትኞቹን እንዲያሳዩዎት ይፈልጋሉ?", "የትኞቹን መሳሪያዎች ተጠቅመዋል፦ ልብስ ማጠቢያ፣ ምድጃ፣ ቫኩም?", "ብዙ ጊዜ የሚያበስሉት ምግብ ምንድን ነው? የጾም ምግብ ወይም አለርጂ ላይ ልምድ አለዎት?"] },
++				{ title: "ልጆች ካሉ", items: ["በየትኛው ዕድሜ ያሉ ልጆችን ተንከባክበዋል?", "ልጅ ቢያተኩስ፣ ቢታነቅ ወይም ቢወድቅ ምን ያደርጋሉ?", "በቅርቡ የጤና ምርመራ አድርገዋል?", "ከልጆች ጋር ብቻቸውን ከመተዎ በፊት በክትትል የሙከራ ጊዜ ያዘጋጁ"] },
++				{ title: "በጽሑፍ የሚስማሙባቸው", items: ["የስራ ዝርዝር፣ የሚጀመርበት ቀንና የሙከራ ጊዜ", "የክፍያ መጠን፣ የክፍያ ቀንና መንገድ", "የስራ ሰዓት፣ ሳምንታዊ የዕረፍት ቀንና በዓላት", "ምግብ፣ ትራንስፖርት፤ ለአዳሪ ደግሞ ደህንነቱ የተጠበቀ የግል መኝታ", "ከሁለቱም ወገን የቅድሚያ ማስታወቂያ ጊዜ"] },
++				{ title: "ደህንነትና አክብሮት", items: ["የጋዝ፣ የመብራትና የውሃ መዝጊያዎችን ያሳዩ", "የአደጋ ጊዜ ስልኮችንና የቤቱን አድራሻ ይስጡ", "ካሜራ ያለበትን በግልጽ ይንገሩ፤ በግል ቦታዎች በፍጹም አያስቀምጡ", "ለአመልካቹ ጥያቄዎች ጊዜ ይስጡ"] },
++			],
++			method: ["ይህ ተግባራዊ መመሪያ እንጂ የሕግ ምክር አይደለም።", "ከስራው ጋር ግንኙነት የሌላቸውን እንደ ሃይማኖት፣ ብሔር ወይም የመውለድ ዕቅድ ያሉ የግል ጥያቄዎች ይተዉ።"],
++			faqs: [
++				{ question: "የቤት ሰራተኛ ከመቅጠሬ በፊት ምን ሰነድ ማየት አለብኝ?", answer: "እንደ ፋይዳ ያለ ዋና መታወቂያ ይመልከቱና ቢያንስ አንድ ዋቢ ያነጋግሩ። ለልጅ እንክብካቤ የቅርብ ጊዜ የጤና ምርመራም ይጠይቁ።" },
++			],
++		},
++	},
++	{
++		slug: "moving-into-new-apartment-checklist",
++		serviceHref: MOVING,
++		related: ["home-cleaning-cost-calculator", "household-maintenance-cost-estimator", "carpet-cleaning-cost-calculator"],
++		sources: [],
++		en: {
++			name: "New apartment moving checklist",
++			title: "Moving Into a New Apartment Checklist, Addis Ababa",
++			h1: "Moving into a new apartment checklist",
++			description: "A checklist for moving into an apartment or condominium in Addis Ababa: agreement, water, power, security, cleaning, movers and first-week repairs.",
++			intro: "Work through these steps before you sign, before you move and in your first week. Your ticks stay on this device.",
++			checklist: [
++				{ title: "Before you sign or pay", items: ["Confirm who owns the home and who may rent it out", "Read the agreement: rent, advance payment, deposit, notice and repairs", "Ask about service charges for guards, lift, waste and generator fuel", "Photograph existing damage and send it to the owner", "Check mobile signal and which internet providers reach the building"] },
++				{ title: "Water and power", items: ["Run every tap, shower and toilet, and look for leaks", "Ask how often water is interrupted and check the tank and pump", "Test sockets, lights and the water heater", "Find the breaker box and the main water valve", "Record the meter readings and agree who pays earlier bills"] },
++				{ title: "Safety and security", items: ["Change the locks or lock cylinders", "Check window locks, balcony rails and the main gate", "Ask about guards, visitor rules and emergency exits", "Decide whether you need an intercom, CCTV or smoke alarm"] },
++				{ title: "Before moving day", items: ["Book movers and confirm vehicle size, floor number and lift access", "Ask the building when moving is allowed", "Measure doors, stairs and the lift for large furniture", "Book cleaning while the rooms are still empty", "Pack documents, medicine and valuables to carry yourself"] },
++				{ title: "First week", items: ["Fix leaks, loose sockets and blocked drains", "Have curtain rails, shelves and the TV mounted", "Connect the internet", "Save the numbers of the building manager, guard and a trusted electrician and plumber", "Give your new address to family, school and work"] },
++			],
++			method: ["Rental rules and building procedures differ. Use your agreement as the final word.", "Cleaning is easiest before furniture arrives, so book it first."],
++			faqs: [
++				{ question: "Should I clean before or after moving in?", answer: "Before. Empty rooms are quicker to clean, and cupboards, bathrooms and floors are ready when your furniture arrives." },
++				{ question: "What should I ask movers in Addis Ababa?", answer: "Ask about vehicle size, number of workers, packing materials, stairs, waiting time and who is responsible for damage. Get the full price in writing." },
++			],
++		},
++		am: {
++			name: "ወደ አዲስ አፓርታማ መግቢያ ዝርዝር",
++			title: "ወደ አዲስ አፓርታማ ሲገቡ የሚያረጋግጡት ዝርዝር",
++			h1: "ወደ አዲስ አፓርታማ ሲገቡ የሚያረጋግጡት ዝርዝር",
++			description: "በአዲስ አበባ ወደ አፓርታማ ወይም ኮንዶሚኒየም ሲገቡ፦ ውል፣ ውሃ፣ መብራት፣ ደህንነት፣ ጽዳት፣ ዕቃ ማጓጓዝና የመጀመሪያ ሳምንት ጥገና።",
++			intro: "ከመፈረምዎ በፊት፣ ከመግባትዎ በፊትና በመጀመሪያው ሳምንት እነዚህን ይከተሉ። ምልክት ያደረጉት በዚህ ስልክ ወይም ኮምፒውተር ላይ ብቻ ይቀመጣል።",
++			checklist: [
++				{ title: "ከመፈረምዎ ወይም ከመክፈልዎ በፊት", items: ["የቤቱ ባለቤትና የማከራየት መብት ያለው ማን እንደሆነ ያረጋግጡ", "ውሉን ያንብቡ፦ ኪራይ፣ ቅድመ ክፍያ፣ መያዣ፣ ማስታወቂያና ጥገና", "የጥበቃ፣ የሊፍት፣ የቆሻሻና የጄነሬተር ክፍያ ይጠይቁ", "ያለውን ጉዳት ፎቶ አንስተው ለባለቤቱ ይላኩ", "የስልክ ኔትወርክና ወደ ሕንጻው የሚገባውን ኢንተርኔት ያረጋግጡ"] },
++				{ title: "ውሃና መብራት", items: ["ቧንቧ፣ ሻወርና ሽንት ቤት ሁሉ ከፍተው መፍሰሱን ይመልከቱ", "ውሃ በምን ያህል ጊዜ እንደሚቋረጥ ይጠይቁ፤ ታንከሩንና ፓምፑን ይመልከቱ", "ሶኬት፣ አምፖልና የውሃ ማሞቂያ ይሞክሩ", "የመብራት መቆጣጠሪያና ዋናውን የውሃ መዝጊያ ይወቁ", "የቆጣሪ ንባብ ይመዝግቡና የቀድሞ ዕዳ ማን እንደሚከፍል ይስማሙ"] },
++				{ title: "ደህንነት", items: ["ቁልፎችን ይቀይሩ", "የመስኮት መዝጊያ፣ የበረንዳ መደገፊያና ዋናውን በር ይመልከቱ", "ስለ ጥበቃ፣ ስለ እንግዳና ስለ አደጋ ጊዜ መውጫ ይጠይቁ", "ኢንተርኮም፣ ካሜራ ወይም የጭስ ማንቂያ እንደሚያስፈልግዎ ይወስኑ"] },
++				{ title: "ዕቃ ከሚጓጓዝበት ቀን በፊት", items: ["የዕቃ ማጓጓዣ ይዘዙ፤ የመኪና መጠን፣ ፎቅና ሊፍት ያረጋግጡ", "ዕቃ ማስገባት የሚፈቀድበትን ሰዓት ይጠይቁ", "ለትልልቅ ዕቃዎች በር፣ ደረጃና ሊፍት ይለኩ", "ክፍሎቹ ባዶ እያሉ ጽዳት ይዘዙ", "ሰነድ፣ መድኃኒትና ውድ ዕቃ ለብቻ ይያዙ"] },
++				{ title: "የመጀመሪያ ሳምንት", items: ["የሚያፈስ ቧንቧ፣ የላላ ሶኬትና የተዘጋ ፍሳሽ ያስጠግኑ", "የመጋረጃ ብረት፣ መደርደሪያና ቲቪ ያስሰቅሉ", "ኢንተርኔት ያስገቡ", "የሕንጻ አስተዳዳሪ፣ የጥበቃ፣ የኤሌክትሪክና የቧንቧ ባለሙያ ስልክ ይያዙ", "አዲሱን አድራሻ ለቤተሰብ፣ ለትምህርት ቤትና ለስራ ቦታ ያሳውቁ"] },
++			],
++			method: ["የኪራይና የሕንጻ ደንቦች ይለያያሉ። የመጨረሻው መመሪያ ውልዎ ነው።", "ዕቃ ከመግባቱ በፊት ማጽዳት ስለሚቀል ጽዳቱን አስቀድመው ይዘዙ።"],
++			faqs: [
++				{ question: "ጽዳቱ ከመግባቴ በፊት ይሻላል ወይስ በኋላ?", answer: "በፊት ይሻላል። ባዶ ክፍል ቶሎ ይጸዳል፤ ዕቃዎ ሲመጣም ቁም ሳጥን፣ መታጠቢያ ቤትና ወለል ዝግጁ ይሆናሉ።" },
++			],
++		},
++	},
++];
++
++export function getTool(slug: string): ToolDefinition | null {
++	return TOOLS.find((tool) => tool.slug === slug) ?? null;
++}
++
++export function toolPath(locale: ToolLocale, slug?: string): string {
++	const base = locale === "am" ? "/am/tools" : "/tools";
++	return slug ? `${base}/${slug}` : base;
++}
++
++/** Tools worth linking from a service page, matched by its booking URL. */
++export function toolsForService(path: string): ToolDefinition[] {
++	const extra: Record<string, string[]> = {
++		[HOUSEMAID]: ["housemaid-salary-calculator", "part-time-vs-full-time-maid", "domestic-worker-interview-checklist"],
++		[NANNY]: ["domestic-worker-interview-checklist", "monthly-domestic-help-cost-calculator"],
++		[CLEANING]: ["home-cleaning-cost-calculator", "part-time-vs-full-time-maid"],
++		"/services/domestic-help/deep-cleaning": ["home-cleaning-cost-calculator"],
++		[SOFA]: ["sofa-cleaning-cost-calculator", "carpet-cleaning-cost-calculator"],
++		[MOVING]: ["moving-into-new-apartment-checklist"],
++		"/services/logistics/home-equipment-packing-and-moving": ["moving-into-new-apartment-checklist"],
++		"/services/maintenance/plumber": ["household-maintenance-cost-estimator"],
++		"/services/maintenance/electrician": ["household-maintenance-cost-estimator"],
++		"/services/maintenance/general-handyman": ["household-maintenance-cost-estimator"],
++		"/services/maintenance/ac-repair-and-service": ["household-maintenance-cost-estimator"],
++	};
++	return (extra[path] ?? []).flatMap((slug) => getTool(slug) ?? []);
++}
+diff --git a/lib/tools/live-prices.ts b/lib/tools/live-prices.ts
+new file mode 100644
+index 0000000..8a68cca
+--- /dev/null
++++ b/lib/tools/live-prices.ts
+@@ -0,0 +1,40 @@
++import { buildPriceIndex, type PriceGroup } from "@/lib/tools/price-index";
++import {
++	fetchAllPublicSubCategories,
++	fetchPublicPriceRows,
++} from "@/services/catalog/publicCatalog";
++
++export type NamedPriceGroup = PriceGroup & { name: string; href: string };
++
++/** Price groups from live listings, with each service's name and page. */
++export async function fetchPriceIndex(): Promise<NamedPriceGroup[]> {
++	const [rows, subcategories] = await Promise.all([
++		fetchPublicPriceRows(),
++		fetchAllPublicSubCategories(),
++	]);
++	const byId = new Map(subcategories.map((sub) => [sub.id, sub]));
++	return buildPriceIndex(rows).flatMap((group) => {
++		const sub = byId.get(group.subCategoryId);
++		return sub
++			? [{ ...group, name: sub.subCategoryName, href: `/services/${sub.categorySlug}/${sub.slug}` }]
++			: [];
++	});
++}
++
++/** Median job prices that pre-fill the maintenance estimator. */
++export async function fetchMaintenanceDefaults(): Promise<Record<string, number>> {
++	const fields: Record<string, string> = {
++		electrician: "electricianCost",
++		"general-handyman": "handymanCost",
++	};
++	const groups = await fetchPriceIndex().catch((error) => {
++		console.error("fetchMaintenanceDefaults", error);
++		return [];
++	});
++	return Object.fromEntries(
++		groups.flatMap((group) => {
++			const field = fields[group.href.split("/").at(-1) ?? ""];
++			return field && !group.interval ? [[field, Math.round(group.median)]] : [];
++		}),
++	);
++}
+diff --git a/lib/tools/metadata.ts b/lib/tools/metadata.ts
+new file mode 100644
+index 0000000..69828fc
+--- /dev/null
++++ b/lib/tools/metadata.ts
+@@ -0,0 +1,34 @@
++import type { Metadata } from "next";
++
++import { buildPageMetadata } from "@/lib/seo-services";
++import { toolPath } from "@/lib/tools/content";
++import type { ToolLocale } from "@/lib/tools/types";
++
++/** Page metadata with reciprocal en/am alternates (both pages are full translations). */
++export function buildToolMetadata(input: {
++	locale: ToolLocale;
++	slug?: string;
++	title: string;
++	description: string;
++}): Metadata {
++	const metadata = buildPageMetadata({
++		title: input.title,
++		description: input.description,
++		path: toolPath(input.locale, input.slug),
++	});
++	return {
++		...metadata,
++		alternates: {
++			canonical: toolPath(input.locale, input.slug),
++			languages: {
++				en: toolPath("en", input.slug),
++				am: toolPath("am", input.slug),
++				"x-default": toolPath("en", input.slug),
++			},
++		},
++		openGraph: {
++			...metadata.openGraph,
++			locale: input.locale === "am" ? "am_ET" : "en_ET",
++		},
++	};
++}
+diff --git a/lib/tools/price-index.ts b/lib/tools/price-index.ts
+new file mode 100644
+index 0000000..3e9300f
+--- /dev/null
++++ b/lib/tools/price-index.ts
+@@ -0,0 +1,58 @@
++/** Aggregates public listing prices. Small groups are suppressed, never shown. */
++
++export const MIN_PROVIDERS = 5;
++
++export type PriceRow = {
++	subCategoryId: string;
++	providerId: string;
++	price: number;
++	interval: string | null;
++};
++
++export type PriceGroup = {
++	subCategoryId: string;
++	interval: string | null;
++	listings: number;
++	providers: number;
++	lowerQuartile: number;
++	median: number;
++	upperQuartile: number;
++};
++
++/** Linear-interpolated quantile of an ascending list. */
++export function quantile(sorted: number[], q: number): number {
++	if (!sorted.length) return Number.NaN;
++	const position = (sorted.length - 1) * q;
++	const low = Math.floor(position);
++	const high = Math.ceil(position);
++	return sorted[low] + (sorted[high] - sorted[low]) * (position - low);
++}
++
++/**
++ * One group per service and billing interval. A group needs listings from at
++ * least `MIN_PROVIDERS` different providers, so no row can describe one person.
++ */
++export function buildPriceIndex(rows: PriceRow[], minProviders = MIN_PROVIDERS): PriceGroup[] {
++	const groups = new Map<string, PriceRow[]>();
++	for (const row of rows) {
++		const key = `${row.subCategoryId}|${row.interval ?? ""}`;
++		const group = groups.get(key);
++		if (group) group.push(row);
++		else groups.set(key, [row]);
++	}
++	return [...groups.values()]
++		.map((group) => {
++			const prices = group.map((row) => row.price).sort((a, b) => a - b);
++			return {
++				subCategoryId: group[0].subCategoryId,
++				interval: group[0].interval,
++				listings: group.length,
++				providers: new Set(group.map((row) => row.providerId)).size,
++				lowerQuartile: quantile(prices, 0.25),
++				median: quantile(prices, 0.5),
++				upperQuartile: quantile(prices, 0.75),
++			};
++		})
++		.filter((group) => group.providers >= minProviders)
++		.sort((a, b) => b.listings - a.listings);
++}
+diff --git a/lib/tools/types.ts b/lib/tools/types.ts
+new file mode 100644
+index 0000000..0d86208
+--- /dev/null
++++ b/lib/tools/types.ts
+@@ -0,0 +1,41 @@
++import type { CalculatorId } from "@/lib/tools/calculate";
++
++export type ToolLocale = "en" | "am";
++
++export type ToolField = {
++	id: string;
++	label: string;
++	help?: string;
++} & (
++	| { type: "number"; value: number; min?: number; max?: number; step?: number; unit?: string }
++	| { type: "select"; value: string; options: { value: string; label: string }[] }
++);
++
++export type ChecklistSection = { title: string; items: string[] };
++
++export type ToolCopy = {
++	/** Short name for cards, breadcrumbs and links. */
++	name: string;
++	title: string;
++	h1: string;
++	description: string;
++	intro: string;
++	/** How the result is worked out, and what it leaves out. */
++	method: string[];
++	faqs: { question: string; answer: string }[];
++	fields?: ToolField[];
++	checklist?: ChecklistSection[];
++};
++
++export type ToolSourceId = "che" | "sameclean" | "zemenHousemaid" | "zemenCarpet" | "zemenIndex";
++
++export type ToolDefinition = {
++	slug: string;
++	calculator?: CalculatorId;
++	/** Service page the booking button opens. */
++	serviceHref: string;
++	related: string[];
++	sources: ToolSourceId[];
++	en: ToolCopy;
++	am: ToolCopy;
++};
+diff --git a/next.config.ts b/next.config.ts
+index 01c6585..5c6da57 100644
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -70,6 +70,15 @@ const LEGACY_SERVICE_REDIRECTS: [string, string][] = [
+ 	["/sofa-cleaning", "/services/domestic-help/sofa-and-carpet-cleaning"],
+ 	["/carpet-cleaning", "/services/domestic-help/sofa-and-carpet-cleaning"],
+ 	["/sofa-and-carpet-cleaning", "/services/domestic-help/sofa-and-carpet-cleaning"],
++	// Pages of the first site, still in Google's index on the www host.
++	["/terms-of-service", "/legal/terms"],
++	["/privacy-policy", "/legal/privacy"],
++	["/terms", "/legal/terms"],
++	["/privacy", "/legal/privacy"],
++	["/about-us", "/about"],
++	["/contact-us", "/contact"],
++	["/support", "/contact"],
++	["/housemaid-salary", "/tools/housemaid-salary-calculator"],
+ 	["/ev-charger", "/services/technical/ev-service"],
+ 	["/ev-charger-installation", "/services/technical/ev-service"],
+ ];
+@@ -78,6 +87,7 @@ const nextConfig: NextConfig = {
+ 	// Vercel injects an adapter that skips next-server.js.nft.json; standalone
+ 	// still requires it on Next 16.3 → ENOENT. Vercel ignores standalone anyway.
+ 	output: process.env.VERCEL ? undefined : "standalone",
++	poweredByHeader: false,
+ 	allowedDevOrigins: ["127.0.0.1", "localhost"],
+ 	async redirects() {
+ 		return [
+diff --git a/services/catalog/publicCatalog.ts b/services/catalog/publicCatalog.ts
+index 0a76c3e..3fdf042 100644
+--- a/services/catalog/publicCatalog.ts
++++ b/services/catalog/publicCatalog.ts
+@@ -37,6 +37,35 @@ const VIRTUAL_SUBCATEGORIES: {
+ 	},
+ ];
+ 
++/**
++ * Internal test listings ("Maid - test", "Testing Catering service") that were
++ * approved in the live catalog. The patterns only match names that end in
++ * "- test" or start with "Testing", so real services such as "Electrical
++ * testing" stay visible.
++ */
++export function isTestListing(serviceName: string | null | undefined): boolean {
++	const name = (serviceName ?? "").trim();
++	return /[-–]\s*test$/i.test(name) || /^test(ing)?\b/i.test(name);
++}
++
++/** Removes the back-office note that admins' listings carry in the description. */
++export function publicDescription(description: string | null): string | null {
++	if (!description) return description;
++	return description.replace(/^\s*\[Admin[^\]]*\][^—\n]*—\s*/i, "");
++}
++
++/** Listings as visitors should see them, capped after test rows are removed. */
++function toPublicListings(rows: unknown[] | null, limit: number): ProviderService[] {
++	return (rows ?? [])
++		.map((row) => mapServiceRow(row as Record<string, unknown>))
++		.filter((listing) => !listing.archived && !isTestListing(listing.serviceName))
++		.map((listing) => ({ ...listing, description: publicDescription(listing.description) }))
++		.slice(0, limit);
++}
++
++/** Extra rows to read so a page stays full after hidden listings are dropped. */
++const HIDDEN_LISTING_MARGIN = 20;
++
+ export async function fetchPublicCategories(): Promise<PublicCategory[]> {
+ 	const { data, error } = await getPublicSupabase()
+ 		.from("category")
+@@ -198,7 +227,7 @@ export async function fetchPublicListingDates(): Promise<PublicListingDates> {
+ 	for (let from = 0; from < 20_000; from += pageSize) {
+ 		const { data, error } = await getPublicSupabase()
+ 			.from("service")
+-			.select("categoryId, subCategoryId, createdAt")
++			.select("categoryId, subCategoryId, createdAt, serviceName")
+ 			.eq("status", true)
+ 			.eq("approved", true)
+ 			.order("createdAt", { ascending: false })
+@@ -208,6 +237,7 @@ export async function fetchPublicListingDates(): Promise<PublicListingDates> {
+ 			break;
+ 		}
+ 		for (const row of (data ?? []) as Record<string, unknown>[]) {
++			if (isTestListing(row.serviceName == null ? null : String(row.serviceName))) continue;
+ 			const created = row.createdAt ? new Date(String(row.createdAt)) : null;
+ 			if (!created || Number.isNaN(created.getTime())) continue;
+ 			// Rows arrive newest first, so the first date seen per key is the max.
+@@ -237,16 +267,14 @@ export async function fetchPublicServicesByCategory(
+ 		.eq("approved", true)
+ 		.eq("categoryId", categoryId)
+ 		.order("createdAt", { ascending: false })
+-		.limit(limit);
++		.limit(limit + HIDDEN_LISTING_MARGIN);
+ 
+ 	if (error) {
+ 		console.error("fetchPublicServicesByCategory", error);
+ 		return [];
+ 	}
+ 
+-	return (data ?? []).map((row) =>
+-		mapServiceRow(row as Record<string, unknown>),
+-	);
++	return toPublicListings(data, limit);
+ }
+ 
+ /** Listings for a subcategory page, filtering the source for virtual ones. */
+@@ -280,16 +308,14 @@ export async function fetchPublicServicesBySubCategory(
+ 		.eq("approved", true)
+ 		.eq("subCategoryId", subCategoryId)
+ 		.order("createdAt", { ascending: false })
+-		.limit(limit);
++		.limit(limit + HIDDEN_LISTING_MARGIN);
+ 
+ 	if (error) {
+ 		console.error("fetchPublicServicesBySubCategory", error);
+ 		return [];
+ 	}
+ 
+-	return (data ?? []).map((row) =>
+-		mapServiceRow(row as Record<string, unknown>),
+-	);
++	return toPublicListings(data, limit);
+ }
+ 
+ export async function fetchPublicFeaturedServices(
+@@ -301,14 +327,52 @@ export async function fetchPublicFeaturedServices(
+ 		.eq("status", true)
+ 		.eq("approved", true)
+ 		.order("createdAt", { ascending: false })
+-		.limit(limit);
++		.limit(limit + HIDDEN_LISTING_MARGIN);
+ 
+ 	if (error) {
+ 		console.error("fetchPublicFeaturedServices", error);
+ 		return [];
+ 	}
+ 
+-	return (data ?? []).map((row) =>
+-		mapServiceRow(row as Record<string, unknown>),
+-	);
++	return toPublicListings(data, limit);
++}
++
++export type PublicPriceRow = {
++	subCategoryId: string;
++	providerId: string;
++	price: number;
++	/** "MONTH" for monthly listings, null for one-off jobs. */
++	interval: string | null;
++};
++
++/** Every visible listing price, for the price index. No names or contact data. */
++export async function fetchPublicPriceRows(): Promise<PublicPriceRow[]> {
++	const rows: PublicPriceRow[] = [];
++	const pageSize = 1000;
++	for (let from = 0; from < 20_000; from += pageSize) {
++		const { data, error } = await getPublicSupabase()
++			.from("service")
++			.select("subCategoryId, provider_id, serviceName, price, isArchived, pricing_type, billing_interval")
++			.eq("status", true)
++			.eq("approved", true)
++			.order("id", { ascending: true })
++			.range(from, from + pageSize - 1);
++		if (error) throw new Error(`fetchPublicPriceRows: ${error.message}`);
++		for (const row of (data ?? []) as Record<string, unknown>[]) {
++			const price = Number(String(row.price ?? "").replace(/[^0-9.]/g, ""));
++			if (row.isArchived === true || isTestListing(String(row.serviceName ?? ""))) continue;
++			if (!row.subCategoryId || !row.provider_id || !Number.isFinite(price) || price <= 0) continue;
++			rows.push({
++				subCategoryId: String(row.subCategoryId),
++				providerId: String(row.provider_id),
++				price,
++				interval:
++					String(row.pricing_type ?? "").toUpperCase() === "RECURRING"
++						? String(row.billing_interval ?? "").toUpperCase() || null
++						: null,
++			});
++		}
++		if (!data || data.length < pageSize) break;
++	}
++	return rows;
+ }
+diff --git a/tests/unit/public-routes.test.ts b/tests/unit/public-routes.test.ts
+new file mode 100644
+index 0000000..913a13c
+--- /dev/null
++++ b/tests/unit/public-routes.test.ts
+@@ -0,0 +1,27 @@
++import { describe, expect, it, vi } from "vitest";
++
++vi.mock("@/services/blog/publicBlog", () => ({
++	fetchPublishedBlogSlugs: async () => [{ slug: "post", updatedAt: "2026-12-01" }],
++}));
++vi.mock("@/services/catalog/publicCatalog", () => ({
++	fetchPublicCategories: async () => [{ id: "c", slug: "domestic-help" }],
++	fetchPublicListingDates: async () => ({ latest: null, byCategoryId: new Map(), bySubCategoryId: new Map() }),
++	fetchAllPublicSubCategories: async () => [],
++}));
++
++import sitemap from "@/app/sitemap";
++import { isPublicSeoPath } from "@/lib/public-routes";
++
++describe("public routes", () => {
++	it("server-renders every page in the sitemap", async () => {
++		const paths = (await sitemap()).map((item) => new URL(item.url).pathname);
++		expect(paths).toContain("/compare/etalem-alternative");
++		expect(paths).toContain("/am/tools/housemaid-salary-calculator");
++		expect(paths.filter((path) => !isPublicSeoPath(path))).toEqual([]);
++	});
++	it("keeps app routes behind the gate", () => {
++		for (const path of ["/", "/service", "/service/bookings", "/provider", "/amount", null]) {
++			expect(isPublicSeoPath(path)).toBe(false);
++		}
++	});
++});
+diff --git a/tests/unit/tools.test.ts b/tests/unit/tools.test.ts
+new file mode 100644
+index 0000000..6ffb7a9
+--- /dev/null
++++ b/tests/unit/tools.test.ts
+@@ -0,0 +1,93 @@
++import { describe, expect, it } from "vitest";
++
++import { calculate } from "@/lib/tools/calculate";
++import { getTool, TOOLS, toolsForService } from "@/lib/tools/content";
++import { buildPriceIndex, quantile } from "@/lib/tools/price-index";
++import { isTestListing, publicDescription } from "@/services/catalog/publicCatalog";
++
++const line = (lines: ReturnType<typeof calculate>, key: string) => lines.find((item) => item.key === key)!;
++
++describe("calculators", () => {
++	it("gives the same monthly pay for equal monthly, daily and hourly rates", () => {
++		const schedule = { days: 6, hours: 8 };
++		expect(line(calculate("salary", { basis: "month", rate: 12000, ...schedule }), "perDay").low).toBeCloseTo(461.54, 2);
++		expect(line(calculate("salary", { basis: "day", rate: 12000 / 26, ...schedule }), "monthlyPay").low).toBeCloseTo(12000);
++		expect(line(calculate("salary", { basis: "hour", rate: 12000 / 208, ...schedule }), "monthlyPay").low).toBeCloseTo(12000);
++	});
++	it("adds extras monthly and the bonus on pay only", () => {
++		const lines = calculate("salary", { basis: "month", rate: 10000, days: 6, hours: 8, transport: 1000, meals: 500, bonus: 1 });
++		expect(line(lines, "monthlyTotal").low).toBe(11500);
++		expect(line(lines, "yearlyTotal").low).toBe(11500 * 12 + 10000);
++	});
++	it("prefers the visitor's quote over published prices", () => {
++		expect(line(calculate("cleaning", { type: "deep", quote: 0, visits: 2 }), "monthlyTotal").low).toBe(12000);
++		expect(line(calculate("cleaning", { type: "deep", quote: 4000, visits: 2 }), "monthlyTotal").low).toBe(8000);
++		expect(line(calculate("sofa", { pieces: 2, quote: 0, extra: 500 }), "jobTotal")).toMatchObject({ low: 7500, high: 9500 });
++		expect(line(calculate("sofa", { pieces: 2, quote: 3000 }), "jobTotal")).not.toHaveProperty("high");
++	});
++	it("prices carpets by area and applies a minimum charge", () => {
++		expect(line(calculate("carpet", { length: 3, width: 4, count: 1 }), "jobTotal")).toMatchObject({ low: 1800, high: 2400 });
++		expect(line(calculate("carpet", { length: 1, width: 1, count: 1, minimum: 500 }), "jobTotal")).toMatchObject({ low: 500, high: 500 });
++		expect(line(calculate("carpet", { length: 0, width: 4, count: 1, minimum: 500 }), "jobTotal").low).toBe(0);
++	});
++	it("survives empty and negative input", () => {
++		for (const tool of TOOLS) {
++			if (!tool.calculator) continue;
++			for (const result of calculate(tool.calculator, { rate: -5, visitCost: "" })) {
++				expect(Number.isFinite(result.low)).toBe(true);
++				expect(result.low).toBeGreaterThanOrEqual(0);
++			}
++		}
++	});
++});
++
++describe("tool content", () => {
++	it("keeps the English and Amharic versions in step", () => {
++		for (const tool of TOOLS) {
++			expect(tool.am.fields?.map((field) => [field.id, field.value])).toEqual(tool.en.fields?.map((field) => [field.id, field.value]));
++			expect(tool.am.checklist?.map((section) => section.items.length)).toEqual(tool.en.checklist?.map((section) => section.items.length));
++			expect(Boolean(tool.calculator)).toBe(Boolean(tool.en.fields));
++		}
++	});
++	it("only links to tools that exist", () => {
++		for (const tool of TOOLS) for (const slug of tool.related) expect(getTool(slug), slug).not.toBeNull();
++		expect(toolsForService("/services/domestic-help/housemaid")).toHaveLength(3);
++	});
++	it("fits search snippets", () => {
++		for (const tool of TOOLS) {
++			expect(tool.en.title.length, tool.slug).toBeLessThanOrEqual(60);
++			expect(tool.en.description.length, tool.slug).toBeLessThanOrEqual(165);
++		}
++	});
++});
++
++describe("price index", () => {
++	const rows = (count: number, providers: number, interval: string | null = null) =>
++		Array.from({ length: count }, (_, i) => ({ subCategoryId: "a", providerId: `p${i % providers}`, price: (i + 1) * 100, interval }));
++
++	it("suppresses groups with fewer than five providers, however many listings", () => {
++		expect(buildPriceIndex(rows(40, 4))).toEqual([]);
++		expect(buildPriceIndex(rows(5, 5))[0]).toMatchObject({ listings: 5, providers: 5, median: 300, lowerQuartile: 200, upperQuartile: 400 });
++	});
++	it("never mixes monthly and one-off prices", () => {
++		expect(buildPriceIndex([...rows(4, 4), ...rows(4, 4, "MONTH")])).toEqual([]);
++	});
++	it("interpolates quantiles", () => {
++		expect(quantile([100, 200], 0.5)).toBe(150);
++	});
++});
++
++describe("public listings", () => {
++	it("hides test rows but keeps real services that mention testing", () => {
++		for (const name of ["Maid - test", "Chef - test", "Cleaning service -test", "CCTV installation- test", "Testing Catering service"]) {
++			expect(isTestListing(name), name).toBe(true);
++		}
++		for (const name of ["Electrical testing", "Latest decor", "Socket test and repair", null]) {
++			expect(isTestListing(name), String(name)).toBe(false);
++		}
++	});
++	it("drops the internal admin note only", () => {
++		expect(publicDescription("[Admin unpaid] added by admin without provider paying — I am a nanny — with care")).toBe("I am a nanny — with care");
++		expect(publicDescription("I am a nanny — with care")).toBe("I am a nanny — with care");
++	});
++});
+-- 
+2.51.0
+

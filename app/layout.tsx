@@ -1,7 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import Script from "next/script";
 
+import { Clarity } from "@/components/analytics/clarity";
 import { GoogleAnalytics } from "@/components/analytics/google-analytics";
 import { OrganizationJsonLd } from "@/components/marketing/json-ld";
 import { AppProviders } from "@/components/providers/app-providers";
@@ -11,6 +12,7 @@ import {
 	buildOpenGraph,
 	buildTwitter,
 	getMetadataBaseUrl,
+	getSiteVerification,
 	SEO_DESCRIPTION,
 	SEO_GEO_META,
 	SEO_KEYWORDS,
@@ -32,6 +34,17 @@ const geistMono = Geist_Mono({
 	subsets: ["latin"],
 });
 
+export const viewport: Viewport = {
+	width: "device-width",
+	initialScale: 1,
+	// Draw under the notch/home indicator; layouts pad with env(safe-area-inset-*).
+	viewportFit: "cover",
+	// Android Chrome: the keyboard shrinks the layout, so fixed bottom bars sit above it.
+	interactiveWidget: "resizes-content",
+	themeColor: "#ffffff",
+	colorScheme: "light",
+};
+
 export const metadata: Metadata = {
 	metadataBase: getMetadataBaseUrl(),
 	title: {
@@ -48,12 +61,7 @@ export const metadata: Metadata = {
 	// No default canonical: pages set their own, so a 404 or app page never
 	// claims to be the home page.
 	other: SEO_GEO_META,
-	verification: {
-		google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || undefined,
-		other: process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION
-			? { "msvalidate.01": process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION }
-			: undefined,
-	},
+	verification: getSiteVerification(),
 	openGraph: buildOpenGraph({
 		title: SEO_TITLE_DEFAULT,
 		description: SEO_OG_DESCRIPTION,
@@ -97,6 +105,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
 				>{`document.documentElement.classList.remove('dark');try{localStorage.setItem('zemen.theme','light')}catch(e){}`}</Script>
 				<OrganizationJsonLd />
 				<GoogleAnalytics />
+				<Clarity />
 				<ReduxProvider>
 					<AppProviders>{children}</AppProviders>
 				</ReduxProvider>

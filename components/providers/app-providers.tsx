@@ -18,6 +18,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
 					<RecurringCycleScan />
 					<WebPushSync />
 					{children}
+					<Toaster />
 				</AppGate>
 				*/}
 				<RecurringCycleScan />

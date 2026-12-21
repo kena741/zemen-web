@@ -39,6 +39,54 @@ Set the remaining variables as runtime variables. In particular,
 `SUPABASE_SERVICE_ROLE_KEY` is runtime-only and must not be a build-time
 variable. Trigger a new deployment after changing build-time values.
 
+## Bing Webmaster Tools and IndexNow
+
+### Site verification
+
+The root layout renders `<meta name="msvalidate.01">` from
+`BING_SITE_VERIFICATION` (falling back to `NEXT_PUBLIC_BING_SITE_VERIFICATION`)
+and `google-site-verification` from `GOOGLE_SITE_VERIFICATION` (falling back to
+`NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`). Static pages are prerendered, so in
+Coolify set them as build-time **and** runtime variables, then redeploy.
+
+### IndexNow
+
+- `INDEXNOW_KEY` (runtime): 8-128 characters of `a-z A-Z 0-9 -`, e.g.
+  `openssl rand -hex 16`. The key is public by design: `proxy.ts` serves it at
+  `https://zemenservice.com/<INDEXNOW_KEY>.txt`. Empty = IndexNow off.
+- `INDEXNOW_WEBHOOK_SECRET` (runtime): bearer token for `POST /api/indexnow`,
+  e.g. `openssl rand -hex 32`. Empty = endpoint returns 503.
+- `INDEXNOW_DRY_RUN=1` logs instead of submitting. Development builds never
+  submit. Use it whenever you run `next start` locally with a key set.
+
+`lib/indexnow.ts` (`submitToIndexNow`) normalizes URLs to the canonical origin,
+keeps only public marketing pages (the sitemap's set), dedupes, skips URLs
+already submitted with the same last-modified date (or in the last 10 minutes
+when there is none), batches 10,000 URLs per request and logs every response.
+
+Public content is edited outside this app (blog and catalog in
+lolelink-admin, provider listings straight to Supabase), so submissions are
+driven by **Supabase database webhooks**. In Supabase: Database → Webhooks →
+Create, once per table `blog_post`, `category`, `sub_category` and `service`:
+
+- Events: Insert, Update, Delete
+- Type: HTTP Request, `POST https://zemenservice.com/api/indexnow`
+- HTTP header: `Authorization: Bearer <INDEXNOW_WEBHOOK_SECRET>`
+
+`lib/indexnow-changes.ts` maps each change to the pages it affects and ignores
+drafts, hidden listings and updates that only touch fields the pages do not
+show (views, likes, reviews). Code-only changes (page copy, videos) ship with a
+deploy; submit those by hand:
+
+```bash
+curl -X POST https://zemenservice.com/api/indexnow \
+  -H "Authorization: Bearer $INDEXNOW_WEBHOOK_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"urls": ["/about", "/services/maintenance/electrician"]}'
+```
+
+Add `"dryRun": true` to see what would be sent without calling IndexNow.
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

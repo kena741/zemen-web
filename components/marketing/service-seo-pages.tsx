@@ -2,7 +2,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRightIcon, CheckIcon } from "lucide-react";
 
+import { BookingConfidence } from "@/components/marketing/booking-confidence";
 import { MarketingBreadcrumbs } from "@/components/marketing/breadcrumbs";
+import { GuestListingCard } from "@/components/marketing/guest-listing-card";
 import { MarketingShell } from "@/components/marketing/site-chrome";
 import {
 	breadcrumbJsonLd,
@@ -18,6 +20,7 @@ import {
 import { buttonVariants } from "@/components/ui/button";
 import { BRAND_NAME } from "@/lib/brand";
 import { OFFICE, SHORT_CODE, WHATSAPP_URL } from "@/lib/marketing";
+import { toolPath, toolsForService } from "@/lib/tools/content";
 import { pricePackages, type CategorySeoCopy } from "@/lib/seo-services";
 import { cn } from "@/lib/utils";
 import type {
@@ -27,11 +30,14 @@ import type {
 import type { ProviderService } from "@/services/services/types";
 import { formatAmount } from "@/services/bookings/types";
 
+/** Phone bar on service pages jumps to the bookable listings. */
+const LISTINGS_CTA = { label: "Book now", href: "#listings" };
+
 function BookingCta({ className }: { className?: string }) {
 	return (
 		<div className={cn("flex flex-wrap gap-3", className)}>
 			<Link
-				href="/login?mode=service"
+				href="#categories"
 				className={cn(buttonVariants({ size: "lg" }), "h-11 rounded-full px-6")}
 			>
 				Book with {BRAND_NAME}
@@ -121,13 +127,39 @@ function listingPhotoMedia(
 		: null;
 }
 
+/** Calculators and checklists that help with the service on this page. */
+function RelatedTools({ path }: { path: string }) {
+	const tools = toolsForService(path);
+	if (!tools.length) return null;
+	return (
+		<section className="border-t border-primary/8 bg-white py-12 sm:py-14">
+			<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+				<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">Plan before you book</h2>
+				<ul className="mt-4 divide-y divide-black/10 border-y border-black/10">
+					{tools.map((tool) => (
+						<li key={tool.slug}>
+							<Link href={toolPath("en", tool.slug)} className="group flex items-start justify-between gap-4 py-4">
+								<span>
+									<span className="block font-semibold text-[#0f1a0c] group-hover:text-primary group-hover:underline">{tool.en.name}</span>
+									<span className="mt-1 block text-[15px] leading-relaxed text-[#3d5240]">{tool.en.description}</span>
+								</span>
+								<ArrowRightIcon className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
+							</Link>
+						</li>
+					))}
+				</ul>
+			</div>
+		</section>
+	);
+}
+
 export function ServicesHubView({
 	categories,
 }: {
 	categories: PublicCategory[];
 }) {
 	const crumbs = [
-		{ label: "Home", href: "/" },
+		{ label: "Home", href: "/home" },
 		{ label: "Services" },
 	];
 
@@ -140,7 +172,7 @@ export function ServicesHubView({
 				])}
 			/>
 			<section className="bg-[#eef5ea] py-12 sm:py-16">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<MarketingBreadcrumbs items={crumbs} />
 					<h1 className="mt-4 max-w-3xl text-[clamp(1.85rem,4vw,2.75rem)] font-bold tracking-tight text-[#0f1a0c]">
 						Premium Home Services in Addis Ababa
@@ -154,8 +186,8 @@ export function ServicesHubView({
 				</div>
 			</section>
 
-			<section className="bg-white py-12 sm:py-14">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+			<section id="categories" className="scroll-mt-20 bg-white py-12 sm:py-14">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 						Service categories
 					</h2>
@@ -245,14 +277,14 @@ export function ServiceCategoryView({
 }) {
 	const path = `/services/${category.slug}`;
 	const crumbs = [
-		{ label: "Home", href: "/" },
+		{ label: "Home", href: "/home" },
 		{ label: "Services", href: "/services" },
 		{ label: category.categoryName },
 	];
 	const faqSchema = faqJsonLd(copy.faqs);
 
 	return (
-		<MarketingShell active="services">
+		<MarketingShell active="services" mobileCta={LISTINGS_CTA}>
 			<JsonLd
 				data={breadcrumbJsonLd([
 					{ name: "Home", path: "/home" },
@@ -288,7 +320,7 @@ export function ServiceCategoryView({
 
 			{subcategories.length > 0 ? (
 				<section className="border-b border-primary/8 bg-white py-10 sm:py-12">
-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
+					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 							{category.categoryName} specialties
 						</h2>
@@ -314,7 +346,7 @@ export function ServiceCategoryView({
 			) : null}
 
 			<section className="bg-white py-12 sm:py-14">
-				<div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-2">
+				<div className="mx-auto grid max-w-[1200px] gap-10 px-4 sm:px-6 lg:grid-cols-2">
 					<div>
 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 							Services offered
@@ -372,7 +404,7 @@ export function ServiceCategoryView({
 				copy.excludes?.length ||
 				copy.pricingNote) && (
 				<section className="border-t border-primary/8 bg-[#f7faf5] py-10 sm:py-12">
-					<div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-3">
+					<div className="mx-auto grid max-w-[1200px] gap-8 px-4 sm:px-6 lg:grid-cols-3">
 						{copy.includes?.length ? (
 							<div>
 								<h2 className="text-lg font-bold tracking-tight text-[#0f1a0c]">
@@ -421,12 +453,12 @@ export function ServiceCategoryView({
 				id="listings"
 				className="scroll-mt-20 border-y border-primary/8 bg-[#f4f8f1] py-12 sm:py-14"
 			>
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 						Public {category.categoryName.toLowerCase()} listings
 					</h2>
 					<p className="mt-2 max-w-2xl text-sm text-[#52634c]">
-						Approved, active listings in this category. Sign in to book.
+						Approved, active listings in this category, with prices shown before you book. Sign in to book.
 					</p>
 					{services.length === 0 ? (
 						<p className="mt-6 text-sm text-muted-foreground">
@@ -441,49 +473,13 @@ export function ServiceCategoryView({
 							.
 						</p>
 					) : (
-						<ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+						<ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 							{services.map((service) => (
-								<li
-									key={service.id}
-									className="overflow-hidden rounded-2xl bg-white ring-1 ring-black/5"
-								>
-									<div className="relative aspect-[4/3] bg-[#e8f5e3]">
-										{service.serviceImage[0] ? (
-											<Image
-												src={service.serviceImage[0]}
-												alt={
-													service.serviceName
-														? `${service.serviceName} in Addis Ababa`
-														: `${category.categoryName} service`
-												}
-												fill
-												sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-												loading="lazy"
-												quality={65}
-												className="object-cover"
-											/>
-										) : null}
-									</div>
-									<div className="p-4">
-										<p className="font-semibold text-[#0f1a0c]">
-											{service.serviceName || category.categoryName}
-										</p>
-										{service.subCategoryName ? (
-											<p className="mt-0.5 text-xs text-[#52634c]">
-												{service.subCategoryName}
-											</p>
-										) : null}
-										<p className="mt-2 text-sm font-bold tabular-nums text-primary">
-											{formatAmount(service.price)}
-										</p>
-										<Link
-											href="/login?mode=service"
-											className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary"
-										>
-											Sign in to book
-											<ArrowRightIcon className="size-3.5" />
-										</Link>
-									</div>
+								<li key={service.id}>
+									<GuestListingCard
+										service={service}
+										fallbackName={`${category.categoryName} service`}
+									/>
 								</li>
 							))}
 						</ul>
@@ -491,9 +487,11 @@ export function ServiceCategoryView({
 				</div>
 			</section>
 
+			<BookingConfidence />
+
 			{copy.faqs.length > 0 ? (
 				<section className="bg-white py-12 sm:py-14">
-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
+					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 							Frequently asked questions
 						</h2>
@@ -518,7 +516,7 @@ export function ServiceCategoryView({
 
 			{related.length > 0 ? (
 				<section className="border-t border-primary/8 bg-[#eef5ea] py-12 sm:py-14">
-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
+					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 							Related services
 						</h2>
@@ -556,7 +554,7 @@ export function ServiceSubCategoryView({
 }) {
 	const path = `/services/${category.slug}/${subcategory.slug}`;
 	const crumbs = [
-		{ label: "Home", href: "/" },
+		{ label: "Home", href: "/home" },
 		{ label: "Services", href: "/services" },
 		{ label: category.categoryName, href: `/services/${category.slug}` },
 		{ label: subcategory.subCategoryName },
@@ -565,7 +563,7 @@ export function ServiceSubCategoryView({
 	const packages = copy.packages ? pricePackages(copy.packages, services) : [];
 
 	return (
-		<MarketingShell active="services">
+		<MarketingShell active="services" mobileCta={LISTINGS_CTA}>
 			<JsonLd
 				data={breadcrumbJsonLd([
 					{ name: "Home", path: "/home" },
@@ -619,7 +617,7 @@ export function ServiceSubCategoryView({
 			)}
 
 			<section className="bg-white py-12 sm:py-14">
-				<div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-2">
+				<div className="mx-auto grid max-w-[1200px] gap-10 px-4 sm:px-6 lg:grid-cols-2">
 					<div>
 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 							What you can book
@@ -682,7 +680,7 @@ export function ServiceSubCategoryView({
 
 			{packages.length > 0 ? (
 				<section className="border-t border-primary/8 bg-white py-12 sm:py-14">
-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
+					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 							{subcategory.subCategoryName} prices in Addis Ababa
 						</h2>
@@ -721,7 +719,7 @@ export function ServiceSubCategoryView({
 
 			{copy.amharic ? (
 				<section lang="am" className="border-t border-primary/8 bg-[#f7faf5] py-10 sm:py-12">
-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
+					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 						<h2 className="text-xl font-bold tracking-tight text-[#0f1a0c]">
 							{copy.amharic.heading}
 						</h2>
@@ -736,7 +734,7 @@ export function ServiceSubCategoryView({
 				copy.excludes?.length ||
 				copy.pricingNote) && (
 				<section className="border-t border-primary/8 bg-[#f7faf5] py-10 sm:py-12">
-					<div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-3">
+					<div className="mx-auto grid max-w-[1200px] gap-8 px-4 sm:px-6 lg:grid-cols-3">
 						{copy.includes?.length ? (
 							<div>
 								<h2 className="text-lg font-bold tracking-tight text-[#0f1a0c]">
@@ -785,12 +783,12 @@ export function ServiceSubCategoryView({
 				id="listings"
 				className="scroll-mt-20 border-y border-primary/8 bg-[#f4f8f1] py-12 sm:py-14"
 			>
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 						Public {subcategory.subCategoryName.toLowerCase()} listings
 					</h2>
 					<p className="mt-2 max-w-2xl text-sm text-[#52634c]">
-						Approved, active listings in this specialty. Sign in to book.
+						Approved, active listings in this specialty, with prices shown before you book. Sign in to book.
 					</p>
 					{services.length === 0 ? (
 						<p className="mt-6 text-sm text-muted-foreground">
@@ -812,47 +810,13 @@ export function ServiceSubCategoryView({
 							.
 						</p>
 					) : (
-						<ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+						<ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 							{services.map((service) => (
-								<li
-									key={service.id}
-									className="overflow-hidden rounded-2xl bg-white ring-1 ring-black/5"
-								>
-									<div className="relative aspect-[4/3] bg-[#e8f5e3]">
-										{service.serviceImage[0] ? (
-											<Image
-												src={service.serviceImage[0]}
-												alt={
-													service.serviceName
-														? `${service.serviceName} in Addis Ababa`
-														: `${subcategory.subCategoryName} service`
-												}
-												fill
-												sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-												loading="lazy"
-												quality={65}
-												className="object-cover"
-											/>
-										) : null}
-									</div>
-									<div className="p-4">
-										<p className="font-semibold text-[#0f1a0c]">
-											{service.serviceName || subcategory.subCategoryName}
-										</p>
-										<p className="mt-0.5 text-xs text-[#52634c]">
-											{category.categoryName}
-										</p>
-										<p className="mt-2 text-sm font-bold tabular-nums text-primary">
-											{formatAmount(service.price)}
-										</p>
-										<Link
-											href="/login?mode=service"
-											className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary"
-										>
-											Sign in to book
-											<ArrowRightIcon className="size-3.5" />
-										</Link>
-									</div>
+								<li key={service.id}>
+									<GuestListingCard
+										service={service}
+										fallbackName={subcategory.subCategoryName}
+									/>
 								</li>
 							))}
 						</ul>
@@ -860,9 +824,13 @@ export function ServiceSubCategoryView({
 				</div>
 			</section>
 
+			<RelatedTools path={path} />
+
+			<BookingConfidence />
+
 			{copy.faqs.length > 0 ? (
 				<section className="bg-white py-12 sm:py-14">
-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
+					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 							Frequently asked questions
 						</h2>
@@ -885,9 +853,19 @@ export function ServiceSubCategoryView({
 				</section>
 			) : null}
 
+			{category.slug === "domestic-help" && ["housemaid", "cleaning-service", "cooking-service", "babysitting"].includes(subcategory.slug) ? (
+				<section className="border-t border-primary/8 bg-white py-10">
+					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+						<h2 className="text-xl font-bold">Comparing home service options?</h2>
+						<p className="mt-3 text-sm leading-relaxed text-[#3d5240]">See how Zemen Service and Etalem describe their different booking models.</p>
+						<Link href="/compare/etalem-alternative" className="mt-3 inline-block font-semibold text-primary underline underline-offset-4">Compare Zemen Service and Etalem</Link>
+					</div>
+				</section>
+			) : null}
+
 			{relatedSubs.length > 0 ? (
 				<section className="border-t border-primary/8 bg-[#eef5ea] py-12 sm:py-14">
-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
+					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 							More {category.categoryName.toLowerCase()} specialties
 						</h2>
@@ -952,15 +930,14 @@ export function LocationAddisView({
 			<JsonLd
 				data={breadcrumbJsonLd([
 					{ name: "Home", path: "/home" },
-					{ name: "Locations", path: "/locations/addis-ababa" },
 					{ name: "Addis Ababa", path: "/locations/addis-ababa" },
 				])}
 			/>
 			<section className="bg-[#eef5ea] py-12 sm:py-16">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<MarketingBreadcrumbs
 						items={[
-							{ label: "Home", href: "/" },
+							{ label: "Home", href: "/home" },
 							{ label: "Addis Ababa" },
 						]}
 					/>
@@ -976,8 +953,16 @@ export function LocationAddisView({
 				</div>
 			</section>
 
-			<section className="bg-white py-12 sm:py-14">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+			<section className="border-t border-primary/8 bg-white py-10">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+					<h2 className="text-2xl font-bold">Find help in your part of Addis Ababa</h2>
+					<p className="mt-4 max-w-3xl text-[15px] leading-relaxed text-[#3d5240]">Looking for help in Bole, Yeka, Kirkos, Arada, Nifas Silk-Lafto, Akaki Kality or Lemi Kura? Availability depends on the provider, service and schedule. Share your exact location when booking, or call {SHORT_CODE} to check.</p>
+					<p className="mt-4 text-sm"><Link href="/services/domestic-help/housemaid" className="font-semibold text-primary underline underline-offset-4">Explore housemaid services</Link>{" · "}<Link href="/services/domestic-help/cleaning-service" className="font-semibold text-primary underline underline-offset-4">Explore cleaning services</Link>{" · "}<Link href="/research/home-service-prices-addis-ababa" className="font-semibold text-primary underline underline-offset-4">See current prices</Link></p>
+				</div>
+			</section>
+
+			<section id="categories" className="scroll-mt-20 bg-white py-12 sm:py-14">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 						Available service categories
 					</h2>
@@ -1004,7 +989,7 @@ export function LocationAddisView({
 			</section>
 
 			<section className="border-t border-primary/8 bg-white py-12 sm:py-14">
-				<div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-2">
+				<div className="mx-auto grid max-w-[1200px] gap-10 px-4 sm:px-6 lg:grid-cols-2">
 					<div>
 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 							How to book a home service in Addis Ababa
@@ -1062,7 +1047,7 @@ export function LocationAddisView({
 			</section>
 
 			<section className="border-t border-primary/8 bg-[#f4f8f1] py-12 sm:py-14">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
 						Recent public listings
 					</h2>
@@ -1072,21 +1057,13 @@ export function LocationAddisView({
 							services.
 						</p>
 					) : (
-						<ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+						<ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 							{services.map((service) => (
-								<li
-									key={service.id}
-									className="rounded-2xl bg-white p-4 ring-1 ring-black/5"
-								>
-									<p className="font-semibold text-[#0f1a0c]">
-										{service.serviceName || "Service"}
-									</p>
-									<p className="mt-1 text-xs text-[#52634c]">
-										{service.categoryName || "Home service"}
-									</p>
-									<p className="mt-2 text-sm font-bold text-primary">
-										{formatAmount(service.price)}
-									</p>
+								<li key={service.id}>
+									<GuestListingCard
+										service={service}
+										sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 280px"
+									/>
 								</li>
 							))}
 						</ul>

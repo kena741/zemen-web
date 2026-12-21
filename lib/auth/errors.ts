@@ -204,8 +204,8 @@ export function toAuthErrorKey(rawError: string | null | undefined): string {
 	if (lower.includes("reset failed")) {
 		return "authErrorResetFailed";
 	}
-	// ponytail: show BE detail verbatim when we have no mapped copy
-	return raw;
+	// Hide unmapped technical/backend messages behind generic copy.
+	return "authErrorGeneric";
 }
 
 export function isAuthEmailConfirmError(keyOrMessage: string): boolean {

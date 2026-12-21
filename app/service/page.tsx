@@ -1,6 +1,6 @@
-import { redirect } from "next/navigation";
+import { ServiceHomePage } from "@/components/service/service-home-page";
 
-/** Customer home lives at `/`; keep `/service` as an alias. */
-export default function ServiceHomeRedirect() {
-	redirect("/");
+/** Customer app home; `/` remains marketing outside the Telebirr mini-app. */
+export default function ServiceHomePageRoute() {
+	return <ServiceHomePage />;
 }
