@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
-import { Loader2Icon } from "lucide-react";
+import { Suspense, useRef, useState, useSyncExternalStore } from "react";
+import { EyeIcon, EyeOffIcon, Loader2Icon } from "lucide-react";
 
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -15,9 +15,24 @@ import {
 	FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/components/ui/input-group";
+import { trackEvent } from "@/lib/analytics";
+import { authHref, modeForNextPath, safeNextPath } from "@/lib/auth-links";
 import { type AppMode } from "@/lib/brand";
 import { createSignupSchema } from "@/lib/auth-validation";
+import { clearGuestBrowse } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
+import {
+	parseSignupDraft,
+	readRawSignupDraft,
+	saveSignupDraft,
+	type SignupDraft,
+} from "@/lib/signup-draft";
 import { cn } from "@/lib/utils";
 import { sanitizeSignupRef } from "@/lib/signup-ref";
 import {
@@ -33,26 +48,56 @@ type SignupField =
 	| "phone"
 	| "email"
 	| "password"
-	| "confirm"
 	| "terms";
 
-function SignupForm() {
+const FIELD_ORDER: SignupField[] = [
+	"firstName",
+	"lastName",
+	"phone",
+	"email",
+	"password",
+	"terms",
+];
+
+const noSubscribe = () => () => {};
+
+/** Coming back from the code screen to fix a number (?edit=1) keeps what was typed. */
+function SignupWithDraft() {
+	const editing = useSearchParams().get("edit") === "1";
+	const raw = useSyncExternalStore(
+		noSubscribe,
+		() => (editing ? readRawSignupDraft() : null),
+		() => null,
+	);
+	return <SignupForm key={raw ? "draft" : "new"} draft={parseSignupDraft(raw)} />;
+}
+
+function SignupForm({ draft }: { draft: SignupDraft | null }) {
 	const router = useRouter();
 	const search = useSearchParams();
 	const { t } = useLocale();
 	const { setMode, login } = useAuth();
-	const initialMode = search.get("mode") === "provider" ? "provider" : "service";
-	const signupSource = sanitizeSignupRef(search.get("ref"));
+	const nextPath = safeNextPath(search.get("next")) ?? safeNextPath(draft?.next);
+	const initialMode: AppMode =
+		search.get("mode") === "provider" ||
+		(!search.get("mode") && modeForNextPath(nextPath) === "provider")
+			? "provider"
+			: "service";
+	const signupSource =
+		sanitizeSignupRef(search.get("ref")) ?? draft?.signupSource ?? null;
 	const [mode, setLocalMode] = useState<AppMode>(initialMode);
-	const [firstName, setFirstName] = useState("");
-	const [lastName, setLastName] = useState("");
-	const [email, setEmail] = useState("");
-	const [phone, setPhone] = useState("");
-	const [password, setPassword] = useState("");
-	const [confirm, setConfirm] = useState("");
-	const [terms, setTerms] = useState(false);
+	const [firstName, setFirstName] = useState(draft?.firstName ?? "");
+	const [lastName, setLastName] = useState(draft?.lastName ?? "");
+	const [email, setEmail] = useState(draft?.email ?? "");
+	const [phone, setPhone] = useState(draft?.phone ?? "");
+	const [password, setPassword] = useState(draft?.password ?? "");
+	const [showPassword, setShowPassword] = useState(false);
+	const [showEmail, setShowEmail] = useState(Boolean(draft?.email));
+	const [terms, setTerms] = useState(Boolean(draft));
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [phoneTaken, setPhoneTaken] = useState(false);
+	const started = useRef(false);
 	const [touched, setTouched] = useState<Partial<Record<SignupField, boolean>>>(
 		{},
 	);
@@ -61,7 +106,6 @@ function SignupForm() {
 		requiredNames: `${t("firstName")} / ${t("lastName")}: ${t("commonRequired")}`,
 		acceptTerms: t("signupAcceptTerms"),
 		passwordMinLength: t("passwordMinLength"),
-		passwordMismatch: t("passwordMismatch"),
 	});
 	const validation = signupSchema.safeParse({
 		firstName,
@@ -69,14 +113,24 @@ function SignupForm() {
 		phone,
 		email,
 		password,
-		confirm,
 		terms,
 	});
 	const validationIssues = validation.success ? [] : validation.error.issues;
 
 	function fieldError(field: SignupField): string | undefined {
 		if (!showAllValidation && !touched[field]) return undefined;
-		return validationIssues.find((issue) => issue.path[0] === field)?.message;
+		const message = validationIssues.find((issue) => issue.path[0] === field)?.message;
+		if (!message) return undefined;
+		if (field === "phone") return t("signupPhoneInvalid");
+		if (field === "email") return t("signupEmailInvalid");
+		return message;
+	}
+
+	/** First edit of the form, so GA4 can show how many who open sign-up begin it. */
+	function markStarted() {
+		if (started.current) return;
+		started.current = true;
+		trackEvent("sign_up_start", { method: mode === "provider" ? "provider" : "customer" });
 	}
 
 	function touchField(field: SignupField) {
@@ -90,8 +144,12 @@ function SignupForm() {
 	async function handleSubmit(e: React.FormEvent) {
 		e.preventDefault();
 		setError(null);
+		setPhoneTaken(false);
 		setShowAllValidation(true);
 		if (!validation.success) {
+			const invalid = new Set(validation.error.issues.map((issue) => issue.path[0]));
+			const first = FIELD_ORDER.find((field) => invalid.has(field));
+			if (first) document.getElementById(first)?.focus();
 			return;
 		}
 		const {
@@ -111,23 +169,21 @@ function SignupForm() {
 					return;
 				}
 				if (check.taken) {
-					setError(t("signupPhoneAlreadyRegistered"));
+					setPhoneTaken(true);
 					return;
 				}
 			} finally {
 				setBusy(false);
 			}
-			sessionStorage.setItem(
-				"zemen_signup_draft",
-				JSON.stringify({
-					firstName: validatedFirstName,
-					lastName: validatedLastName,
-					email: validatedEmail,
-					phone: validatedPhone,
-					password: validatedPassword,
-					signupSource,
-				}),
-			);
+			saveSignupDraft({
+				firstName: validatedFirstName,
+				lastName: validatedLastName,
+				email: validatedEmail,
+				phone: validatedPhone,
+				password: validatedPassword,
+				signupSource,
+				next: nextPath,
+			});
 			router.push(
 				`/verify-phone?mode=service&signup=1&phone=${encodeURIComponent(validatedPhone)}`,
 			);
@@ -142,7 +198,7 @@ function SignupForm() {
 				return;
 			}
 			if (phoneCheck.taken) {
-				setError(t("signupPhoneAlreadyRegistered"));
+				setPhoneTaken(true);
 				return;
 			}
 			const result = await signUpProvider({
@@ -160,11 +216,32 @@ function SignupForm() {
 			await finishSignupLogin(validatedEmail, validatedPassword, "provider");
 			setMode("provider");
 			const ok = await login(validatedEmail, validatedPassword, "provider");
-			if (ok) router.replace("/provider/verify-id?signup=1");
-			else router.replace("/login");
+			if (ok) {
+				clearGuestBrowse();
+				router.replace("/provider/verify-id?signup=1");
+			} else router.replace(authHref("/login", { mode: "provider" }));
 		} finally {
 			setBusy(false);
 		}
+	}
+
+	const loginHref = authHref("/login", { mode, next: nextPath });
+
+	/** Errors show once a field is left, never while it is still being typed. */
+	function fieldProps(field: SignupField, setValue: (value: string) => void) {
+		const invalid = Boolean(fieldError(field));
+		return {
+			id: field,
+			name: field,
+			"aria-invalid": invalid,
+			"aria-describedby": invalid ? `${field}-error` : undefined,
+			onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
+				if (e.target.value) touchField(field);
+			},
+			onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+				setValue(e.target.value);
+			},
+		};
 	}
 
 	return (
@@ -173,21 +250,35 @@ function SignupForm() {
 			footer={
 				<>
 					{t("alreadyHaveAccount")}{" "}
-					<Link href="/login" className="font-medium text-primary underline-offset-2 hover:underline">
+					<Link
+						href={loginHref}
+						className="font-medium text-primary underline-offset-2 hover:underline dark:text-white"
+					>
 						{t("signIn")}
 					</Link>
 				</>
 			}
 		>
+			<p className="mt-2 text-center text-[13px] text-muted-foreground dark:text-[#c5d6bc]">
+				{mode === "service" && nextPath?.startsWith("/service/book/")
+					? t("signupBookingHint")
+					: t("signupQuickHint")}
+			</p>
 			<div
-				className="mt-6 grid grid-cols-2 gap-1 rounded-lg bg-white/35 p-1 backdrop-blur-sm"
+				className="mt-5 grid grid-cols-2 gap-1 rounded-lg bg-muted/80 p-1 dark:bg-white/10"
 				role="tablist"
 			>
-				{(["provider", "service"] as const).map((option) => (
+				{(["service", "provider"] as const).map((option) => (
 					<button
 						key={option}
 						type="button"
-						onClick={() => setLocalMode(option)}
+						role="tab"
+						aria-selected={mode === option}
+						onClick={() => {
+							setLocalMode(option);
+							setPhoneTaken(false);
+							setError(null);
+						}}
 						className={cn(
 							"rounded-md px-3 py-2 text-[13px] font-medium transition-colors",
 							mode === option
@@ -200,173 +291,172 @@ function SignupForm() {
 				))}
 			</div>
 
-			{error ? (
-				<Alert variant="destructive" className="mt-6">
-					<AlertDescription>{error}</AlertDescription>
+			{error || phoneTaken ? (
+				<Alert variant="destructive" className="mt-5" aria-live="polite">
+					<AlertDescription>
+						{phoneTaken ? (
+							<>
+								{t("signupPhoneAlreadyRegistered")}{" "}
+								<Link href={loginHref} className="font-semibold underline underline-offset-2">
+									{t("signIn")}
+								</Link>
+							</>
+						) : (
+							error
+						)}
+					</AlertDescription>
 				</Alert>
 			) : null}
 
 			<form
 				noValidate
+				onChange={markStarted}
 				onSubmit={(e) => void handleSubmit(e)}
-				className="mt-6 flex flex-col gap-4"
+				className="mt-5 flex flex-col gap-4"
 			>
-				<FieldGroup>
-					<Field data-invalid={Boolean(fieldError("firstName"))}>
-						<FieldLabel htmlFor="firstName">{t("firstName")}</FieldLabel>
-						<Input
-							id="firstName"
-							required
-							value={firstName}
-							aria-invalid={Boolean(fieldError("firstName"))}
-							aria-describedby={fieldError("firstName") ? "firstName-error" : undefined}
-							onBlur={() => touchField("firstName")}
-							onValueChange={(value) => {
-								setFirstName(value);
-								touchField("firstName");
-							}}
-						/>
-						<FieldError id="firstName-error">{fieldError("firstName")}</FieldError>
-					</Field>
-					<Field data-invalid={Boolean(fieldError("lastName"))}>
-						<FieldLabel htmlFor="lastName">{t("lastName")}</FieldLabel>
-						<Input
-							id="lastName"
-							required
-							value={lastName}
-							aria-invalid={Boolean(fieldError("lastName"))}
-							aria-describedby={fieldError("lastName") ? "lastName-error" : undefined}
-							onBlur={() => touchField("lastName")}
-							onValueChange={(value) => {
-								setLastName(value);
-								touchField("lastName");
-							}}
-						/>
-						<FieldError id="lastName-error">{fieldError("lastName")}</FieldError>
-					</Field>
+				<FieldGroup className="gap-4">
+					<div className="grid grid-cols-2 gap-3">
+						<Field data-invalid={Boolean(fieldError("firstName"))}>
+							<FieldLabel htmlFor="firstName">{t("firstName")}</FieldLabel>
+							<Input
+								{...fieldProps("firstName", setFirstName)}
+								required
+								autoComplete="given-name"
+								value={firstName}
+								className="h-11"
+							/>
+							<FieldError id="firstName-error">{fieldError("firstName")}</FieldError>
+						</Field>
+						<Field data-invalid={Boolean(fieldError("lastName"))}>
+							<FieldLabel htmlFor="lastName">{t("lastName")}</FieldLabel>
+							<Input
+								{...fieldProps("lastName", setLastName)}
+								required
+								autoComplete="family-name"
+								value={lastName}
+								className="h-11"
+							/>
+							<FieldError id="lastName-error">{fieldError("lastName")}</FieldError>
+						</Field>
+					</div>
 					<Field data-invalid={Boolean(fieldError("phone"))}>
 						<FieldLabel htmlFor="phone">{t("phone")}</FieldLabel>
 						<Input
-							id="phone"
+							{...fieldProps("phone", setPhone)}
+							type="tel"
+							inputMode="tel"
+							autoComplete="tel"
 							required
 							value={phone}
-							placeholder="+251…"
-							aria-invalid={Boolean(fieldError("phone"))}
-							aria-describedby={fieldError("phone") ? "phone-error" : undefined}
-							onBlur={() => touchField("phone")}
-							onValueChange={(value) => {
-								setPhone(value);
-								touchField("phone");
-							}}
+							placeholder="0911 234 567"
+							className="h-11"
 						/>
-						<FieldError id="phone-error">{fieldError("phone")}</FieldError>
+						{fieldError("phone") ? (
+							<FieldError id="phone-error">{fieldError("phone")}</FieldError>
+						) : mode === "service" ? (
+							<p className="text-[12px] text-muted-foreground dark:text-[#c5d6bc]">
+								{t("signupPhoneHint")}
+							</p>
+						) : null}
 					</Field>
-					{mode === "provider" ? (
-						<Field data-invalid={Boolean(fieldError("email"))}>
-							<FieldLabel htmlFor="email">{t("email")}</FieldLabel>
-							<Input
-								id="email"
-								type="email"
-								required
-								value={email}
-								aria-invalid={Boolean(fieldError("email"))}
-								aria-describedby={fieldError("email") ? "email-error" : undefined}
-								onBlur={() => touchField("email")}
-								onValueChange={(value) => {
-									setEmail(value);
-									touchField("email");
-								}}
-							/>
-							<FieldError id="email-error">{fieldError("email")}</FieldError>
-						</Field>
-					) : (
+					{mode === "provider" || showEmail ? (
 						<Field data-invalid={Boolean(fieldError("email"))}>
 							<FieldLabel htmlFor="email">
-								{t("email")} ({t("commonOptional")})
+								{t("email")}
+								{mode === "provider" ? null : ` (${t("commonOptional")})`}
 							</FieldLabel>
 							<Input
-								id="email"
+								{...fieldProps("email", setEmail)}
 								type="email"
+								autoComplete="email"
+								required={mode === "provider"}
 								value={email}
-								aria-invalid={Boolean(fieldError("email"))}
-								aria-describedby={fieldError("email") ? "email-error" : undefined}
-								onBlur={() => touchField("email")}
-								onValueChange={(value) => {
-									setEmail(value);
-									touchField("email");
-								}}
+								className="h-11"
 							/>
 							<FieldError id="email-error">{fieldError("email")}</FieldError>
 						</Field>
-					)}
+					) : null}
 					<Field data-invalid={Boolean(fieldError("password"))}>
 						<FieldLabel htmlFor="password">{t("password")}</FieldLabel>
-						<Input
-							id="password"
-							type="password"
-							required
-							minLength={6}
-							value={password}
-							aria-invalid={Boolean(fieldError("password"))}
-							aria-describedby={fieldError("password") ? "password-error" : undefined}
-							onBlur={() => touchField("password")}
-							onValueChange={(value) => {
-								setPassword(value);
-								touchField("password");
-							}}
-						/>
+						<InputGroup className="h-11">
+							<InputGroupInput
+								{...fieldProps("password", setPassword)}
+								type={showPassword ? "text" : "password"}
+								autoComplete="new-password"
+								required
+								minLength={6}
+								value={password}
+								placeholder={t("signupPasswordHint")}
+								className="h-11"
+							/>
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									type="button"
+									size="icon-sm"
+									aria-label={showPassword ? t("hidePassword") : t("showPassword")}
+									aria-pressed={showPassword}
+									onClick={() => setShowPassword((v) => !v)}
+								>
+									{showPassword ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
+								</InputGroupButton>
+							</InputGroupAddon>
+						</InputGroup>
 						<FieldError id="password-error">{fieldError("password")}</FieldError>
 					</Field>
-					<Field data-invalid={Boolean(fieldError("confirm"))}>
-						<FieldLabel htmlFor="confirm">{t("confirmPassword")}</FieldLabel>
-						<Input
-							id="confirm"
-							type="password"
-							required
-							minLength={6}
-							value={confirm}
-							aria-invalid={Boolean(fieldError("confirm"))}
-							aria-describedby={fieldError("confirm") ? "confirm-error" : undefined}
-							onBlur={() => touchField("confirm")}
-							onValueChange={(value) => {
-								setConfirm(value);
-								touchField("confirm");
-							}}
-						/>
-						<FieldError id="confirm-error">{fieldError("confirm")}</FieldError>
-					</Field>
 				</FieldGroup>
-				<label
-					className="flex items-start gap-2 text-sm text-muted-foreground"
-					data-invalid={Boolean(fieldError("terms"))}
-				>
-					<input
-						type="checkbox"
-						checked={terms}
-						aria-invalid={Boolean(fieldError("terms"))}
-						aria-describedby={fieldError("terms") ? "terms-error" : undefined}
-						onBlur={() => touchField("terms")}
-						onChange={(e) => {
-							setTerms(e.target.checked);
-							touchField("terms");
-						}}
-						className="mt-1"
-					/>
-					<span>
-						{t("signupTermsPrefix")}{" "}
-						<Link href="/legal/terms" className="text-primary hover:underline">
-							{t("legalTermsOfService")}
-						</Link>{" "}
-						{t("signupTermsAnd")}{" "}
-						<Link href="/legal/privacy" className="text-primary hover:underline">
-							{t("legalPrivacyPolicy")}
-						</Link>
-					</span>
-				</label>
-				<FieldError id="terms-error">{fieldError("terms")}</FieldError>
-				<Button type="submit" disabled={busy} className="h-10 w-full">
-					{busy ? <Loader2Icon className="animate-spin" /> : null}
-					{t("createAccount")}
+				{mode === "service" && !showEmail ? (
+					<button
+						type="button"
+						onClick={() => setShowEmail(true)}
+						className="self-start text-[13px] font-medium text-primary hover:underline dark:text-white"
+					>
+						{t("signupAddEmail")}
+					</button>
+				) : null}
+				<div>
+					<label
+						className="flex items-start gap-2.5 text-sm text-muted-foreground dark:text-[#c5d6bc]"
+						data-invalid={Boolean(fieldError("terms"))}
+					>
+						<input
+							id="terms"
+							type="checkbox"
+							checked={terms}
+							aria-invalid={Boolean(fieldError("terms"))}
+							aria-describedby={fieldError("terms") ? "terms-error" : undefined}
+							onChange={(e) => setTerms(e.target.checked)}
+							className="mt-0.5 size-4 shrink-0 accent-primary"
+						/>
+						<span>
+							{t("signupTermsPrefix")}{" "}
+							<Link
+								href="/legal/terms"
+								target="_blank"
+								className="text-primary hover:underline dark:text-white"
+							>
+								{t("legalTermsOfService")}
+							</Link>{" "}
+							{t("signupTermsAnd")}{" "}
+							<Link
+								href="/legal/privacy"
+								target="_blank"
+								className="text-primary hover:underline dark:text-white"
+							>
+								{t("legalPrivacyPolicy")}
+							</Link>
+						</span>
+					</label>
+					<FieldError id="terms-error" className="mt-1.5">
+						{fieldError("terms")}
+					</FieldError>
+				</div>
+				<Button type="submit" disabled={busy} className="h-11 w-full text-[15px]">
+					{busy ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
+					{busy
+						? t("signupCreating")
+						: mode === "service"
+							? t("signupContinue")
+							: t("createAccount")}
 				</Button>
 			</form>
 		</AuthShell>
@@ -375,8 +465,8 @@ function SignupForm() {
 
 export default function SignupPage() {
 	return (
-		<Suspense>
-			<SignupForm />
+		<Suspense fallback={<main className="min-h-svh bg-[#0e2604]" />}>
+			<SignupWithDraft />
 		</Suspense>
 	);
 }

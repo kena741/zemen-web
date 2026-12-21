@@ -25,37 +25,25 @@ export function createSignupSchema(
 		requiredNames: string;
 		acceptTerms: string;
 		passwordMinLength: string;
-		passwordMismatch: string;
 	},
 ) {
-	return z
-		.object({
-			firstName: z.string().trim().min(1, messages.requiredNames),
-			lastName: z.string().trim().min(1, messages.requiredNames),
-			phone: z.string().trim().superRefine((value, context) => {
-				const error = validateLoginPhoneNumber(value);
-				if (error) {
-					context.addIssue({ code: "custom", message: error });
-				}
-			}),
-			email: z.string().trim().superRefine((value, context) => {
-				if (mode !== "provider" && !value) return;
-				const error = validateEmail(value);
-				if (error) {
-					context.addIssue({ code: "custom", message: error });
-				}
-			}),
-			terms: z.boolean().refine(Boolean, messages.acceptTerms),
-			confirm: z.string().min(6, messages.passwordMinLength),
-			password: z.string().min(6, messages.passwordMinLength),
-		})
-		.superRefine((values, context) => {
-			if (values.password !== values.confirm) {
-				context.addIssue({
-					code: "custom",
-					path: ["confirm"],
-					message: messages.passwordMismatch,
-				});
+	return z.object({
+		firstName: z.string().trim().min(1, messages.requiredNames),
+		lastName: z.string().trim().min(1, messages.requiredNames),
+		phone: z.string().trim().superRefine((value, context) => {
+			const error = validateLoginPhoneNumber(value);
+			if (error) {
+				context.addIssue({ code: "custom", message: error });
 			}
-		});
+		}),
+		email: z.string().trim().superRefine((value, context) => {
+			if (mode !== "provider" && !value) return;
+			const error = validateEmail(value);
+			if (error) {
+				context.addIssue({ code: "custom", message: error });
+			}
+		}),
+		terms: z.boolean().refine(Boolean, messages.acceptTerms),
+		password: z.string().min(6, messages.passwordMinLength),
+	});
 }

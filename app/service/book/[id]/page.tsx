@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ServiceLoading } from "@/components/service/service-loading";
+import { loginPathForGuest } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -211,7 +212,7 @@ function BookServiceForm() {
 		if (!user) {
 			const q = search.toString();
 			const next = `/service/book/${params.id}${q ? `?${q}` : ""}`;
-			router.replace(`/login?next=${encodeURIComponent(next)}`);
+			router.replace(loginPathForGuest(next));
 		}
 	}, [user, router, params.id, search]);
 

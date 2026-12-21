@@ -108,7 +108,7 @@ export default function CustomerProfilePage() {
 					{t("guestProfileBody")}
 				</p>
 				<Link
-					href="/login"
+					href="/login?mode=service"
 					className={cn(buttonVariants(), "mt-8 w-full")}
 				>
 					{t("guestSignInCta")}

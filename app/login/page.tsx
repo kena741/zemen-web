@@ -9,7 +9,7 @@ import { AuthShell } from "@/components/auth/auth-shell";
 import { TelegramLink } from "@/components/app/telegram-link";
 import { WhatsAppLink } from "@/components/app/whatsapp-link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
 	InputGroup,
@@ -18,6 +18,7 @@ import {
 	InputGroupInput,
 } from "@/components/ui/input-group";
 import { BRAND_NAME, homePathForMode, type AppMode } from "@/lib/brand";
+import { authHref, modeForNextPath, safeNextPath } from "@/lib/auth-links";
 import { createLoginSchema } from "@/lib/auth-validation";
 import { clearGuestBrowse, enableGuestBrowse } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
@@ -39,12 +40,13 @@ function LoginForm() {
 		setMode,
 	} = useAuth();
 	const requestedMode = searchParams.get("mode");
+	const nextPath = safeNextPath(searchParams.get("next"));
 	const [selectedMode, setLocalMode] = useState<AppMode | null>(null);
 	const mode =
 		selectedMode ??
 		(requestedMode === "provider" || requestedMode === "service"
 			? requestedMode
-			: storedMode);
+			: (modeForNextPath(nextPath) ?? storedMode));
 	const [emailOrPhone, setEmailOrPhone] = useState("");
 	const [password, setPassword] = useState("");
 	const [showPassword, setShowPassword] = useState(false);
@@ -52,7 +54,6 @@ function LoginForm() {
 	const [error, setError] = useState("");
 
 	const uiError = error || authError || "";
-	const nextPath = searchParams.get("next");
 
 	useEffect(() => {
 		try {
@@ -76,9 +77,7 @@ function LoginForm() {
 		if (!user) return;
 		clearGuestBrowse();
 		const dest =
-			nextPath && nextPath.startsWith("/") && nextPath !== "/"
-				? nextPath
-				: homePathForMode(user.mode);
+			nextPath ?? homePathForMode(user.mode);
 		router.replace(dest);
 	}, [user, router, nextPath]);
 
@@ -120,10 +119,7 @@ function LoginForm() {
 		}
 		clearGuestBrowse();
 		const dest =
-			nextPath &&
-			nextPath.startsWith("/") &&
-			nextPath !== "/" &&
-			mode === "service"
+			nextPath && mode === "service"
 				? nextPath
 				: homePathForMode(mode);
 		router.push(dest);
@@ -162,7 +158,7 @@ function LoginForm() {
 					role="tablist"
 					aria-label={t("signInAsRole")}
 				>
-					{(["provider", "service"] as const).map((option) => {
+					{(["service", "provider"] as const).map((option) => {
 						const selected = mode === option;
 						return (
 							<button
@@ -186,7 +182,9 @@ function LoginForm() {
 				<p className="mt-2 min-h-8 text-center text-[12px] text-muted-foreground dark:text-[#c5d6bc]">
 					{mode === "provider"
 						? t("signInProviderHint")
-						: t("signInCustomerHint")}
+						: nextPath?.startsWith("/service/book/")
+							? t("signupToContinue")
+							: t("signInCustomerHint")}
 				</p>
 
 				{uiError ? (
@@ -309,18 +307,26 @@ function LoginForm() {
 							? t("signingIn")
 							: t("signInAs", { mode: modeLabel(mode) })}
 					</Button>
-					<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
-						<Link
-							href="/signup"
-							className="font-medium text-primary hover:underline"
-						>
-							{t("createAnAccount")}
-						</Link>
+					<div className="-mt-2 text-center text-sm">
 						<Link
 							href="/forgot-password"
 							className="text-primary hover:underline"
 						>
 							{t("forgotPassword")}
+						</Link>
+					</div>
+					<div className="flex flex-col gap-3 border-t border-black/8 pt-5 dark:border-white/12">
+						<p className="text-center text-[13px] text-muted-foreground dark:text-[#c5d6bc]">
+							{t("signupNewHere")}
+						</p>
+						<Link
+							href={authHref("/signup", { mode, next: nextPath })}
+							className={cn(
+								buttonVariants({ variant: "outline" }),
+								"h-10 w-full rounded-md border-primary/40 text-[15px] font-medium text-primary dark:border-white/30 dark:text-white",
+							)}
+						>
+							{t("signupFreeCta")}
 						</Link>
 					</div>
 					{/* Reserve height so guest link does not shift layout */}

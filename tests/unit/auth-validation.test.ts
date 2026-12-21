@@ -6,7 +6,6 @@ const signupMessages = {
 	requiredNames: "Names are required",
 	acceptTerms: "Please accept the terms",
 	passwordMinLength: "Password must be at least 6 characters",
-	passwordMismatch: "Passwords do not match",
 };
 
 const validSignup = {
@@ -15,7 +14,6 @@ const validSignup = {
 	phone: "911223344",
 	email: "",
 	password: "secret1",
-	confirm: "secret1",
 	terms: true,
 };
 
@@ -26,12 +24,11 @@ describe("auth validation schemas", () => {
 		);
 	});
 
-	it("requires provider email and validates phone, terms, and matching passwords", () => {
+	it("requires provider email and validates phone, terms, and password length", () => {
 		const result = createSignupSchema("provider", signupMessages).safeParse({
 			...validSignup,
 			phone: "123",
-			password: "secret1",
-			confirm: "other1",
+			password: "short",
 			terms: false,
 		});
 
@@ -42,7 +39,7 @@ describe("auth validation schemas", () => {
 					"Email is Required",
 					"Phone number must be 9 or 10 digits",
 					"Please accept the terms",
-					"Passwords do not match",
+					"Password must be at least 6 characters",
 				]),
 			);
 		}
