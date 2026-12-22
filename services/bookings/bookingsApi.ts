@@ -2,6 +2,7 @@ import { isUpcomingBooking } from "@/lib/booking-status";
 import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
+import { fetchProviderServices } from "@/services/services/servicesApi";
 import { hydrateBookingServices } from "./hydrateServices";
 import {
 	mapBookingRow,
@@ -459,8 +460,13 @@ export async function fetchDashboardSnapshot(providerId: string): Promise<{
 	if (!providerId) return { ...empty, error: "Missing provider id" };
 
 	if (isBackendMode()) {
-		const { bookings, error } = await fetchProviderBookings(providerId);
-		if (error) return { ...empty, error };
+		const [bookingsRes, servicesRes] = await Promise.all([
+			fetchProviderBookings(providerId),
+			fetchProviderServices(providerId),
+		]);
+		if (bookingsRes.error) return { ...empty, error: bookingsRes.error };
+		if (servicesRes.error) return { ...empty, error: servicesRes.error };
+		const { bookings } = bookingsRes;
 		const pending = bookings.filter((b) =>
 			["pending", "placed", "requested"].includes(
 				String(b.status ?? "").toLowerCase(),
@@ -489,7 +495,7 @@ export async function fetchDashboardSnapshot(providerId: string): Promise<{
 			pending,
 			upcoming,
 			totalBookings: bookings.length,
-			activeServices: 0,
+			activeServices: servicesRes.services.length,
 			completedThisMonth,
 			revenueThisMonth,
 			error: null,
