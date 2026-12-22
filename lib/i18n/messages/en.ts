@@ -479,8 +479,8 @@ export const en = {
 	statusAdminPaid: "Admin Paid",
 
 	commonEnable: "Enable",
-	contactUs: "Contact us",
-	deleteAccount: "Inactive account",
+	contactUs: "Contact Us",
+	deleteAccount: "Inactive Account",
 	deleteAccountConfirm:
 		"Mark your account inactive? You will be signed out. Contact support to reactivate or permanently delete it.",
 	deleteAccountContactSupport:
@@ -1008,13 +1008,13 @@ export const en = {
 	providerPlanUnlimitedHint: "List 10+ services",
 	providerPlanOneListing: "1 service listing",
 	providerPlanStarterDesc:
-		"List 1 paid service. Includes booking requests, chat and wallet payouts.",
+		"includes upto 1 service posting , accept service booking , chat with customer , and wallet management",
 	providerPlanGrowthDesc:
-		"List up to 4 paid services. Includes booking requests, chat and wallet payouts.",
+		"includes upto 4 service posting , accept service booking , chat with customer , and wallet management",
 	providerPlanBusinessDesc:
-		"List up to 10 paid services. Includes booking requests, chat and wallet payouts.",
+		"includes upto 10 service posting , accept service booking , chat with customer , and wallet management",
 	providerPlanUnlimitedDesc:
-		"List unlimited paid services. Includes booking requests, chat and wallet payouts.",
+		"includes unlimited service posting , accept service booking , chat with customer , and wallet management",
 	providerPlanStarted: "Started",
 	providerPlanValidUntil: "Valid until",
 	providerPlanNoExpiry: "No expiry (one-time plan)",

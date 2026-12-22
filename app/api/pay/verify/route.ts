@@ -269,6 +269,7 @@ export async function POST(request: Request) {
 									fallbackAmount: amount,
 									remainingBalance: body.remainingBalance === true,
 									extraPayment: body.extraPayment === true,
+									nextCycle: body.nextCycle === true,
 								});
 					if (result.ok && body.nextCycle) {
 						const advanced = await advanceRecurringBookingPeriod({

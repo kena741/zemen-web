@@ -17,6 +17,7 @@ import {
 	fetchFreeServiceCategories,
 	fetchProviderTierMax,
 	isOnFreeServicePlan,
+	isUnlimitedTier,
 	serviceCreateLimit,
 	type FreeServiceCategories,
 } from "@/services/provider/tiersApi";
@@ -37,13 +38,24 @@ export default function NewServicePage() {
 	const [tierMax, setTierMax] = useState<number | null>(
 		user?.provider?.serviceTierMax ?? null,
 	);
+	const [tierLoaded, setTierLoaded] = useState(false);
 	const [freeCats, setFreeCats] = useState<FreeServiceCategories | null>(
 		null,
 	);
 
 	useEffect(() => {
-		if (!providerId) return;
-		void fetchProviderTierMax(providerId).then(setTierMax);
+		let cancelled = false;
+		const load = providerId
+			? fetchProviderTierMax(providerId)
+			: Promise.resolve(0);
+		void load.then((max) => {
+			if (cancelled) return;
+			setTierMax(max);
+			setTierLoaded(true);
+		});
+		return () => {
+			cancelled = true;
+		};
 	}, [providerId]);
 
 	useEffect(() => {
@@ -58,13 +70,31 @@ export default function NewServicePage() {
 	const canAddPaid =
 		tierMax != null && canCreateService(tierMax, planUsage);
 	const onFree = tierMax != null && isOnFreeServicePlan(tierMax);
+	const hasPaidPlan =
+		tierMax != null && (tierMax >= 1 || isUnlimitedTier(tierMax));
+	const ready =
+		Boolean(providerId) &&
+		Boolean(authUserId) &&
+		!servicesLoading &&
+		tierLoaded &&
+		tierMax != null &&
+		freeCats != null;
+	const canAddService = ready && hasPaidPlan && canAddPaid;
+
+	// Without an active paid plan and remaining capacity, send provider to plans.
+	useEffect(() => {
+		if (!ready || canAddService) return;
+		router.replace("/provider/tier");
+	}, [ready, canAddService, router]);
 
 	if (
 		!providerId ||
 		!authUserId ||
 		servicesLoading ||
+		!tierLoaded ||
 		tierMax == null ||
-		!freeCats
+		!freeCats ||
+		!canAddService
 	) {
 		return <AppLoading />;
 	}

@@ -71,25 +71,26 @@ function RefundPolicyNotice() {
 			<h2>Cancellation and refund policy</h2>
 			<p>
 				<strong>Customer cancellation.</strong> A customer can cancel a booking while it is
-				pending or accepted. The paid amount is refunded to the customer wallet when the
-				booking is cancelled. The refund is reversed from the platform wallet. The customer
-				can then withdraw the balance to their Telebirr account.
+				pending or accepted, and the paid amount is then refunded. Money paid with Telebirr
+				is returned to the Telebirr account that paid. If Telebirr cannot complete the
+				reversal, or the booking was paid from the Zemen wallet, the amount is credited to
+				the customer&apos;s Zemen wallet.
 			</p>
 			<p>
 				<strong>Provider rejection.</strong> If a provider rejects a booking before work
-				starts, the full paid amount is refunded to the customer wallet. The customer can
-				withdraw it to their Telebirr account.
+				starts, the full paid amount is refunded in the same way.
 			</p>
 			<p>
 				<strong>Charges.</strong> No cancellation fee applies to a booking that is still
 				pending or accepted. After the provider starts the work, the customer pays the
-				remaining balance before completion. Extra charges approved by the customer are paid
-				shown before payment.
+				remaining balance before completion. Extra charges are paid only if the customer
+				approves them, and the amount is shown before payment.
 			</p>
 			<p>
-				<strong>Processing time.</strong> The refund is recorded in the wallet at once. A
-				withdrawal to Telebirr is processed after review, normally within 1-3 working days.
-				You receive a transaction record in your wallet history.
+				<strong>Processing time.</strong> The refund is requested when the booking is
+				cancelled. A withdrawal from the Zemen wallet to Telebirr is processed after review,
+				normally within 1-3 working days. You receive a notification and a transaction
+				record in your wallet history.
 			</p>
 		</section>
 	);

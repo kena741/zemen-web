@@ -788,7 +788,7 @@ export async function disburseTelebirrPayout(params: {
 			trans_currency: "ETB",
 			operator_id: env("TELEBIRR_OPERATOR_ID") || "0000",
 			timeout_express: "120m",
-			business_type: "BuyGoods",
+			business_type: "PurchaseService",
 			note_payer: sanitizeTitle(params.reason ?? "Zemen provider payout"),
 		};
 		const mandateId = env("TELEBIRR_MANDATE_CONTRACT_ID");

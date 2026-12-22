@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PlusIcon, SearchIcon } from "lucide-react";
+import { PlusIcon, SearchIcon, TrendingUpIcon } from "lucide-react";
 
 import { ProfileBackLink } from "@/components/provider/profile-back-link";
 import { ServiceCard } from "@/components/provider/service-card";
@@ -18,6 +18,7 @@ import {
 	fetchFreeServiceCategories,
 	fetchProviderTierMax,
 	isOnFreeServicePlan,
+	isUnlimitedTier,
 	serviceCreateLimit,
 	type FreeServiceCategories,
 } from "@/services/provider/tiersApi";
@@ -42,13 +43,24 @@ export default function ProviderServicesPage() {
 	const [tierMax, setTierMax] = useState(
 		() => Number(user?.provider?.serviceTierMax ?? 0) || 0,
 	);
+	const [tierLoaded, setTierLoaded] = useState(false);
 	const [freeCats, setFreeCats] = useState<FreeServiceCategories | null>(
 		null,
 	);
 
 	useEffect(() => {
-		if (!providerId) return;
-		void fetchProviderTierMax(providerId).then(setTierMax);
+		let cancelled = false;
+		const load = providerId
+			? fetchProviderTierMax(providerId)
+			: Promise.resolve(0);
+		void load.then((max) => {
+			if (cancelled) return;
+			setTierMax(max);
+			setTierLoaded(true);
+		});
+		return () => {
+			cancelled = true;
+		};
 	}, [providerId]);
 
 	useEffect(() => {
@@ -83,6 +95,10 @@ export default function ProviderServicesPage() {
 	// Free categories are always postable; paid slots may be full.
 	const canAddPaid = canCreateService(tierMax, planUsage);
 	const onFree = isOnFreeServicePlan(tierMax);
+	const hasPaidPlan = tierMax >= 1 || isUnlimitedTier(tierMax);
+	const planReady = tierLoaded && !loading && freeCats !== null;
+	// Add service only for an active paid plan that still has capacity.
+	const canAddService = planReady && hasPaidPlan && canAddPaid;
 
 	const visible = services
 		.filter((s) => {
@@ -111,8 +127,11 @@ export default function ProviderServicesPage() {
 		{ id: "archived", label: t("providerServiceArchived") },
 	];
 
-	const addHref = "/provider/services/new";
-	const addLabel = t("providerAddService");
+	const addHref = canAddService ? "/provider/services/new" : "/provider/tier";
+	const addLabel = canAddService
+		? t("providerAddService")
+		: t("providerUpgradePlan");
+	const AddIcon = canAddService ? PlusIcon : TrendingUpIcon;
 
 	return (
 		<div className="mx-auto w-full max-w-5xl pb-20 lg:pb-0">
@@ -153,7 +172,7 @@ export default function ProviderServicesPage() {
 							"inline-flex items-center gap-1.5",
 						)}
 					>
-						<PlusIcon className="size-3.5" />
+						<AddIcon className="size-3.5" />
 						{addLabel}
 					</Link>
 				</div>
@@ -235,7 +254,7 @@ export default function ProviderServicesPage() {
 						"flex h-12 w-full items-center justify-center gap-2 rounded-xl text-base",
 					)}
 				>
-					<PlusIcon className="size-4" />
+					<AddIcon className="size-4" />
 					{addLabel}
 				</Link>
 			</div>

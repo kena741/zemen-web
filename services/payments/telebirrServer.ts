@@ -508,6 +508,7 @@ export async function finalizeBookingTelebirrPayment(params: {
 	fallbackAmount: string;
 	remainingBalance?: boolean;
 	extraPayment?: boolean;
+	nextCycle?: boolean;
 }): Promise<{ ok: boolean; pending?: boolean; error: string | null }> {
 	const verified = await verifyTelebirrPaid({
 		admin: params.admin,
@@ -525,7 +526,7 @@ export async function finalizeBookingTelebirrPayment(params: {
 	const { data: booking, error: bookingError } = await params.admin
 		.from("booked_service")
 		.select(
-			"id, customer_id, paymentCompleted, totalAmount, subTotal, status",
+			"id, customer_id, paymentCompleted, totalAmount, subTotal, status, currentPeriodEnd",
 		)
 		.eq("id", params.bookingId)
 		.maybeSingle();
@@ -535,60 +536,71 @@ export async function finalizeBookingTelebirrPayment(params: {
 
 	const row = booking as Record<string, unknown>;
 	const customerId = String(row.customer_id ?? "").trim();
-	const paidAmount = Number(params.fallbackAmount);
+	// Record what Telebirr confirms, not what the browser sent: refunds are based on it.
+	const paidAmount = Number(verified.amount);
 	const isTopUp =
 		params.remainingBalance === true || params.extraPayment === true;
-	if (row.paymentCompleted === true && !isTopUp) {
+	const isNextCycle =
+		params.nextCycle === true && Boolean(row.currentPeriodEnd);
+	if (row.paymentCompleted === true && !isTopUp && !isNextCycle) {
 		return { ok: true, error: null };
 	}
 
 	if (customerId && Number.isFinite(paidAmount) && paidAmount > 0) {
-		const note = params.remainingBalance
-			? `Remaining balance via Telebirr:${params.txRef}`
+		// The note always carries the Telebirr reference so the payment can be refunded.
+		const label = params.remainingBalance
+			? "Remaining balance"
 			: params.extraPayment
-				? `Extra charge via Telebirr:${params.txRef}`
-				: "Service fee paid via Telebirr";
-		const { data: existingPayment } = await params.admin
+				? "Extra charge"
+				: "Service fee paid";
+		const note = `${label} via Telebirr:${params.txRef}`;
+		const { data: used, error: usedError } = await params.admin
 			.from("wallet_transaction")
-			.select("id")
-			.eq("transactionId", params.bookingId)
+			.select("transactionId, note")
 			.eq("type", "customer")
-			.eq("paymentType", "telebirr")
 			.eq("isCredit", false)
-			.eq("note", note)
-			.maybeSingle();
-		if (!existingPayment) {
-			let shouldInsert = true;
-			if (!isTopUp) {
-				const { data: anyPrior } = await params.admin
-					.from("wallet_transaction")
-					.select("id")
-					.eq("transactionId", params.bookingId)
-					.eq("type", "customer")
-					.eq("paymentType", "telebirr")
-					.eq("isCredit", false)
-					.maybeSingle();
-				if (anyPrior) shouldInsert = false;
-			}
-			if (shouldInsert) {
-				const { error: paymentError } = await params.admin
-					.from("wallet_transaction")
-					.insert({
-						id: crypto.randomUUID(),
-						userId: customerId,
-						amount: paidAmount.toFixed(2),
-						createdDate: new Date().toISOString(),
-						paymentType: "telebirr",
-						transactionId: params.bookingId,
-						isCredit: false,
-						type: "customer",
-						note,
-					});
-				if (paymentError) {
-					return { ok: false, error: paymentError.message };
-				}
+			.or(
+				`transactionId.eq.${params.txRef},note.like.%Telebirr:${params.txRef}%`,
+			)
+			.limit(1);
+		if (usedError) return { ok: false, error: usedError.message };
+		const prior = used?.[0] as
+			| { transactionId?: unknown; note?: unknown }
+			| undefined;
+		if (
+			prior &&
+			String(prior.transactionId ?? "") !== params.bookingId &&
+			!String(prior.note ?? "").includes(`booking:${params.bookingId}`)
+		) {
+			return { ok: false, error: "Payment reference already used" };
+		}
+		if (!prior) {
+			const { error: paymentError } = await params.admin
+				.from("wallet_transaction")
+				.insert({
+					id: crypto.randomUUID(),
+					userId: customerId,
+					amount: paidAmount.toFixed(2),
+					createdDate: new Date().toISOString(),
+					paymentType: "telebirr",
+					transactionId: params.bookingId,
+					isCredit: false,
+					type: "customer",
+					note,
+				});
+			if (paymentError) {
+				return { ok: false, error: paymentError.message };
 			}
 		}
+	}
+
+	// A next-cycle payment leaves the booking amounts as they are.
+	if (isNextCycle && !isTopUp) {
+		const { error: cycleError } = await params.admin
+			.from("booked_service")
+			.update({ paymentType: "telebirr" })
+			.eq("id", params.bookingId);
+		return { ok: !cycleError, error: cycleError?.message ?? null };
 	}
 
 	const bookUpdate: Record<string, unknown> = {

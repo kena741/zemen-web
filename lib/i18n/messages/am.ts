@@ -984,9 +984,9 @@ export const am: Record<MessageKey, string> = {
 	providerPlanUnlimitedHint: "ከ10 በላይ አገልግሎቶች ይዘርዝሩ",
 	providerPlanOneListing: "1 የአገልግሎት ዝርዝር",
 	providerPlanStarterDesc:
-		"1 የሚከፈል አገልግሎት ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
+		"እስከ 1 የሚከፈሉ አገልግሎቶች ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
 	providerPlanGrowthDesc:
-		"እስከ 4 የሚከፈሉ አገልግሎቶች ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
+		" እስከ 4 የሚከፈሉ አገልግሎቶች ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
 	providerPlanBusinessDesc:
 		"እስከ 10 የሚከፈሉ አገልግሎቶች ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
 	providerPlanUnlimitedDesc:
