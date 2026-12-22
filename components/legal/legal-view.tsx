@@ -64,33 +64,41 @@ function AnalyticsNotice() {
 	);
 }
 
-/** Refund policy shown under Terms (item 13). */
+/** Refund policy shown under Terms (section 7). */
 function RefundPolicyNotice() {
 	return (
 		<section id="refunds" className="prose prose-sm mt-8 max-w-none dark:prose-invert">
-			<h2>Cancellation and refund policy</h2>
+			<h2>Cancellation and refunds</h2>
 			<p>
-				<strong>Customer cancellation.</strong> A customer can cancel a booking while it is
-				pending or accepted, and the paid amount is then refunded. Money paid with Telebirr
-				is returned to the Telebirr account that paid. If Telebirr cannot complete the
-				reversal, or the booking was paid from the Zemen wallet, the amount is credited to
-				the customer&apos;s Zemen wallet.
+				<strong>When you can cancel.</strong> You can cancel a booking while it is pending or
+				accepted. The booking then shows as <strong>cancelled</strong>. After the provider
+				starts the work (on the way, in progress, on hold) you cannot cancel it, and the paid
+				amount is not refunded.
+			</p>
+			<p>
+				<strong>Charges.</strong> We charge no cancellation fee for a booking you cancel while
+				it is pending or accepted. You get back the full amount you paid, with no deduction.
+			</p>
+			<p>
+				<strong>Where the money goes.</strong> Money paid with Telebirr goes back to the
+				Telebirr account that paid it. Money paid from your Zemen wallet goes back to your
+				Zemen wallet. Money paid with Chapa goes to your Zemen wallet. If Telebirr cannot
+				complete the reversal, the amount is credited to your Zemen wallet instead.
+			</p>
+			<p>
+				<strong>Timeline.</strong> We send the refund at the moment you cancel. A Telebirr
+				reversal is normally in your Telebirr account within 1-3 working days. A credit to your
+				Zemen wallet is added at once. You get an SMS, an app notification and a record in
+				your wallet history.
 			</p>
 			<p>
 				<strong>Provider rejection.</strong> If a provider rejects a booking before work
 				starts, the full paid amount is refunded in the same way.
 			</p>
 			<p>
-				<strong>Charges.</strong> No cancellation fee applies to a booking that is still
-				pending or accepted. After the provider starts the work, the customer pays the
-				remaining balance before completion. Extra charges are paid only if the customer
-				approves them, and the amount is shown before payment.
-			</p>
-			<p>
-				<strong>Processing time.</strong> The refund is requested when the booking is
-				cancelled. A withdrawal from the Zemen wallet to Telebirr is processed after review,
-				normally within 1-3 working days. You receive a notification and a transaction
-				record in your wallet history.
+				<strong>If a refund does not arrive.</strong> Wait 3 working days, then contact{" "}
+				<a href="mailto:support@zemenservice.com">support@zemenservice.com</a> with your
+				order number.
 			</p>
 		</section>
 	);

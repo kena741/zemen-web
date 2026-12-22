@@ -71,7 +71,7 @@ export async function POST(request: Request) {
 			const { data: updated, error: statusError } = await admin
 				.from("booked_service")
 				.update({
-					status: "rejected",
+					status: "cancelled",
 					reason: body.reason?.trim() || "Cancelled by customer",
 				})
 				.eq("id", bookingId)
@@ -138,11 +138,30 @@ export async function POST(request: Request) {
 			);
 		}
 
+		// Record the refund state on the booking. A paid booking that refunded 0
+		// ETB needs a retry, so it stays pending until the money moves.
+		const refundStatus: "refunded" | "refund_pending" | null =
+			refund.refunded > 0 || refund.alreadyRefunded
+				? "refunded"
+				: bookingRow.paymentCompleted === true
+					? "refund_pending"
+					: null;
+		if (refundStatus) {
+			const { error: refundStatusError } = await admin
+				.from("booked_service")
+				.update({ payment_status: refundStatus })
+				.eq("id", bookingId);
+			if (refundStatusError) {
+				console.error("cancel refund status update", refundStatusError);
+			}
+		}
+
 		return NextResponse.json({
 			ok: true,
 			refunded: refund.refunded,
 			newBalance: refund.newBalance,
 			method: refund.method ?? "wallet",
+			refundStatus,
 		});
 	} catch (error) {
 		const message = error instanceof Error ? error.message : "Cancel failed";
