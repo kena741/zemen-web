@@ -30,6 +30,7 @@ import {
 	isAuthSwitchCustomerError,
 	isAuthSwitchProviderError,
 } from "@/lib/auth/errors";
+import { setTokenPersistence } from "@/lib/auth/tokenStore";
 import { looksLikePhoneIdentifier } from "@/lib/phone";
 import { useAuth } from "@/store/useAuth";
 
@@ -101,6 +102,7 @@ function LoginForm() {
 		e.preventDefault();
 		setError("");
 
+		setTokenPersistence(rememberMe);
 		const success = await login(emailOrPhone, password, mode);
 		if (!success) return;
 

@@ -227,6 +227,14 @@ export const en = {
 	bookingCustomOffer: "Custom price offer",
 	bookingNotFound: "Booking not found",
 	bookingPaidWith: "{type} · paid",
+	bookingRefundedTitle: "Money is back",
+	bookingRefundedBody:
+		"We sent the refund for this booking. Look in your Telebirr account or in your Zemen wallet history.",
+	bookingRefundPendingTitle: "Refund pending",
+	bookingRefundPendingBody:
+		"This booking is cancelled, but the money has not moved yet. We will send it soon. Contact support@zemenservice.com if you do not get it.",
+	bookingPaymentRefunded: "Refunded",
+	bookingPaymentRefundPending: "Refund pending",
 
 	bookServiceTitle: "Book service",
 	bookServiceNext: "Continue",

@@ -219,6 +219,14 @@ export const am: Record<MessageKey, string> =
 	bookingCustomOffer: "ብጁ ዋጋ ቅናሽ",
 	bookingNotFound: "ቦታ ማስያዝ አልተገኘም",
 	bookingPaidWith: "{type} · ተከፍሏል",
+	bookingRefundedTitle: "ገንዘቡ ተመላሽ ሆኗል",
+	bookingRefundedBody:
+		"ለዚህ ቦታ ማስያዝ ተመላሽ ገንዘቡን ልከናል። በቴሌብር አካውንትዎ ወይም በዜመን ዋሌት ታሪክዎ ይመልከቱ።",
+	bookingRefundPendingTitle: "ተመላሽ ገንዘብ በመጠባበቅ ላይ",
+	bookingRefundPendingBody:
+		"ይህ ቦታ ማስያዝ ተሰርዟል፣ ግን ገንዘቡ ገና አልተመላለሰም። በቅርቡ እንልካለን። ካልደረሰዎት support@zemenservice.com ያግኙ።",
+	bookingPaymentRefunded: "ተመላሽ ሆኗል",
+	bookingPaymentRefundPending: "ተመላሽ በመጠባበቅ",
 
 	bookServiceTitle: "አገልግሎት ይዘዙ",
 	bookServiceNext: "ቀጥል",

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 
-import { ChapaCheckout } from "@/components/payments/chapa-checkout";
 import { TelebirrCheckout } from "@/components/payments/telebirr-checkout";
 import { useLocale } from "@/lib/i18n";
 import {
@@ -35,7 +34,6 @@ export function GatewayTopUp({
 	}, []);
 
 	const showTelebirr = config?.telebirrEnabled !== false;
-	const showChapa = config?.chapaEnabled === true;
 
 	return (
 		<div className="mt-4 space-y-3">
@@ -44,20 +42,6 @@ export function GatewayTopUp({
 			</p>
 			{showTelebirr ? (
 				<TelebirrCheckout
-					email={email}
-					firstName={firstName}
-					lastName={lastName}
-					phone={phone}
-					purpose="wallet"
-					accountType={accountType}
-					userId={userId}
-					returnPath={returnPath}
-					showAmountInput
-					className="mt-0"
-				/>
-			) : null}
-			{showChapa ? (
-				<ChapaCheckout
 					email={email}
 					firstName={firstName}
 					lastName={lastName}

@@ -297,7 +297,11 @@ export default function ProviderDashboardPage() {
 								) : (
 									<div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 scrollbar-none sm:mx-0 sm:px-0">
 										{jobRequests.map((job) => (
-											<JobRequestHomeCard key={job.id} job={job} />
+											<JobRequestHomeCard
+												key={job.id}
+												job={job}
+												providerId={providerId}
+											/>
 										))}
 									</div>
 								)}

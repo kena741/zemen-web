@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ChevronRightIcon, ImageIcon, UserIcon } from "lucide-react";
+import {
+	CalendarIcon,
+	ChevronRightIcon,
+	ImageIcon,
+	UserIcon,
+} from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/lib/i18n";
@@ -17,12 +22,7 @@ function jobThumb(job: ProviderJobRequest): string | null {
 }
 
 function jobTitle(job: ProviderJobRequest): string {
-	return (
-		job.serviceName?.trim() ||
-		job.title?.trim() ||
-		job.customerName?.trim() ||
-		"Job request"
-	);
+	return job.serviceName?.trim() || job.title?.trim() || "Job request";
 }
 
 function myBidAmount(
@@ -34,16 +34,30 @@ function myBidAmount(
 }
 
 /** Horizontal card for provider home (mirrors UpcomingBookingCard). */
-export function JobRequestHomeCard({ job }: { job: ProviderJobRequest }) {
+export function JobRequestHomeCard({
+	job,
+	providerId,
+}: {
+	job: ProviderJobRequest;
+	providerId: string;
+}) {
+	const { t } = useLocale();
 	const [imgFailed, setImgFailed] = useState(false);
 	const image = jobThumb(job);
+	const bidAmount = myBidAmount(job, providerId);
+	const serviceName =
+		job.serviceName?.trim() ||
+		job.title?.trim() ||
+		t("providerJobRequest");
+	const customerName = job.customerName?.trim() || t("customer");
+	const date = job.createdAt ? formatJobDate(job.createdAt) : "—";
 
 	return (
 		<Link
 			href={`/provider/jobs/${job.id}`}
-			className="relative flex h-50 w-55 shrink-0 flex-col overflow-hidden sm:w-65"
+			className="relative flex h-60 w-72 shrink-0 flex-col overflow-hidden rounded-[10px] bg-white"
 		>
-			<div className="h-35 w-full overflow-hidden rounded-[10px] bg-muted">
+			<div className="h-32 w-full overflow-hidden bg-muted">
 				{image && !imgFailed ? (
 					// eslint-disable-next-line @next/next/no-img-element
 					<img
@@ -58,19 +72,28 @@ export function JobRequestHomeCard({ job }: { job: ProviderJobRequest }) {
 					</div>
 				)}
 			</div>
-			<div className="absolute inset-x-0 bottom-2 flex h-16 flex-col justify-evenly rounded-b-xl bg-white px-2 py-1.5">
-				<p className="line-clamp-1 text-sm font-semibold text-[#525252]">
-					{jobTitle(job)}
+			<div className="flex min-h-0 flex-1 flex-col p-3">
+				<p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+					<UserIcon className="size-3.5 shrink-0" aria-hidden />
+					<span className="truncate">{customerName}</span>
 				</p>
-				<div className="flex items-center justify-between gap-2">
-					<p className="min-w-0 truncate text-xs font-semibold tabular-nums text-primary">
-						{formatAmount(job.price)}
+				<p className="mt-2 line-clamp-2 text-sm font-semibold text-foreground">
+					{serviceName}
+				</p>
+				<div className="mt-auto flex items-end justify-between gap-3 pt-2">
+					<p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+						<CalendarIcon className="size-3.5 shrink-0" aria-hidden />
+						<span className="truncate">{date}</span>
 					</p>
-					{job.categoryName ? (
-						<p className="max-w-25 truncate text-right text-xs text-muted-foreground">
-							{job.categoryName}
-						</p>
-					) : null}
+					<p className="shrink-0 text-right text-xs font-semibold tabular-nums text-primary">
+						{bidAmount
+							? t("providerYourBidAmount", {
+									amount: formatAmount(bidAmount),
+								})
+							: t("providerBudget", {
+									amount: formatAmount(job.price),
+								})}
+					</p>
 				</div>
 			</div>
 		</Link>
