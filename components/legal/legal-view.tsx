@@ -142,7 +142,9 @@ export function LegalView({
 				/>
 			)}
 			{slug === "privacy" ? <AnalyticsNotice /> : null}
-			{slug === "terms" ? <RefundPolicyNotice /> : null}
+			{slug === "terms" && !/cancellation\s+and\s+refunds/i.test(html) ? (
+				<RefundPolicyNotice />
+			) : null}
 		</div>
 	);
 }

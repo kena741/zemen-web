@@ -71,7 +71,9 @@ export async function POST(request: Request) {
 			const { data: updated, error: statusError } = await admin
 				.from("booked_service")
 				.update({
-					status: "cancelled",
+					// public.status has no "cancelled" value, so a customer cancel uses
+					// the existing terminal value rejected.
+					status: "rejected",
 					reason: body.reason?.trim() || "Cancelled by customer",
 				})
 				.eq("id", bookingId)
@@ -125,6 +127,10 @@ export async function POST(request: Request) {
 			);
 		}
 
+		// A paid booking keeps payment_completed until the money is back, so the
+		// detail page can show the refund as pending.
+		const wasPaid = bookingRow.paymentCompleted === true;
+
 		const refund = await refundBookingToWallet({
 			admin,
 			bookingId,
@@ -143,13 +149,15 @@ export async function POST(request: Request) {
 		const refundStatus: "refunded" | "refund_pending" | null =
 			refund.refunded > 0 || refund.alreadyRefunded
 				? "refunded"
-				: bookingRow.paymentCompleted === true
+				: wasPaid
 					? "refund_pending"
 					: null;
 		if (refundStatus) {
 			const { error: refundStatusError } = await admin
 				.from("booked_service")
-				.update({ payment_status: refundStatus })
+				// public.payment_status_enum has no refund value; payment_cancelled
+				// marks a booking whose payment went back to the customer.
+				.update({ payment_status: "payment_cancelled" })
 				.eq("id", bookingId);
 			if (refundStatusError) {
 				console.error("cancel refund status update", refundStatusError);

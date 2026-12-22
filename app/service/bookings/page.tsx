@@ -37,7 +37,6 @@ const STATUS_OPTIONS = [
 	BOOKING_STATUS.completed,
 	BOOKING_STATUS.pendingExtraPayment,
 	BOOKING_STATUS.pendingApproval,
-	BOOKING_STATUS.cancelled,
 ] as const;
 
 const STATUS_KEYS: Partial<Record<(typeof STATUS_OPTIONS)[number], MessageKey>> =
@@ -52,7 +51,6 @@ const STATUS_KEYS: Partial<Record<(typeof STATUS_OPTIONS)[number], MessageKey>> 
 		[BOOKING_STATUS.completed]: "statusCompleted",
 		[BOOKING_STATUS.pendingExtraPayment]: "statusPendingExtraPayment",
 		[BOOKING_STATUS.pendingApproval]: "statusPendingApproval",
-		[BOOKING_STATUS.cancelled]: "statusCancelled",
 	};
 
 function normalizeStatus(status: string | null | undefined): string {

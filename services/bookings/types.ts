@@ -58,6 +58,8 @@ export interface Booking {
 	status: string | null;
 	paymentType: string | null;
 	paymentCompleted: boolean;
+	/** Raw payment_status column: payment_completed, pending_payment, refunded, refund_pending. */
+	paymentStatus: string | null;
 	providerMySelf: boolean;
 	extraChargeAmount: string | null;
 	extraCharge: ExtraCharge | null;
@@ -263,6 +265,7 @@ export function mapBookingRow(row: Record<string, unknown>): Booking {
 		status: asString(row.status),
 		paymentType: asString(row.paymentType),
 		paymentCompleted: asBool(row.paymentCompleted),
+		paymentStatus: asString(row.payment_status ?? row.paymentStatus),
 		providerMySelf: asBool(row.providerMySelf),
 		extraChargeAmount: asString(row.extraChargeAmount),
 		extraCharge: parseExtraCharge(row.extraChargeModel),

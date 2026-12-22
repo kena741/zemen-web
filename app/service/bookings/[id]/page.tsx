@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+	BanknoteIcon,
 	ImageIcon,
 	MapPinIcon,
 	MessageSquareIcon,
@@ -430,6 +431,13 @@ export default function CustomerBookingDetailPage() {
 	const showWalletPay =
 		isAwaitingCustomPricePayment || status === "pending_extra_payment";
 	const canReview = status === "completed" && !hasReview && booking.serviceId;
+	// A cancel or reject closes the booking. payment_status stays
+	// payment_completed until the money is back, then becomes payment_cancelled.
+	const closed = status === "rejected" || status === "cancelled" || status === "canceled";
+	const refundedPayment =
+		(booking.paymentStatus ?? "").trim().toLowerCase() === "payment_cancelled";
+	const showRefunded = closed && refundedPayment;
+	const showRefundPending = closed && booking.paymentCompleted && !refundedPayment;
 	const isRecurring =
 		isRecurringPricingType(booking.service?.pricingType ?? null) ||
 		booking.nextCycleDue ||
@@ -491,7 +499,7 @@ export default function CustomerBookingDetailPage() {
 		Number(booking.discount ?? 0) ||
 			Math.round((priceLineAmount - obligationAmount) * 100) / 100,
 	);
-	const paymentLabel =
+	const paidLabel =
 		settlement === "partial"
 			? t("bookingPartiallyPaid", { percent: String(paidPct) })
 			: settlement === "paid"
@@ -501,6 +509,11 @@ export default function CustomerBookingDetailPage() {
 				: offer
 					? t("commonUnpaid")
 					: booking.paymentType || t("commonUnpaid");
+	const paymentLabel = showRefunded
+		? t("bookingPaymentRefunded")
+		: showRefundPending
+			? t("bookingPaymentRefundPending")
+			: paidLabel;
 	const extraAmount =
 		booking.extraChargeAmount ?? booking.extraCharge?.extraCharge ?? null;
 
@@ -591,6 +604,52 @@ export default function CustomerBookingDetailPage() {
 							{booking.reason?.trim() || t("bookingNoReason")}
 						</p>
 					</section>
+				) : null}
+
+				{showRefunded || showRefundPending ? (
+					<div
+						className={cn(
+							"overflow-hidden rounded-2xl border",
+							showRefunded
+								? "border-primary/25 bg-primary/8"
+								: "border-[#F59E0B]/35 bg-[#FFFBEB]",
+						)}
+					>
+						<div className="flex items-start gap-3 px-4 py-3.5">
+							<span
+								className={cn(
+									"mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full",
+									showRefunded
+										? "bg-primary/15 text-primary"
+										: "bg-[#F59E0B]/20 text-[#B45309]",
+								)}
+							>
+								<BanknoteIcon className="size-4" />
+							</span>
+							<div className="min-w-0 flex-1">
+								<p
+									className={cn(
+										"text-[14px] font-bold",
+										showRefunded ? "text-primary" : "text-[#9A3412]",
+									)}
+								>
+									{showRefunded
+										? t("bookingRefundedTitle")
+										: t("bookingRefundPendingTitle")}
+								</p>
+								<p
+									className={cn(
+										"mt-0.5 text-[13px] leading-snug",
+										showRefunded ? "text-primary/85" : "text-[#9A3412]/90",
+									)}
+								>
+									{showRefunded
+										? t("bookingRefundedBody")
+										: t("bookingRefundPendingBody")}
+								</p>
+							</div>
+						</div>
+					</div>
 				) : null}
 
 				{isAwaitingOfferApproval ? (
