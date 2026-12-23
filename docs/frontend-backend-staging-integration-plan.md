@@ -88,6 +88,9 @@ Implementation status:
 - Backend source route and schema are implemented in
   `feat/customer-job-accept-bid`.
 - Frontend call is implemented.
+- Backend PR
+  [kena741/zemen_backend#21](https://github.com/kena741/zemen_backend/pull/21)
+  is open and mergeable.
 - Deployment to live staging is still required before the contract check can
   pass.
 

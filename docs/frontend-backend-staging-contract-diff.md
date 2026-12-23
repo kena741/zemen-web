@@ -40,6 +40,9 @@ For the implementation sequence, see
 - Live staging OpenAPI has no accept-bid path.
 - The backend source branch `feat/customer-job-accept-bid` now defines the
   route, but it is not deployed to live staging.
+- Backend PR:
+  [kena741/zemen_backend#21](https://github.com/kena741/zemen_backend/pull/21)
+  is open and mergeable.
 - `PATCH /api/v1/customers/me/jobs/{job_id}` only allows `title`, `description`,
   and `price`; it cannot replace the accept-bid action.
 
