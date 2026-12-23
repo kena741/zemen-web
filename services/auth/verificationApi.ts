@@ -79,6 +79,13 @@ export async function uploadVerifyDocument(params: {
 					providerEmail: params.providerEmail ?? null,
 				},
 			});
+			if (params.previousImageUrl) {
+				await apiFetch("/storage/delete", {
+					method: "DELETE",
+					auth: true,
+					query: { url: params.previousImageUrl },
+				});
+			}
 			return { error: null };
 		} catch (e) {
 			return {

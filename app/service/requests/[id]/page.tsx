@@ -5,19 +5,26 @@ import { useEffect, useState } from "react";
 import {
 	CalendarIcon,
 	ImageIcon,
+	PencilIcon,
 	Trash2Icon,
+	XCircleIcon,
 } from "lucide-react";
 
 import { ProfileBackLink } from "@/components/provider/profile-back-link";
 import { ServiceLoading } from "@/components/service/service-loading";
 import { Button } from "@/components/ui/button";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useLocale } from "@/lib/i18n";
 import { formatAmount } from "@/services/bookings/types";
 import {
 	acceptJobBid,
+	closeJobRequest,
 	deleteJobRequest,
 	fetchCustomerJobRequestById,
+	updateJobRequest,
 } from "@/services/customer/bookingsApi";
 import {
 	formatJobDate,
@@ -41,6 +48,10 @@ export default function RequestDetailPage() {
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+	const [editing, setEditing] = useState(false);
+	const [editTitle, setEditTitle] = useState("");
+	const [editDescription, setEditDescription] = useState("");
+	const [editPrice, setEditPrice] = useState("");
 
 	async function reload() {
 		setLoading(true);
@@ -77,6 +88,55 @@ export default function RequestDetailPage() {
 		}
 		dispatch(invalidateRequests());
 		router.replace("/service/requests");
+	}
+
+	function startEdit() {
+		if (!job) return;
+		setEditTitle(job.title ?? "");
+		setEditDescription(job.description ?? "");
+		setEditPrice(job.price ?? "");
+		setEditing(true);
+		setError(null);
+	}
+
+	async function onSaveEdit() {
+		if (!job || busy) return;
+		const title = editTitle.trim();
+		const description = editDescription.trim();
+		if (!title || !description) {
+			setError(t("requestTitleRequired"));
+			return;
+		}
+		setBusy(true);
+		setError(null);
+		const res = await updateJobRequest(job.id, {
+			title,
+			description,
+			price: editPrice.trim() || null,
+		});
+		setBusy(false);
+		if (!res.ok) {
+			setError(res.error);
+			return;
+		}
+		setEditing(false);
+		dispatch(invalidateRequests());
+		await reload();
+	}
+
+	async function onClose() {
+		if (!job || busy) return;
+		if (!window.confirm(t("requestCloseConfirm"))) return;
+		setBusy(true);
+		setError(null);
+		const res = await closeJobRequest(job.id);
+		setBusy(false);
+		if (!res.ok) {
+			setError(res.error);
+			return;
+		}
+		dispatch(invalidateRequests());
+		await reload();
 	}
 
 	async function onAcceptBid(bid: JobBid) {
@@ -136,21 +196,92 @@ export default function RequestDetailPage() {
 					label={t("requestPostDetails")}
 					className="mb-0 min-w-0 flex-1 font-semibold"
 				/>
-				{!job.accepted ? (
-					<button
-						type="button"
-						disabled={busy}
-						aria-label={t("requestDelete")}
-						onClick={() => void onDelete()}
-						className="flex size-10 shrink-0 items-center justify-center rounded-full text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
-					>
-						<Trash2Icon className="size-5" />
-					</button>
+				{!job.accepted && job.status !== "rejected" ? (
+					<div className="flex gap-1">
+						<button
+							type="button"
+							disabled={busy}
+							aria-label={t("requestEdit")}
+							onClick={startEdit}
+							className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50"
+						>
+							<PencilIcon className="size-5" />
+						</button>
+						<button
+							type="button"
+							disabled={busy}
+							aria-label={t("requestClose")}
+							onClick={() => void onClose()}
+							className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50"
+						>
+							<XCircleIcon className="size-5" />
+						</button>
+						<button
+							type="button"
+							disabled={busy}
+							aria-label={t("requestDelete")}
+							onClick={() => void onDelete()}
+							className="flex size-10 shrink-0 items-center justify-center rounded-full text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
+						>
+							<Trash2Icon className="size-5" />
+						</button>
+					</div>
 				) : null}
 			</div>
 
 			{error ? (
 				<p className="mb-3 text-sm text-destructive">{error}</p>
+			) : null}
+
+			{editing ? (
+				<section className="mb-5 space-y-3 rounded-2xl bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+					<div className="space-y-1.5">
+						<Label htmlFor="request-edit-title">{t("requestTitle")}</Label>
+						<Input
+							id="request-edit-title"
+							value={editTitle}
+							onChange={(e) => setEditTitle(e.target.value)}
+						/>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="request-edit-description">
+							{t("requestDescription")}
+						</Label>
+						<Textarea
+							id="request-edit-description"
+							value={editDescription}
+							onChange={(e) => setEditDescription(e.target.value)}
+							rows={4}
+						/>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="request-edit-price">{t("requestPrice")}</Label>
+						<Input
+							id="request-edit-price"
+							type="number"
+							min="0"
+							value={editPrice}
+							onChange={(e) => setEditPrice(e.target.value)}
+						/>
+					</div>
+					<div className="flex gap-2">
+						<Button
+							type="button"
+							disabled={busy}
+							onClick={() => void onSaveEdit()}
+						>
+							{t("commonSaveChanges")}
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							disabled={busy}
+							onClick={() => setEditing(false)}
+						>
+							{t("commonCancel")}
+						</Button>
+					</div>
+				</section>
 			) : null}
 
 			<section className="rounded-2xl bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
@@ -298,6 +429,10 @@ export default function RequestDetailPage() {
 			{job.accepted ? (
 				<p className="mt-5 text-center text-sm font-medium text-primary">
 					{t("statusAccepted")}
+				</p>
+			) : job.status === "rejected" ? (
+				<p className="mt-5 text-center text-sm font-medium text-muted-foreground">
+					{t("statusRejected")}
 				</p>
 			) : null}
 		</div>

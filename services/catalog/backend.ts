@@ -84,6 +84,36 @@ export async function fetchCatalogServiceById(
 			error: e instanceof Error ? e.message : "Service not found",
 		};
 	}
+
+}
+
+export async function fetchNearestCatalogServices(params: {
+	lat: number;
+	lng: number;
+	radiusKm?: number;
+	categoryId?: string;
+}): Promise<{ services: ProviderService[]; error: string | null }> {
+	try {
+		const page = await apiFetch<
+			Page<Record<string, unknown>> | Record<string, unknown>[]
+		>("/catalog/services/nearest", {
+			query: {
+				lat: params.lat,
+				lng: params.lng,
+				radiusKm: params.radiusKm ?? 50,
+				categoryId: params.categoryId,
+			},
+		});
+		return {
+			services: asRows(page).map((row) => mapServiceRow(row)),
+			error: null,
+		};
+	} catch (e) {
+		return {
+			services: [],
+			error: e instanceof Error ? e.message : "Failed to load nearby services",
+		};
+	}
 }
 
 export async function fetchBanners(): Promise<{

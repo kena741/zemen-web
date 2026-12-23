@@ -489,13 +489,10 @@ export async function acceptJobBid(params: {
 		try {
 			await (
 				await import("@/lib/backend/client")
-			).apiFetch("/jobs", {
+			).apiFetch(`/customers/me/jobs/${params.jobId}/accept-bid`, {
 				method: "POST",
 				auth: true,
 				body: {
-					id: params.jobId,
-					accepted: true,
-					status: "accepted",
 					providerId: params.providerId,
 					bidPrice: params.bidPrice,
 				},
@@ -723,6 +720,44 @@ export async function deleteJobRequest(
 	const { error } = await getSupabase().from("job_request").delete().eq("id", id);
 	if (error) {
 		console.error("deleteJobRequest", error);
+		return { ok: false, error: error.message };
+	}
+
+	return { ok: true, error: null };
+}
+
+export async function updateJobRequest(
+	id: string,
+	patch: { title: string; description: string; price: string | null },
+): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) return backend.updateJobRequest(id, patch);
+
+	const { error } = await getSupabase()
+		.from("job_request")
+		.update({
+			title: patch.title,
+			description: patch.description,
+			price: patch.price,
+		})
+		.eq("id", id);
+	if (error) {
+		console.error("updateJobRequest", error);
+		return { ok: false, error: error.message };
+	}
+	return { ok: true, error: null };
+}
+
+export async function closeJobRequest(
+	id: string,
+): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) return backend.closeJobRequest(id);
+
+	const { error } = await getSupabase()
+		.from("job_request")
+		.update({ status: "rejected", accepted: false })
+		.eq("id", id);
+	if (error) {
+		console.error("closeJobRequest", error);
 		return { ok: false, error: error.message };
 	}
 	return { ok: true, error: null };

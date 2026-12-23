@@ -335,6 +335,7 @@ export async function clearChatConversation(
 	if (!isBackendMode()) {
 		return { ok: false, error: "Clearing chats is not supported here" };
 	}
+
 	try {
 		await apiFetch(`/chats/${peerId}`, { method: "DELETE", auth: true });
 		return { ok: true, error: null };
@@ -342,6 +343,48 @@ export async function clearChatConversation(
 		return {
 			ok: false,
 			error: e instanceof Error ? e.message : "Could not clear conversation",
+		};
+	}
+}
+
+export async function archiveChatConversation(
+	peerId: string,
+	archive = true,
+): Promise<{ ok: boolean; error: string | null }> {
+	if (!isBackendMode()) return { ok: true, error: null };
+	try {
+		await apiFetch(`/chats/${peerId}/archive`, {
+			method: "POST",
+			auth: true,
+			body: { archive },
+		});
+		return { ok: true, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Could not archive conversation",
+		};
+	}
+}
+
+export async function fetchChatUnreadCount(): Promise<{
+	count: number;
+	error: string | null;
+}> {
+	if (!isBackendMode()) return { count: 0, error: null };
+	try {
+		const row = await apiFetch<{ unreadCount?: number }>(
+			"/chats/unread/count",
+			{ auth: true },
+		);
+		return {
+			count: Number(row.unreadCount ?? 0) || 0,
+			error: null,
+		};
+	} catch (e) {
+		return {
+			count: 0,
+			error: e instanceof Error ? e.message : "Could not load unread count",
 		};
 	}
 }
@@ -438,6 +481,7 @@ export async function fetchCustomerNotifications(
 					e instanceof Error ? e.message : "Failed to load notifications",
 			};
 		}
+
 	}
 
 	const { data, error } = await getSupabase()
@@ -458,4 +502,58 @@ export async function fetchCustomerNotifications(
 		),
 		error: null,
 	};
+}
+
+export async function markNotificationsRead(
+	ids?: string[],
+): Promise<{ count: number; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<{ count?: number }>("/notifications/read", {
+				method: "POST",
+				auth: true,
+				body: { ids: ids?.length ? ids : null },
+			});
+			return {
+				count: Number(row.count ?? 0) || 0,
+				error: null,
+			};
+		} catch (e) {
+			return {
+				count: 0,
+				error: e instanceof Error ? e.message : "Could not mark notifications read",
+			};
+		}
+	}
+
+	if (!ids?.length) return { count: 0, error: null };
+	const { error } = await getSupabase()
+		.from("notification")
+		.update({ isRead: true })
+		.in("id", ids);
+	return {
+		count: error ? 0 : ids.length,
+		error: error?.message ?? null,
+	};
+}
+
+export async function fetchUnreadNotificationCount(
+	role: "customer" | "provider",
+): Promise<{ count: number; error: string | null }> {
+	if (!isBackendMode()) return { count: 0, error: null };
+	try {
+		const row = await apiFetch<{ unreadCount?: number }>(
+			"/notifications/unread/count",
+			{ auth: true, query: { role } },
+		);
+		return {
+			count: Number(row.unreadCount ?? 0) || 0,
+			error: null,
+		};
+	} catch (e) {
+		return {
+			count: 0,
+			error: e instanceof Error ? e.message : "Could not load unread count",
+		};
+	}
 }

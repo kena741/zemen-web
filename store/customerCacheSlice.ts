@@ -396,6 +396,9 @@ const customerCacheSlice = createSlice({
 		invalidateInbox(state) {
 			state.inbox = emptyEntry([]);
 		},
+		invalidateNotifications(state) {
+			state.notifications = emptyEntry([]);
+		},
 		invalidateAddresses(state) {
 			state.addresses = emptyEntry([]);
 		},
@@ -681,6 +684,7 @@ export const {
 	invalidateFavorites,
 	invalidateRequests,
 	invalidateInbox,
+	invalidateNotifications,
 	invalidateAddresses,
 	patchServiceInCache,
 	upsertBookingInCache,

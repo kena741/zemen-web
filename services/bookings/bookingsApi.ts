@@ -184,6 +184,7 @@ export async function updateBookingStatus(params: {
 				error: e instanceof Error ? e.message : "Update failed",
 			};
 		}
+
 	}
 
 	const { data, error } = await getSupabase()
@@ -204,6 +205,89 @@ export async function updateBookingStatus(params: {
 		};
 	}
 	return { ok: true, error: null };
+}
+
+export async function declineBooking(params: {
+	bookingId: string;
+	reason?: string | null;
+}): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/providers/me/bookings/${params.bookingId}/decline`, {
+				method: "POST",
+				auth: true,
+				body: { reason: params.reason ?? null },
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Decline failed",
+			};
+		}
+	}
+
+	const { error } = await getSupabase()
+		.from("booked_service")
+		.update({
+			status: "rejected",
+			reason: params.reason ?? null,
+		})
+		.eq("id", params.bookingId);
+	if (error) return { ok: false, error: error.message };
+	return { ok: true, error: null };
+}
+
+export async function refundBookingOnDecline(
+	bookingId: string,
+): Promise<{ ok: boolean; error: string | null }> {
+	if (!isBackendMode()) return { ok: true, error: null };
+	try {
+		await apiFetch(`/providers/me/bookings/${bookingId}/refund-on-decline`, {
+			method: "POST",
+			auth: true,
+			body: {},
+		});
+		return { ok: true, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Refund failed",
+		};
+	}
+}
+
+export async function verifyBookingOtp(params: {
+	bookingId: string;
+	otp: string;
+	expectedOtp?: string | null;
+}): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<{ valid?: boolean }>(
+				`/providers/me/bookings/${params.bookingId}/verify-otp`,
+				{
+					method: "POST",
+					auth: true,
+					body: { otp: params.otp },
+				},
+			);
+			return {
+				ok: row.valid === true,
+				error: row.valid === true ? null : "Invalid OTP",
+			};
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "OTP verification failed",
+			};
+		}
+	}
+
+	return {
+		ok: params.otp.trim() === (params.expectedOtp ?? "").trim(),
+		error: null,
+	};
 }
 
 export async function assignBookingWorker(params: {

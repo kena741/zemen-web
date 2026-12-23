@@ -26,9 +26,12 @@ import { AppLoading } from "@/components/ui/app-loading";
 import { Input } from "@/components/ui/input";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { BRAND_NAME } from "@/lib/brand";
+import { isBackendMode } from "@/lib/env";
 import { useGuestBrowse } from "@/lib/use-guest-browse";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { fetchNearestCatalogServices } from "@/services/catalog/catalogApi";
+import type { ProviderService } from "@/services/services/types";
 import { useAuth } from "@/store/useAuth";
 import { useCachedHomeFeed } from "@/store/useCustomerCache";
 
@@ -44,6 +47,9 @@ export function ServiceHomePage() {
 	const [sortMode, setSortMode] = useState<"popular" | "nearby">("popular");
 	const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 	const [loadingMore, setLoadingMore] = useState(false);
+	const [nearbyServices, setNearbyServices] = useState<
+		ProviderService[] | null
+	>(null);
 	const loadingMoreRef = useRef(false);
 	const sentinelRef = useRef<HTMLDivElement>(null);
 	const {
@@ -57,9 +63,28 @@ export function ServiceHomePage() {
 	const featured = data.featured;
 	const services = data.services;
 
+	useEffect(() => {
+		if (sortMode !== "nearby" || !isBackendMode()) return;
+		if (!navigator.geolocation) return;
+		navigator.geolocation.getCurrentPosition(
+			(position) => {
+				void fetchNearestCatalogServices({
+					lat: position.coords.latitude,
+					lng: position.coords.longitude,
+					radiusKm: 50,
+				}).then((res) => {
+					setNearbyServices(res.error ? null : res.services);
+				});
+			},
+			() => setNearbyServices(null),
+			{ enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
+		);
+	}, [sortMode]);
+
 	const filtered = useMemo(() => {
 		const q = query.trim().toLowerCase();
-		let list = services;
+		let list =
+			sortMode === "nearby" && nearbyServices ? nearbyServices : services;
 		if (q) {
 			list = services.filter(
 				(s) =>
@@ -69,6 +94,7 @@ export function ServiceHomePage() {
 			);
 		}
 		if (sortMode === "nearby") {
+			if (nearbyServices) return list;
 			const withCoords = [...list].sort((a, b) => {
 				const da =
 					a.latitude != null && a.longitude != null ? 0 : 1;
@@ -84,7 +110,7 @@ export function ServiceHomePage() {
 			const rb = Number(b.reviewCount ?? 0) || 0;
 			return rb - ra;
 		});
-	}, [services, query, sortMode]);
+	}, [services, query, sortMode, nearbyServices]);
 
 	useEffect(() => {
 		setVisibleCount(PAGE_SIZE);

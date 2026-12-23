@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { MessagesSquareIcon, SearchIcon } from "lucide-react";
+import { ArchiveIcon, MessagesSquareIcon, SearchIcon } from "lucide-react";
 
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { cn } from "@/lib/utils";
@@ -47,6 +47,9 @@ export function ChatInboxList({
 	countLabel,
 	title,
 	backSlot,
+	onArchive,
+	archiveLabel,
+	backendUnreadCount,
 }: {
 	threads: InboxThread[];
 	userId: string;
@@ -59,6 +62,9 @@ export function ChatInboxList({
 	countLabel: string;
 	title: string;
 	backSlot?: ReactNode;
+	onArchive?: (peerId: string) => Promise<void>;
+	archiveLabel?: string;
+	backendUnreadCount?: number;
 }) {
 	const [query, setQuery] = useState("");
 	const [onlyUnread, setOnlyUnread] = useState(false);
@@ -66,10 +72,11 @@ export function ChatInboxList({
 	// Derived from the peer id (not the session id) so it holds even when the
 	// actor id and backend sender ids use different id spaces.
 	const isUnread = (t: InboxThread) => !t.seen && t.senderId === t.peerId;
-	const unreadCount = useMemo(
+	const localUnreadCount = useMemo(
 		() => threads.filter((t) => !t.seen && t.senderId === t.peerId).length,
 		[threads],
 	);
+	const unreadCount = backendUnreadCount ?? localUnreadCount;
 	const visible = useMemo(() => {
 		const q = query.trim().toLowerCase();
 		return threads.filter((t) => {
@@ -183,18 +190,19 @@ export function ChatInboxList({
 								thread.senderId != null && thread.senderId !== thread.peerId;
 							return (
 								<li key={thread.id || thread.peerId}>
-									<Link
-										href={hrefForPeer(thread.peerId)}
-										className={cn(
-											"flex items-center gap-3 px-4 py-3.5 transition-colors duration-150",
-											"hover:bg-[#174309]/[0.04] focus-visible:bg-[#174309]/[0.06]",
-											"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#174309]/30",
-											unread && "bg-[#174309]/[0.03]",
-										)}
-										style={{
-											animationDelay: `${Math.min(index, 8) * 40}ms`,
-										}}
-									>
+									<div className="flex items-center">
+										<Link
+											href={hrefForPeer(thread.peerId)}
+											className={cn(
+												"flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 transition-colors duration-150",
+												"hover:bg-[#174309]/[0.04] focus-visible:bg-[#174309]/[0.06]",
+												"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#174309]/30",
+												unread && "bg-[#174309]/[0.03]",
+											)}
+											style={{
+												animationDelay: `${Math.min(index, 8) * 40}ms`,
+											}}
+										>
 										<UserAvatar
 											src={thread.peerImage}
 											name={thread.peerName}
@@ -240,7 +248,18 @@ export function ChatInboxList({
 												) : null}
 											</div>
 										</div>
-									</Link>
+										</Link>
+										{onArchive ? (
+											<button
+												type="button"
+												aria-label={archiveLabel ?? "Archive"}
+												onClick={() => void onArchive(thread.peerId)}
+												className="mr-2 flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+											>
+												<ArchiveIcon className="size-4" />
+											</button>
+										) : null}
+									</div>
 								</li>
 							);
 						})}

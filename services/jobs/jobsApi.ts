@@ -138,6 +138,7 @@ export function jobDisplayFromRow(row: Record<string, unknown>): {
 	title: string | null;
 	description: string | null;
 	price: string | null;
+	status: string | null;
 	createdAt: string | null;
 	accepted: boolean;
 	imageUrl: string | null;
@@ -151,6 +152,7 @@ export function jobDisplayFromRow(row: Record<string, unknown>): {
 		title: mapped.title,
 		description: mapped.description,
 		price: mapped.price,
+		status: mapped.status,
 		createdAt: mapped.createdAt,
 		accepted: mapped.accepted,
 		imageUrl: mapped.imageUrl,

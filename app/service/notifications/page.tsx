@@ -1,18 +1,31 @@
 "use client";
 
+import { useEffect } from "react";
+
 import { ProfileBackLink } from "@/components/provider/profile-back-link";
 import { ServiceLoading } from "@/components/service/service-loading";
 import { useLocale } from "@/lib/i18n";
 import { formatDateTime } from "@/services/bookings/types";
+import { markNotificationsRead } from "@/services/chat/chatApi";
+import { useAppDispatch } from "@/store/hooks";
+import { invalidateNotifications } from "@/store/customerCacheSlice";
 import { useAuth } from "@/store/useAuth";
 import { useCachedNotifications } from "@/store/useCustomerCache";
 
 export default function CustomerNotificationsPage() {
 	const { t } = useLocale();
+	const dispatch = useAppDispatch();
 	const { user } = useAuth();
 	const customerId = user?.id ?? "";
 	const { data: items, loading, error } =
 		useCachedNotifications(customerId);
+
+	useEffect(() => {
+		if (loading || !items.some((item) => !item.isRead)) return;
+		void markNotificationsRead(items.map((item) => item.id)).then((res) => {
+			if (!res.error) dispatch(invalidateNotifications());
+		});
+	}, [dispatch, items, loading]);
 
 	const countLabel =
 		items.length === 1

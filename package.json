@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "check:backend-isolation": "node scripts/check-backend-isolation.mjs",
+    "check:staging-backend-contract": "node scripts/check-staging-backend-contract.mjs",
     "check:prod-backend-gate": "node scripts/check-prod-backend-gate.mjs"
 	},
   "dependencies": {

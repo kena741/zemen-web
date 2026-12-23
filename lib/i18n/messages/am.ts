@@ -671,6 +671,9 @@ export const am: Record<MessageKey, string> =
 	requestNoBids: "ቅናሽ የለም።",
 	requestDeleting: "በመሰረዝ ላይ…",
 	requestDelete: "ጥያቄ ሰርዝ",
+	requestEdit: "ጥያቄ አርትዕ",
+	requestClose: "ጥያቄ ዝጋ",
+	requestCloseConfirm: "ይህን የስራ ጥያቄ ዝጋ?",
 	requestNoJobRequests: "የስራ ጥያቄ የለም።",
 
 	myServicesDeleteConfirm: "ይህንን አገልግሎት ሰርዝ?",
@@ -699,6 +702,7 @@ export const am: Record<MessageKey, string> =
 	inboxCount: "{count} ውይይቶች",
 	inboxCountOne: "1 ውይይት",
 	inboxMedia: "ሚዲያ",
+	inboxArchive: "ውይይት አከማች",
 
 	chatConversation: "ውይይት",
 	chatEmpty: "መልዕክት የለም። ሰላም ይበሉ።",

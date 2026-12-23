@@ -140,6 +140,16 @@ export async function fetchCatalogServiceById(
 	return { service, error: null };
 }
 
+export async function fetchNearestCatalogServices(params: {
+	lat: number;
+	lng: number;
+	radiusKm?: number;
+	categoryId?: string;
+}): Promise<{ services: ProviderService[]; error: string | null }> {
+	if (isBackendMode()) return backend.fetchNearestCatalogServices(params);
+	return fetchCatalogServices({ categoryId: params.categoryId, limit: 40 });
+}
+
 export async function fetchBanners(): Promise<{
 	banners: BannerItem[];
 	error: string | null;

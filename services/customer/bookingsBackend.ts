@@ -354,6 +354,44 @@ export async function deleteJobRequest(
 			error: e instanceof Error ? e.message : "Delete failed",
 		};
 	}
+
+}
+
+export async function updateJobRequest(
+	id: string,
+	patch: { title: string; description: string; price: string | null },
+): Promise<{ ok: boolean; error: string | null }> {
+	try {
+		await apiFetch(`/customers/me/jobs/${id}`, {
+			method: "PATCH",
+			auth: true,
+			body: patch,
+		});
+		return { ok: true, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Update failed",
+		};
+	}
+}
+
+export async function closeJobRequest(
+	id: string,
+): Promise<{ ok: boolean; error: string | null }> {
+	try {
+		await apiFetch(`/customers/me/jobs/${id}/close`, {
+			method: "POST",
+			auth: true,
+			body: {},
+		});
+		return { ok: true, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Close failed",
+		};
+	}
 }
 
 /** Bearer for Next routes that still exist in hybrid mode. */

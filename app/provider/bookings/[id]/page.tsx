@@ -25,10 +25,13 @@ import {
 	isRecurringPricingType,
 } from "@/lib/recurring";
 import {
+	declineBooking,
+	refundBookingOnDecline,
 	saveBookingExtraCharge,
 	saveBookingServiceProof,
 	updateBookingStatus,
 	uploadProofImages,
+	verifyBookingOtp,
 } from "@/services/bookings/bookingsApi";
 import {
 	customerDisplayName,
@@ -119,6 +122,31 @@ export default function BookingDetailPage() {
 		await afterUpdate();
 	}
 
+	async function rejectBooking(reason?: string | null) {
+		if (!booking) return;
+		setBusy(true);
+		setError(null);
+		const res = await declineBooking({
+			bookingId: booking.id,
+			reason: reason ?? null,
+		});
+		if (!res.ok) {
+			setBusy(false);
+			setError(res.error);
+			return;
+		}
+		if (booking.paymentCompleted) {
+			const refund = await refundBookingOnDecline(booking.id);
+			if (!refund.ok) {
+				setBusy(false);
+				setError(refund.error);
+				return;
+			}
+		}
+		setBusy(false);
+		await afterUpdate();
+	}
+
 	function handleStartService() {
 		if (booking?.otp) {
 			setShowOtp(true);
@@ -127,13 +155,21 @@ export default function BookingDetailPage() {
 		void setStatus(BOOKING_STATUS.inProgress);
 	}
 
-	function confirmOtp() {
+	async function confirmOtp() {
 		if (!booking?.otp) {
 			void setStatus(BOOKING_STATUS.inProgress);
 			return;
 		}
-		if (otpInput.trim() !== booking.otp.trim()) {
-			setError(t("providerIncorrectOtp"));
+		setBusy(true);
+		setError(null);
+		const res = await verifyBookingOtp({
+			bookingId: booking.id,
+			otp: otpInput,
+			expectedOtp: booking.otp,
+		});
+		setBusy(false);
+		if (!res.ok) {
+			setError(res.error || t("providerIncorrectOtp"));
 			return;
 		}
 		void setStatus(BOOKING_STATUS.inProgress);
@@ -453,10 +489,9 @@ export default function BookingDetailPage() {
 												variant="destructive"
 												disabled={busy}
 												onClick={() =>
-													void setStatus(
-														BOOKING_STATUS.rejected,
-														rejectReason.trim() || null,
-													)
+							void rejectBooking(
+								rejectReason.trim() || null,
+							)
 												}
 											>
 												{t("providerConfirmReject")}
@@ -521,7 +556,7 @@ export default function BookingDetailPage() {
 											autoComplete="one-time-code"
 										/>
 										<div className="flex gap-2">
-					<Button disabled={busy} onClick={confirmOtp}>
+					<Button disabled={busy} onClick={() => void confirmOtp()}>
 												{t("providerConfirmStart")}
 											</Button>
 											<Button

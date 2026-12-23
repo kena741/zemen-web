@@ -694,6 +694,9 @@ export const en = {
 	requestNoBids: "No bids yet.",
 	requestDeleting: "Deleting…",
 	requestDelete: "Delete request",
+	requestEdit: "Edit request",
+	requestClose: "Close request",
+	requestCloseConfirm: "Close this job request?",
 	requestNoJobRequests: "No job requests yet.",
 
 	myServicesDeleteConfirm: "Delete this service?",
@@ -722,6 +725,7 @@ export const en = {
 	inboxCount: "{count} conversations",
 	inboxCountOne: "1 conversation",
 	inboxMedia: "Media",
+	inboxArchive: "Archive conversation",
 
 	chatConversation: "Conversation",
 	chatEmpty: "No messages yet. Say hello.",
