@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useLocale } from "@/lib/i18n";
+import { getSupabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import {
 	clearPaymentPending,

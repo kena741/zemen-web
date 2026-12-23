@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useLocale } from "@/lib/i18n";
+import { validateEmail } from "@/lib/phone";
 import {
 	sendSignupEmailOtp,
 	verifySignupEmailOtp,
@@ -23,6 +24,11 @@ export default function VerifyEmailPage() {
 
 	async function send() {
 		setError(null);
+		const emailErr = validateEmail(email);
+		if (emailErr) {
+			setError(emailErr);
+			return;
+		}
 		const result = await sendSignupEmailOtp(email);
 		if (result.error) {
 			setError(result.error);
@@ -33,6 +39,15 @@ export default function VerifyEmailPage() {
 
 	async function verify() {
 		setError(null);
+		const emailErr = validateEmail(email);
+		if (emailErr) {
+			setError(emailErr);
+			return;
+		}
+		if (!code.trim()) {
+			setError(t("invalidCode"));
+			return;
+		}
 		const result = await verifySignupEmailOtp(email, code);
 		if (result.error) {
 			setError(result.error);
@@ -55,12 +70,23 @@ export default function VerifyEmailPage() {
 					<FieldGroup>
 						<Field>
 							<FieldLabel>{t("email")}</FieldLabel>
-							<Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+							<Input
+								type="email"
+								required
+								value={email}
+								onChange={(e) => setEmail(e.target.value)}
+							/>
 						</Field>
 						{sent ? (
 							<Field>
 								<FieldLabel>{t("verificationCode")}</FieldLabel>
-								<Input value={code} onChange={(e) => setCode(e.target.value)} />
+								<Input
+									required
+									inputMode="numeric"
+									autoComplete="one-time-code"
+									value={code}
+									onChange={(e) => setCode(e.target.value)}
+								/>
 							</Field>
 						) : null}
 					</FieldGroup>

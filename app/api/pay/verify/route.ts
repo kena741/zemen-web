@@ -12,7 +12,9 @@ import {
 	verifyAndCreditWallet as verifyAndCreditWalletTelebirr,
 	verifyFeaturedRequestPayment as verifyFeaturedRequestPaymentTelebirr,
 	verifyProviderActivation as verifyProviderActivationTelebirr,
+	resolveTierProviderId,
 	verifyServiceTierPayment as verifyServiceTierPaymentTelebirr,
+	verifyTelebirrPaid,
 } from "@/services/payments/telebirrServer";
 import { createHmac } from "node:crypto";
 
@@ -32,7 +34,6 @@ import { isBookingCheckoutDraft } from "@/lib/booking-checkout-draft";
 import { loadChapaSecretKey, verifyChapaTransaction } from "@/lib/chapa";
 import { advanceRecurringBookingPeriod } from "@/services/customer/recurringBookingsApi";
 import { createBookingFromInitialPayment } from "@/services/payments/createBookingFromInitialPayment";
-import { verifyTelebirrPaid } from "@/services/payments/telebirrServer";
 
 export const runtime = "nodejs";
 
@@ -766,7 +767,7 @@ export async function POST(request: Request) {
 					}
 					const { data: booking, error: bookingError } = await admin
 						.from("booked_service")
-						.select("customer_id, customerId")
+						.select("customer_id, customer_user_id")
 						.eq("id", bookingId)
 						.maybeSingle();
 					if (bookingError) {
@@ -783,9 +784,26 @@ export async function POST(request: Request) {
 					}
 					const bookingRow = booking as Record<string, unknown>;
 					const bookingCustomerId = String(
-						bookingRow.customer_id ?? bookingRow.customerId ?? "",
+						bookingRow.customer_id ?? "",
 					).trim();
-					if (bookingCustomerId !== auth.userId) {
+					const bookingCustomerUserId = String(
+						bookingRow.customer_user_id ?? "",
+					).trim();
+					let ownsBooking =
+						bookingCustomerId === auth.userId ||
+						bookingCustomerUserId === auth.userId;
+					if (!ownsBooking && bookingCustomerId) {
+						const { data: customer } = await admin
+							.from("customer")
+							.select("id, user_id")
+							.eq("id", bookingCustomerId)
+							.maybeSingle();
+						const custUserId = String(
+							(customer as { user_id?: string } | null)?.user_id ?? "",
+						).trim();
+						ownsBooking = custUserId === auth.userId;
+					}
+					if (!ownsBooking) {
 						return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 					}
 					result =
@@ -818,9 +836,11 @@ export async function POST(request: Request) {
 					break;
 				}
 				case "tier": {
-					const providerId =
-						body.providerId?.trim() ||
-						(await resolveProviderIdForAuthUser(admin, auth.userId));
+					const providerId = await resolveTierProviderId(
+						admin,
+						auth.userId,
+						body.providerId?.trim(),
+					);
 					if (!providerId) {
 						return NextResponse.json(
 							{ error: "Provider not found" },

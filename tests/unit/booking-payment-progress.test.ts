@@ -7,11 +7,11 @@ import {
 } from "@/lib/booking-payment-progress";
 
 describe("booking payment progress", () => {
-	it("shows 0% until paymentCompleted is set", () => {
+	it("shows 0% until money is recorded", () => {
 		expect(
 			paidPercentage({
 				paymentCompleted: false,
-				totalAmount: "500",
+				totalAmount: "0",
 				subTotal: "1000",
 				status: "accepted",
 			}),
@@ -22,6 +22,17 @@ describe("booking payment progress", () => {
 				status: "accepted",
 			}),
 		).toBe(true);
+	});
+
+	it("derives remaining when amount paid but paymentCompleted flag is false", () => {
+		const row = {
+			paymentCompleted: false,
+			totalAmount: "1",
+			subTotal: "10",
+			status: "pending_approval",
+		};
+		expect(remainingServiceBalance(row)).toBe(9);
+		expect(paidPercentage(row)).toBe(10);
 	});
 
 	it("derives partial % and remaining from amounts", () => {

@@ -203,17 +203,19 @@ export default function ProviderOfferDetailPage() {
 					</div>
 
 					{offer.status === "pending" ? (
-						<div className="mt-6 flex flex-col gap-2 sm:flex-row">
+						<div className="mt-6 flex flex-col gap-3 sm:flex-row">
 							<Button
 								variant="outline"
-								className="flex-1"
+								size="lg"
+								className="h-12 min-h-12 flex-1 text-base"
 								disabled={busy}
 								onClick={() => void onRespond(false)}
 							>
 								{t("commonReject")}
 							</Button>
 							<Button
-								className="flex-1"
+								size="lg"
+								className="h-12 min-h-12 flex-1 text-base"
 								disabled={busy}
 								onClick={() => void onRespond(true)}
 							>

@@ -22,35 +22,33 @@ export function normalizeLocalEthiopianPhone(raw: string): string {
 
 export function validateLoginPhoneNumber(value: string): string | null {
 	const raw = value.trim();
-	if (!raw) return "authErrorPhoneRequired";
+	if (!raw) return "Phone number is Required";
 	if (!LOGIN_PHONE_PATTERN.test(raw)) {
-		return "authErrorPhoneDigitsOnly";
+		return "Phone number can only contain digits";
 	}
 
 	const digits = normalizeLocalEthiopianPhone(raw);
 	if (digits.length !== 9) {
-		return "authErrorPhoneLength";
+		return "Phone number must be 9 or 10 digits";
 	}
 	if (!/^[97]\d{8}$/.test(digits)) {
-		return "authErrorPhonePrefix";
+		return "Phone number must start with 9 or 7";
 	}
 	return null;
 }
 
 export function validateEmail(value: string): string | null {
 	const email = value.trim().toLowerCase();
-	if (!email) return "authErrorEmailRequired";
-	if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "authErrorEmailInvalid";
+	if (!email) return "Email is Required";
+	if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Invalid Email";
 	return null;
 }
 
 export function validateEmailOrPhone(value: string): string | null {
 	const raw = value.trim();
-	if (!raw) return "authErrorEmailOrPhoneRequired";
+	if (!raw) return "Email or phone is Required";
 	if (looksLikePhoneIdentifier(raw)) return validateLoginPhoneNumber(raw);
 	const emailError = validateEmail(raw);
-	if (emailError === "authErrorEmailRequired") {
-		return "authErrorEmailOrPhoneRequired";
-	}
+	if (emailError === "Email is Required") return "Email or phone is Required";
 	return emailError;
 }

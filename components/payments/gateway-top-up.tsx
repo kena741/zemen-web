@@ -37,9 +37,11 @@ export function GatewayTopUp({
 
 	return (
 		<div className="mt-4 space-y-3">
-			<p className="text-xs text-muted-foreground">
-				{t("providerTelebirrPayHint")}
-			</p>
+			{accountType === "provider" ? (
+				<p className="text-xs text-muted-foreground">
+					{t("providerTelebirrPayHint")}
+				</p>
+			) : null}
 			{showTelebirr ? (
 				<TelebirrCheckout
 					email={email}
@@ -51,6 +53,7 @@ export function GatewayTopUp({
 					userId={userId}
 					returnPath={returnPath}
 					showAmountInput
+					label={accountType === "customer" ? t("walletDeposit") : undefined}
 					className="mt-0"
 				/>
 			) : null}

@@ -8,13 +8,15 @@ import {
 	unwrapTelebirrNotify,
 } from "@/lib/telebirr";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { fulfillTelebirrTierByRef } from "@/services/payments/telebirrServer";
 
 export const runtime = "nodejs";
 
 /**
  * Telebirr server-to-server notification.
  * Always confirm with queryOrder before trusting the payload.
- * Fulfillment for authenticated flows still happens on /pay/done → /api/pay/verify.
+ * Plan (tier) orders are fulfilled here. Other flows still fulfill on
+ * /pay/done → /api/pay/verify.
  */
 export async function POST(request: Request) {
 	try {
@@ -94,6 +96,28 @@ export async function POST(request: Request) {
 			};
 			console.info("[telebirr] notify response", body);
 			return NextResponse.json(body, { status: 202 });
+		}
+
+		const tier = await fulfillTelebirrTierByRef({
+			admin,
+			txRef: merchOrderId,
+			paidAmount: status.amount,
+		});
+		if (!tier.ok) {
+			console.error("[telebirr] notify tier fulfill failed", {
+				merch_order_id: merchOrderId,
+				error: tier.error,
+			});
+			return NextResponse.json(
+				{ success: false, message: tier.error ?? "Fulfillment failed" },
+				{ status: 500 },
+			);
+		}
+		if (!tier.found) {
+			console.info(
+				"[telebirr] notify has no plan order for this ref; return-page verify handles it",
+				{ merch_order_id: merchOrderId },
+			);
 		}
 
 		const body = {

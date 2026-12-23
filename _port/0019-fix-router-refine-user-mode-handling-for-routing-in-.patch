@@ -1,0 +1,81 @@
+From 1897e6aeb2082ab4a6910ef97389e01fc1c93098 Mon Sep 17 00:00:00 2001
+From: Admas Terefe Girma <admasterefe00@gmail.com>
+Date: Tue, 8 Dec 2026 13:10:30 +0300
+Subject: [PATCH 19/35] fix(router): refine user mode handling for routing in
+ customer home
+
+---
+ components/marketing/landing-page.tsx     |  5 +++--
+ components/service/root-customer-home.tsx | 16 ++++++----------
+ 2 files changed, 9 insertions(+), 12 deletions(-)
+
+diff --git a/components/marketing/landing-page.tsx b/components/marketing/landing-page.tsx
+index deee6bc..98a5c59 100644
+--- a/components/marketing/landing-page.tsx
++++ b/components/marketing/landing-page.tsx
+@@ -172,8 +172,9 @@ export function LandingPage({
+ 	const services = initialServices;
+ 
+ 	useEffect(() => {
+-		if (!user) return;
+-		router.replace(homePathForMode(user.mode));
++		if (user?.mode === "provider") {
++			router.replace(homePathForMode("provider"));
++		}
+ 	}, [user, router]);
+ 
+ 	function categoryHref(category: LandingCategory) {
+diff --git a/components/service/root-customer-home.tsx b/components/service/root-customer-home.tsx
+index 6e52c25..e18e623 100644
+--- a/components/service/root-customer-home.tsx
++++ b/components/service/root-customer-home.tsx
+@@ -7,7 +7,7 @@ import { ServiceAppLayout } from "@/components/service/service-app-layout";
+ import { ServiceHomePage } from "@/components/service/service-home-page";
+ import { AppLoading } from "@/components/ui/app-loading";
+ import { homePathForMode } from "@/lib/brand";
+-import { enableGuestBrowse, isGuestBrowse } from "@/lib/guest";
++import { enableGuestBrowse } from "@/lib/guest";
+ import { isTelebirrMiniApp } from "@/lib/telebirr-miniapp";
+ import { selectAuthSessionPending } from "@/store/authSlice";
+ import { useAppSelector } from "@/store/hooks";
+@@ -17,7 +17,7 @@ function subscribeToMiniAppDetection() {
+ 	return () => {};
+ }
+ 
+-/** Customer home (guest or signed-in). Marketing is at `/home`. */
++/** Customer app home for Telebirr; marketing is at `/home`. */
+ export function RootCustomerHome() {
+ 	const router = useRouter();
+ 	const isMiniApp = useSyncExternalStore(
+@@ -27,9 +27,6 @@ export function RootCustomerHome() {
+ 	);
+ 	const { user } = useAuth();
+ 	const sessionPending = useAppSelector(selectAuthSessionPending);
+-	// Miniapp, signed-in customer, or guest browse → app. Else marketing.
+-	const allowApp =
+-		isMiniApp || Boolean(user && user.mode !== "provider") || isGuestBrowse();
+ 
+ 	useEffect(() => {
+ 		if (sessionPending) return;
+@@ -37,14 +34,13 @@ export function RootCustomerHome() {
+ 			router.replace(homePathForMode("provider"));
+ 			return;
+ 		}
+-		// ponytail: avoid / ↔ /home loop when landing redirects signed-in users to `/`
+-		if (!allowApp) router.replace("/home");
+-	}, [allowApp, user, router, sessionPending]);
++		if (!isMiniApp) router.replace("/home");
++	}, [isMiniApp, user, router, sessionPending]);
+ 
+ 	// Sync before ServiceAppLayout auth gate so `/` does not bounce to login.
+-	if (allowApp && !user && !sessionPending) enableGuestBrowse();
++	if (isMiniApp && !user && !sessionPending) enableGuestBrowse();
+ 
+-	if (!allowApp || sessionPending || user?.mode === "provider") {
++	if (!isMiniApp || sessionPending || user?.mode === "provider") {
+ 		return (
+ 			<div className="flex min-h-svh items-center justify-center">
+ 				<AppLoading />
+-- 
+2.51.0
+

@@ -1,0 +1,1043 @@
+From 61ff4493ef830c2aa7c337d4636c824556968866 Mon Sep 17 00:00:00 2001
+From: Ketema Girma <ketemagirma15@gmail.com>
+Date: Tue, 8 Dec 2026 19:05:36 +0300
+Subject: [PATCH 21/35] feat(blog): topic and language filters, cleaner cards,
+ better reading page
+
+- Derive topic and language from post titles (no CMS changes) for filters
+- 3-column grid without view/like counters; white background
+- Article: Amharic typography, author only when set, per-topic booking
+  action, related articles, shared "Need Professional Help at Home?" CTA
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/blog/[slug]/page.tsx                 |   8 +-
+ app/globals.css                          |  24 +-
+ components/marketing/blog-index-grid.tsx | 273 +++++++++++++
+ components/marketing/blog-pages.tsx      | 500 ++++++++++-------------
+ lib/blog-taxonomy.ts                     |  72 ++++
+ 5 files changed, 600 insertions(+), 277 deletions(-)
+ create mode 100644 components/marketing/blog-index-grid.tsx
+ create mode 100644 lib/blog-taxonomy.ts
+
+diff --git a/app/blog/[slug]/page.tsx b/app/blog/[slug]/page.tsx
+index 71367c5..00c93cf 100644
+--- a/app/blog/[slug]/page.tsx
++++ b/app/blog/[slug]/page.tsx
+@@ -12,6 +12,7 @@ import { buildOpenGraph, buildTwitter } from "@/lib/seo";
+ import {
+ 	fetchApprovedBlogComments,
+ 	fetchPublishedBlogPostBySlug,
++	fetchPublishedBlogPosts,
+ 	fetchPublishedBlogSlugs,
+ } from "@/services/blog/publicBlog";
+ 
+@@ -69,7 +70,10 @@ export default async function BlogSlugPage({ params }: PageProps) {
+ 	const { slug } = await params;
+ 	const post = await fetchPublishedBlogPostBySlug(slug);
+ 	if (!post) notFound();
+-	const comments = await fetchApprovedBlogComments(post.id);
++	const [comments, allPosts] = await Promise.all([
++		fetchApprovedBlogComments(post.id),
++		fetchPublishedBlogPosts(),
++	]);
+ 	return (
+ 		<>
+ 			<JsonLd
+@@ -82,7 +86,7 @@ export default async function BlogSlugPage({ params }: PageProps) {
+ 					]),
+ 				]}
+ 			/>
+-			<BlogPostPage post={post} comments={comments} />
++			<BlogPostPage post={post} comments={comments} allPosts={allPosts} />
+ 		</>
+ 	);
+ }
+diff --git a/app/globals.css b/app/globals.css
+index ffdf3cf..10414ce 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -406,7 +406,7 @@
+   }
+ 
+   .blog-prose {
+-    max-width: 42rem;
++    max-width: 46rem;
+     color: #2a3a26;
+     font-size: 1.125rem;
+     line-height: 1.8;
+@@ -417,6 +417,28 @@
+     margin-top: 1.35em;
+   }
+ 
++  /* Amharic (Ge'ez script): system Ethiopic faces, looser leading, no negative tracking. */
++  :lang(am) .blog-prose,
++  .blog-prose:lang(am),
++  .blog-title:lang(am) {
++    font-family: var(--font-sans-app), "Noto Sans Ethiopic", Kefa, Nyala, "Abyssinica SIL", sans-serif;
++    letter-spacing: 0;
++  }
++
++  .blog-prose:lang(am) {
++    line-height: 1.95;
++  }
++
++  .blog-prose:lang(am) h2,
++  .blog-prose:lang(am) h3 {
++    letter-spacing: 0;
++    line-height: 1.5;
++  }
++
++  .blog-title:lang(am) {
++    line-height: 1.35;
++  }
++
+   .blog-prose > :first-child {
+     margin-top: 0;
+   }
+diff --git a/components/marketing/blog-index-grid.tsx b/components/marketing/blog-index-grid.tsx
+new file mode 100644
+index 0000000..97747f8
+--- /dev/null
++++ b/components/marketing/blog-index-grid.tsx
+@@ -0,0 +1,273 @@
++"use client";
++
++import Image from "next/image";
++import Link from "next/link";
++import { ArrowRightIcon } from "lucide-react";
++import { useMemo, useState, type ReactNode } from "react";
++
++import { cn } from "@/lib/utils";
++import {
++	BLOG_CATEGORIES,
++	type BlogCategory,
++	type BlogLanguage,
++} from "@/lib/blog-taxonomy";
++
++export type BlogCardPost = {
++	id: string;
++	slug: string;
++	title: string;
++	excerpt: string | null;
++	coverImage: string | null;
++	date: string;
++	category: BlogCategory | null;
++	language: BlogLanguage;
++};
++
++const LANGUAGES: { value: BlogLanguage | "all"; label: string }[] = [
++	{ value: "all", label: "All languages" },
++	{ value: "en", label: "English" },
++	{ value: "am", label: "አማርኛ" },
++];
++
++function Chip({
++	active,
++	onClick,
++	children,
++	lang,
++}: {
++	active: boolean;
++	onClick: () => void;
++	children: ReactNode;
++	lang?: string;
++}) {
++	return (
++		<button
++			type="button"
++			lang={lang}
++			aria-pressed={active}
++			onClick={onClick}
++			className={cn(
++				"shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f5a0b]",
++				active
++					? "bg-[#174309] text-white"
++					: "bg-[#f1f6ee] text-[#2d4a24] hover:bg-[#e4eedf]",
++			)}
++		>
++			{children}
++		</button>
++	);
++}
++
++function Cover({
++	post,
++	sizes,
++	priority,
++}: {
++	post: BlogCardPost;
++	sizes: string;
++	priority?: boolean;
++}) {
++	return (
++		<div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-[#eef4ea]">
++			{post.coverImage ? (
++				<Image
++					src={post.coverImage}
++					alt=""
++					fill
++					priority={priority}
++					sizes={sizes}
++					className="object-cover transition duration-500 ease-out group-hover:scale-[1.02]"
++				/>
++			) : (
++				<div className="absolute inset-0 flex items-end p-5">
++					<span className="text-sm font-semibold text-[#1f5a0b]">
++						{post.category ?? "Zemen Service"}
++					</span>
++				</div>
++			)}
++		</div>
++	);
++}
++
++function Meta({ post }: { post: BlogCardPost }) {
++	return (
++		<p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-[#5a6b54]">
++			{post.category ? (
++				<span className="font-semibold tracking-wide text-[#1f5a0b] uppercase">
++					{post.category}
++				</span>
++			) : null}
++			{post.category && post.date ? (
++				<span className="size-1 rounded-full bg-[#b7c7b0]" aria-hidden />
++			) : null}
++			{post.date ? <span>{post.date}</span> : null}
++			{post.language === "am" ? (
++				<>
++					<span className="size-1 rounded-full bg-[#b7c7b0]" aria-hidden />
++					<span lang="am">አማርኛ</span>
++				</>
++			) : null}
++		</p>
++	);
++}
++
++export function BlogIndexGrid({ posts }: { posts: BlogCardPost[] }) {
++	const [category, setCategory] = useState<BlogCategory | "all">("all");
++	const [language, setLanguage] = useState<BlogLanguage | "all">("all");
++
++	// Only offer filters that would return something.
++	const categories = useMemo(
++		() => BLOG_CATEGORIES.filter((c) => posts.some((p) => p.category === c)),
++		[posts],
++	);
++	const hasBothLanguages =
++		posts.some((p) => p.language === "am") && posts.some((p) => p.language === "en");
++
++	const filtered = posts.filter(
++		(p) =>
++			(category === "all" || p.category === category) &&
++			(language === "all" || p.language === language),
++	);
++	const [featured, ...rest] = filtered;
++
++	return (
++		<div className="mt-8 sm:mt-10">
++			{categories.length > 0 || hasBothLanguages ? (
++				<div className="flex flex-col gap-3 border-b border-[#e4ece0] pb-5 lg:flex-row lg:items-center lg:justify-between">
++					{categories.length > 0 ? (
++						<div
++							role="group"
++							aria-label="Filter by topic"
++							className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0"
++						>
++							<Chip active={category === "all"} onClick={() => setCategory("all")}>
++								All
++							</Chip>
++							{categories.map((c) => (
++								<Chip key={c} active={category === c} onClick={() => setCategory(c)}>
++									{c}
++								</Chip>
++							))}
++						</div>
++					) : (
++						<span />
++					)}
++					{hasBothLanguages ? (
++						<div
++							role="group"
++							aria-label="Filter by language"
++							className="flex shrink-0 gap-1 self-start rounded-full bg-[#f1f6ee] p-1"
++						>
++							{LANGUAGES.map((l) => (
++								<button
++									key={l.value}
++									type="button"
++									lang={l.value === "am" ? "am" : undefined}
++									aria-pressed={language === l.value}
++									onClick={() => setLanguage(l.value)}
++									className={cn(
++										"rounded-full px-3 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#1f5a0b]",
++										language === l.value
++											? "bg-white text-[#174309] shadow-sm"
++											: "text-[#52634c] hover:text-[#174309]",
++									)}
++								>
++									{l.label}
++								</button>
++							))}
++						</div>
++					) : null}
++				</div>
++			) : null}
++
++			{filtered.length === 0 ? (
++				<p className="py-16 text-base text-[#52634c]" aria-live="polite">
++					No articles match these filters yet.{" "}
++					<button
++						type="button"
++						onClick={() => {
++							setCategory("all");
++							setLanguage("all");
++						}}
++						className="font-semibold text-[#1f5a0b] hover:underline"
++					>
++						Show all articles
++					</button>
++				</p>
++			) : (
++				<div className="mt-8 space-y-14 sm:mt-10">
++					{featured ? (
++						<article lang={featured.language === "am" ? "am" : undefined}>
++							<Link
++								href={`/blog/${featured.slug}`}
++								className="group grid items-center gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-12"
++							>
++								<Cover
++									post={featured}
++									priority
++									sizes="(max-width: 1024px) 100vw, 640px"
++								/>
++								<div className="space-y-3">
++									<Meta post={featured} />
++									<h2 className="text-2xl leading-tight font-semibold tracking-tight text-balance text-[#0f1a0c] transition group-hover:text-[#1f5a0b] sm:text-3xl">
++										{featured.title}
++									</h2>
++									{featured.excerpt ? (
++										<p className="line-clamp-3 text-base leading-relaxed text-[#52634c]">
++											{featured.excerpt}
++										</p>
++									) : null}
++									<span className="inline-flex items-center gap-2 pt-1 text-sm font-semibold text-[#1f5a0b]">
++										Read article
++										<ArrowRightIcon
++											className="size-4 transition group-hover:translate-x-0.5"
++											aria-hidden
++										/>
++									</span>
++								</div>
++							</Link>
++						</article>
++					) : null}
++
++					{rest.length > 0 ? (
++						<ul className="grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
++							{rest.map((post) => (
++								<li key={post.id}>
++									<article
++										className="h-full"
++										lang={post.language === "am" ? "am" : undefined}
++									>
++										<Link href={`/blog/${post.slug}`} className="group flex h-full flex-col">
++											<Cover
++												post={post}
++												sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 380px"
++											/>
++											<div className="mt-4 flex flex-1 flex-col gap-2.5">
++												<Meta post={post} />
++												<h2 className="text-lg leading-snug font-semibold tracking-tight text-[#0f1a0c] transition group-hover:text-[#1f5a0b]">
++													{post.title}
++												</h2>
++												{post.excerpt ? (
++													<p className="line-clamp-3 text-[0.95rem] leading-relaxed text-[#52634c]">
++														{post.excerpt}
++													</p>
++												) : null}
++												<span className="mt-auto inline-flex items-center gap-1.5 pt-1 text-sm font-semibold text-[#1f5a0b]">
++													Read article
++													<ArrowRightIcon
++														className="size-4 transition group-hover:translate-x-0.5"
++														aria-hidden
++													/>
++												</span>
++											</div>
++										</Link>
++									</article>
++								</li>
++							))}
++						</ul>
++					) : null}
++				</div>
++			)}
++		</div>
++	);
++}
+diff --git a/components/marketing/blog-pages.tsx b/components/marketing/blog-pages.tsx
+index b59bdbf..d5cdcfd 100644
+--- a/components/marketing/blog-pages.tsx
++++ b/components/marketing/blog-pages.tsx
+@@ -1,25 +1,28 @@
+ import Image from "next/image";
+ import Link from "next/link";
+-import {
+-	ArrowRightIcon,
+-	EyeIcon,
+-	HeartIcon,
+-} from "lucide-react";
++import { ArrowRightIcon, PhoneIcon } from "lucide-react";
+ 
+ import { BlogEngagement } from "@/components/marketing/blog-engagement";
++import {
++	BlogIndexGrid,
++	type BlogCardPost,
++} from "@/components/marketing/blog-index-grid";
+ import { MarketingBreadcrumbs } from "@/components/marketing/breadcrumbs";
+ import { MarketingShell } from "@/components/marketing/site-chrome";
+ import { BRAND_NAME } from "@/lib/brand";
+ import {
+-	PRIORITY_SERVICE_LINKS,
+-	SHORT_CODE,
+-	WHATSAPP_URL,
+-} from "@/lib/marketing";
++	blogBookingAction,
++	blogCategory,
++	blogLanguage,
++} from "@/lib/blog-taxonomy";
++import { SHORT_CODE } from "@/lib/marketing";
+ import type {
+ 	PublicBlogComment,
+ 	PublicBlogPost,
+ } from "@/services/blog/publicBlog";
+ 
++const CONTAINER = "mx-auto max-w-[1200px] px-4 sm:px-6";
++
+ function formatDate(iso: string | null): string {
+ 	if (!iso) return "";
+ 	try {
+@@ -33,12 +36,6 @@ function formatDate(iso: string | null): string {
+ 	}
+ }
+ 
+-function formatCount(n: number): string {
+-	if (n < 1000) return String(n);
+-	if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+-	return `${Math.round(n / 1000)}k`;
+-}
+-
+ function readingMinutes(html: string, excerpt?: string | null): number {
+ 	const text = `${excerpt ?? ""} ${html}`
+ 		.replace(/<[^>]+>/g, " ")
+@@ -48,316 +45,271 @@ function readingMinutes(html: string, excerpt?: string | null): number {
+ 	return Math.max(1, Math.round(words / 200));
+ }
+ 
+-function PostMeta({
+-	date,
+-	author,
+-	minutes,
+-}: {
+-	date: string | null;
+-	author?: string | null;
+-	minutes?: number;
+-}) {
+-	const parts: string[] = [];
+-	const formatted = formatDate(date);
+-	if (formatted) parts.push(formatted);
+-	if (author?.trim()) parts.push(author.trim());
+-	if (minutes != null) parts.push(`${minutes} min read`);
+-
+-	if (parts.length === 0) return null;
++function toCard(post: PublicBlogPost): BlogCardPost {
++	return {
++		id: post.id,
++		slug: post.slug,
++		title: post.title,
++		excerpt: post.excerpt,
++		coverImage: post.coverImage,
++		date: formatDate(post.publishedAt),
++		category: blogCategory(post),
++		language: blogLanguage(post),
++	};
++}
+ 
++/** Shared pre-footer on the blog index and every article. */
++function BlogHelpCta() {
+ 	return (
+-		<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#5a6b54]">
+-			{parts.map((part, i) => (
+-				<span key={part} className="inline-flex items-center gap-2">
+-					{i > 0 ? (
+-						<span className="size-1 rounded-full bg-[#b7c7b0]" aria-hidden />
+-					) : null}
+-					{part}
+-				</span>
+-			))}
+-		</p>
++		<section aria-labelledby="blog-help" className="bg-[#f4f8f1]">
++			<div
++				className={`${CONTAINER} flex flex-col gap-6 py-12 sm:py-14 md:flex-row md:items-center md:justify-between`}
++			>
++				<div className="max-w-xl">
++					<h2
++						id="blog-help"
++						className="text-2xl font-semibold tracking-tight text-[#0f1a0c] sm:text-3xl"
++					>
++						Need Professional Help at Home?
++					</h2>
++					<p className="mt-2 text-base leading-relaxed text-[#52634c]">
++						Book verified service professionals in Addis Ababa with {BRAND_NAME}.
++					</p>
++				</div>
++				<div className="flex flex-wrap gap-3">
++					<Link
++						href="/services"
++						className="inline-flex items-center justify-center gap-2 rounded-full bg-[#174309] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#1f5a0b]"
++					>
++						Browse Services
++						<ArrowRightIcon className="size-4" aria-hidden />
++					</Link>
++					<a
++						href={`tel:${SHORT_CODE}`}
++						className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#174309] ring-1 ring-[#cfdcc9] transition hover:ring-[#1f5a0b]"
++					>
++						<PhoneIcon className="size-4" aria-hidden />
++						Call {SHORT_CODE}
++					</a>
++				</div>
++			</div>
++		</section>
+ 	);
+ }
+ 
+ export function BlogIndexPage({ posts }: { posts: PublicBlogPost[] }) {
+-	const [featured, ...rest] = posts;
+-
+ 	return (
+ 		<MarketingShell active="blog">
+-			<section className="relative overflow-hidden">
+-				<div
+-					aria-hidden
+-					className="pointer-events-none absolute inset-x-0 top-0 h-[28rem] bg-[radial-gradient(ellipse_at_top,_#e8f5e3_0%,_#f4f8f1_55%,_transparent_80%)]"
+-				/>
++			<section className={`${CONTAINER} pt-10 pb-16 sm:pt-14 sm:pb-20`}>
++				<header className="max-w-2xl">
++					<p className="text-xs font-semibold tracking-[0.14em] text-[#1f5a0b] uppercase">
++						{BRAND_NAME} Blog
++					</p>
++					<h1 className="mt-3 text-3xl font-semibold tracking-tight text-[#0f1a0c] sm:text-4xl">
++						Home service tips &amp; guides
++					</h1>
++					<p className="mt-3 text-base leading-relaxed text-[#52634c] sm:text-lg">
++						Practical advice on cleaning, housemaids, cooking, childcare, and
++						home repairs in Addis Ababa, Ethiopia, plus news from the{" "}
++						{BRAND_NAME} team.
++					</p>
++				</header>
+ 
+-				<div className="relative mx-auto max-w-[1200px] px-4 py-14 sm:px-6 sm:py-20">
+-					<header className="max-w-2xl">
+-						<p className="text-xs font-semibold tracking-[0.14em] text-[#1f5a0b] uppercase">
+-							{BRAND_NAME} Blog
+-						</p>
+-						<h1 className="mt-3 text-4xl font-semibold tracking-tight text-[#0f1a0c] sm:text-5xl">
+-							Home service tips &amp; guides
+-						</h1>
+-						<p className="mt-4 text-lg leading-relaxed text-[#52634c]">
+-							Practical advice on cleaning, housemaids, cooking, childcare, and
+-							home repairs in Addis Ababa, Ethiopia, plus news from the{" "}
+-							{BRAND_NAME} team.
+-						</p>
+-					</header>
+-
+-					{posts.length === 0 ? (
+-						<div className="mt-16 max-w-md">
+-							<p className="text-base leading-relaxed text-[#52634c]">
+-								New articles are on the way. Check back soon for tips on
+-								cleaning, cooking, babysitting, and trusted home help.
+-							</p>
+-							<Link
+-								href="/services"
+-								className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-[#1f5a0b] hover:underline"
+-							>
+-								Browse services
+-								<ArrowRightIcon className="size-4" aria-hidden />
+-							</Link>
+-						</div>
+-					) : (
+-						<div className="mt-14 space-y-16">
+-							{featured ? (
+-								<article>
+-									<Link
+-										href={`/blog/${featured.slug}`}
+-										className="group grid items-center gap-8 lg:grid-cols-2 lg:gap-12"
+-									>
+-										<div className="relative aspect-[16/10] overflow-hidden bg-[#e8f5e3]">
+-											{featured.coverImage ? (
+-												<Image
+-													src={featured.coverImage}
+-													alt={featured.title}
+-													fill
+-													priority
+-													sizes="(max-width: 1024px) 100vw, 50vw"
+-													className="object-cover transition duration-700 ease-out group-hover:scale-[1.03]"
+-												/>
+-											) : (
+-												<div className="absolute inset-0 bg-gradient-to-br from-[#dcebd4] via-[#e8f5e3] to-[#c8e0bc]" />
+-											)}
+-										</div>
+-										<div className="space-y-4">
+-											<p className="text-xs font-semibold tracking-[0.14em] text-[#1f5a0b] uppercase">
+-												Latest
+-											</p>
+-											<PostMeta
+-												date={featured.publishedAt}
+-												author={featured.authorName}
+-											/>
+-											<h2 className="text-3xl font-semibold tracking-tight text-[#0f1a0c] transition group-hover:text-[#1f5a0b] sm:text-4xl">
+-												{featured.title}
+-											</h2>
+-											{featured.excerpt ? (
+-												<p className="max-w-xl text-base leading-relaxed text-[#52634c] sm:text-lg">
+-													{featured.excerpt}
+-												</p>
+-											) : null}
+-											<div className="flex items-center gap-4 text-sm text-[#5a6b54]">
+-												<span className="inline-flex items-center gap-1.5">
+-													<EyeIcon className="size-3.5" aria-hidden />
+-													{formatCount(featured.viewCount)}
+-												</span>
+-												<span className="inline-flex items-center gap-1.5">
+-													<HeartIcon className="size-3.5" aria-hidden />
+-													{formatCount(featured.likeCount)}
+-												</span>
+-											</div>
+-											<span className="inline-flex items-center gap-2 text-sm font-semibold text-[#1f5a0b]">
+-												Read article
+-												<ArrowRightIcon
+-													className="size-4 transition group-hover:translate-x-0.5"
+-													aria-hidden
+-												/>
+-											</span>
+-										</div>
+-									</Link>
+-								</article>
+-							) : null}
+-
+-							{rest.length > 0 ? (
+-								<ul className="grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+-									{rest.map((post) => (
+-										<li key={post.id}>
+-											<article>
+-												<Link
+-													href={`/blog/${post.slug}`}
+-													className="group flex h-full flex-col"
+-												>
+-													<div className="relative aspect-[16/10] overflow-hidden bg-[#e8f5e3]">
+-														{post.coverImage ? (
+-															<Image
+-																src={post.coverImage}
+-																alt={post.title}
+-																fill
+-																sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+-																className="object-cover transition duration-500 ease-out group-hover:scale-[1.03]"
+-															/>
+-														) : (
+-															<div className="absolute inset-0 bg-gradient-to-br from-[#e8f5e3] to-[#d7e3d2]" />
+-														)}
+-													</div>
+-													<div className="mt-5 flex flex-1 flex-col space-y-3">
+-														<PostMeta date={post.publishedAt} />
+-														<h2 className="text-xl font-semibold tracking-tight text-[#0f1a0c] transition group-hover:text-[#1f5a0b]">
+-															{post.title}
+-														</h2>
+-														{post.excerpt ? (
+-															<p className="line-clamp-3 text-[0.95rem] leading-relaxed text-[#52634c]">
+-																{post.excerpt}
+-															</p>
+-														) : null}
+-														<div className="mt-auto flex items-center gap-3 pt-2 text-xs text-[#5a6b54]">
+-															<span className="inline-flex items-center gap-1">
+-																<EyeIcon className="size-3.5" aria-hidden />
+-																{formatCount(post.viewCount)}
+-															</span>
+-															<span className="inline-flex items-center gap-1">
+-																<HeartIcon className="size-3.5" aria-hidden />
+-																{formatCount(post.likeCount)}
+-															</span>
+-														</div>
+-													</div>
+-												</Link>
+-											</article>
+-										</li>
+-									))}
+-								</ul>
+-							) : null}
+-						</div>
+-					)}
+-				</div>
++				{posts.length === 0 ? (
++					<p className="mt-12 max-w-md text-base leading-relaxed text-[#52634c]">
++						New articles are on the way. Check back soon for tips on cleaning,
++						cooking, babysitting, and trusted home help.
++					</p>
++				) : (
++					<BlogIndexGrid posts={posts.map(toCard)} />
++				)}
+ 			</section>
++			<BlogHelpCta />
+ 		</MarketingShell>
+ 	);
+ }
+ 
++function relatedPosts(post: PublicBlogPost, all: PublicBlogPost[]): PublicBlogPost[] {
++	const category = blogCategory(post);
++	const others = all.filter((p) => p.id !== post.id);
++	const same = others.filter((p) => category && blogCategory(p) === category);
++	const rest = others.filter((p) => !same.includes(p));
++	return [...same, ...rest].slice(0, 3);
++}
++
+ export function BlogPostPage({
+ 	post,
+ 	comments,
++	allPosts = [],
+ }: {
+ 	post: PublicBlogPost;
+ 	comments: PublicBlogComment[];
++	allPosts?: PublicBlogPost[];
+ }) {
+ 	const minutes = readingMinutes(post.contentHtml, post.excerpt);
+ 	// The page title is the only <h1>; demote any headings authored as h1 in the CMS.
+ 	const contentHtml = post.contentHtml.replace(/<(\/?)h1\b/gi, "<$1h2");
++	const category = blogCategory(post);
++	const lang = blogLanguage(post) === "am" ? "am" : undefined;
++	const booking = blogBookingAction(category);
++	const related = relatedPosts(post, allPosts).map(toCard);
++	const author = post.authorName?.trim();
++	const date = formatDate(post.publishedAt);
+ 
+ 	return (
+-		<MarketingShell active="blog">
+-			<article>
+-				<div className="relative overflow-hidden border-b border-[#d7e3d2]/80 bg-[#f4f8f1]">
+-					<div
+-						aria-hidden
+-						className="pointer-events-none absolute -top-24 right-0 size-72 rounded-full bg-[#c8e6b8]/40 blur-3xl"
++		<MarketingShell active="blog" mobileCta={booking}>
++			<article lang={lang}>
++				<div className="mx-auto max-w-3xl px-4 pt-8 sm:px-6 sm:pt-12">
++					<MarketingBreadcrumbs
++						items={[
++							{ label: "Home", href: "/home" },
++							{ label: "Blog", href: "/blog" },
++							{ label: post.title },
++						]}
++						className="[&_li:last-child]:hidden sm:[&_li:last-child]:inline-flex"
+ 					/>
+-					<div className="relative mx-auto max-w-3xl px-4 pt-10 pb-12 sm:px-6 sm:pt-14 sm:pb-16">
+-						<MarketingBreadcrumbs
+-							items={[
+-								{ label: "Home", href: "/home" },
+-								{ label: "Blog", href: "/blog" },
+-								{ label: post.title },
+-							]}
+-							className="[&_li:last-child]:hidden sm:[&_li:last-child]:inline-flex"
+-						/>
+ 
+-						<header className="mt-8 space-y-5">
+-							<PostMeta
+-								date={post.publishedAt}
+-								author={post.authorName}
+-								minutes={minutes}
+-							/>
+-							<h1 className="text-balance text-4xl font-semibold tracking-tight text-[#0f1a0c] sm:text-5xl sm:leading-[1.12]">
+-								{post.title}
+-							</h1>
+-							{post.excerpt ? (
+-								<p className="max-w-2xl text-xl leading-relaxed text-[#52634c]">
+-									{post.excerpt}
+-								</p>
++					<header className="mt-8 space-y-4">
++						<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#5a6b54]">
++							{category ? (
++								<span className="text-xs font-semibold tracking-wide text-[#1f5a0b] uppercase">
++									{category}
++								</span>
+ 							) : null}
+-						</header>
+-					</div>
++							{[date, author, `${minutes} min read`]
++								.filter(Boolean)
++								.map((part) => (
++									<span key={part} className="inline-flex items-center gap-2">
++										<span className="size-1 rounded-full bg-[#b7c7b0]" aria-hidden />
++										{part}
++									</span>
++								))}
++						</p>
++						<h1 className="blog-title text-3xl leading-tight font-semibold tracking-tight text-balance text-[#0f1a0c] sm:text-[2.6rem] sm:leading-[1.15]">
++							{post.title}
++						</h1>
++						{post.excerpt ? (
++							<p className="text-lg leading-relaxed text-[#52634c] sm:text-xl">
++								{post.excerpt}
++							</p>
++						) : null}
++					</header>
+ 				</div>
+ 
+ 				{post.coverImage ? (
+-					<div className="mx-auto max-w-4xl px-4 sm:px-6">
+-						<div className="relative -mt-2 aspect-[16/9] overflow-hidden bg-[#e8f5e3] sm:aspect-[2/1] sm:-mt-6">
++					<div className="mx-auto mt-8 max-w-4xl px-4 sm:mt-10 sm:px-6">
++						<div className="relative aspect-[16/9] overflow-hidden rounded-2xl bg-[#eef4ea]">
+ 							<Image
+ 								src={post.coverImage}
+ 								alt={post.title}
+ 								fill
+ 								priority
+-								sizes="(max-width: 896px) 100vw, 896px"
++								sizes="(max-width: 896px) 100vw, 848px"
+ 								className="object-cover"
+ 							/>
+ 						</div>
+ 					</div>
+ 				) : null}
+ 
+-				<div className="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
++				<div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
+ 					<div
+ 						className="blog-prose"
+ 						dangerouslySetInnerHTML={{ __html: contentHtml }}
+ 					/>
+ 
+-					<BlogEngagement
+-						slug={post.slug}
+-						postId={post.id}
+-						initialViewCount={post.viewCount}
+-						initialLikeCount={post.likeCount}
+-						initialComments={comments}
+-					/>
+-
+-					<footer className="mt-16 border-t border-[#d7e3d2] pt-10">
+-						<p className="text-sm font-medium tracking-wide text-[#1f5a0b] uppercase">
+-							Need help at home?
+-						</p>
+-						<p className="mt-2 max-w-md text-base leading-relaxed text-[#52634c]">
+-							Book premium, verified home services in Addis Ababa with{" "}
+-							{BRAND_NAME}.
++					<aside
++						aria-label="Book this service"
++						className="mt-12 flex flex-col gap-4 rounded-2xl bg-[#f4f8f1] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"
++						lang="en"
++					>
++						<p className="text-base leading-relaxed text-[#2d4a24]">
++							{category && category !== "Company News"
++								? `Need help with ${category.toLowerCase()} at home?`
++								: "Need help at home?"}{" "}
++							<span className="text-[#52634c]">
++								Verified professionals in Addis Ababa.
++							</span>
+ 						</p>
+-						<ul className="mt-5 flex flex-wrap gap-2">
+-							{PRIORITY_SERVICE_LINKS.map((item) => (
+-								<li key={item.href}>
+-									<Link
+-										href={item.href}
+-										className="inline-flex rounded-full bg-[#f7faf5] px-3.5 py-1.5 text-sm font-medium text-[#1f5a0b] ring-1 ring-[#d7e3d2] transition hover:bg-white"
+-									>
+-										{item.label}
+-									</Link>
+-								</li>
+-							))}
+-						</ul>
+-						<div className="mt-6 flex flex-wrap gap-3">
+-							<a
+-								href={`tel:${SHORT_CODE}`}
+-								className="inline-flex items-center justify-center rounded-lg bg-[#174309] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1f5a0b]"
+-							>
+-								Call {SHORT_CODE}
+-							</a>
+-							<a
+-								href={WHATSAPP_URL}
+-								target="_blank"
+-								rel="noreferrer"
+-								className="inline-flex items-center justify-center rounded-lg border border-[#d7e3d2] bg-white px-5 py-2.5 text-sm font-semibold text-[#0f1a0c] transition hover:border-[#b7c7b0]"
+-							>
+-								WhatsApp
+-							</a>
+-							<Link
+-								href="/blog"
+-								className="inline-flex items-center gap-2 px-2 py-2.5 text-sm font-medium text-[#1f5a0b] hover:underline"
+-							>
+-								More articles
+-								<ArrowRightIcon className="size-4" aria-hidden />
+-							</Link>
+-						</div>
+-					</footer>
++						<Link
++							href={booking.href}
++							className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#174309] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1f5a0b]"
++						>
++							{booking.label}
++							<ArrowRightIcon className="size-4" aria-hidden />
++						</Link>
++					</aside>
++
++					<div lang="en">
++						<BlogEngagement
++							slug={post.slug}
++							postId={post.id}
++							initialViewCount={post.viewCount}
++							initialLikeCount={post.likeCount}
++							initialComments={comments}
++						/>
++					</div>
+ 				</div>
+ 			</article>
++
++			{related.length > 0 ? (
++				<section
++					aria-labelledby="related-articles"
++					className={`${CONTAINER} border-t border-[#e4ece0] py-12 sm:py-16`}
++				>
++					<div className="flex items-end justify-between gap-4">
++						<h2
++							id="related-articles"
++							className="text-2xl font-semibold tracking-tight text-[#0f1a0c]"
++						>
++							Related articles
++						</h2>
++						<Link
++							href="/blog"
++							className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1f5a0b] hover:underline"
++						>
++							All articles
++							<ArrowRightIcon className="size-4" aria-hidden />
++						</Link>
++					</div>
++					<ul className="mt-8 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
++						{related.map((p) => (
++							<li key={p.id}>
++								<Link
++									href={`/blog/${p.slug}`}
++									className="group flex h-full flex-col"
++									lang={p.language === "am" ? "am" : undefined}
++								>
++									<div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-[#eef4ea]">
++										{p.coverImage ? (
++											<Image
++												src={p.coverImage}
++												alt=""
++												fill
++												sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 380px"
++												className="object-cover transition duration-500 group-hover:scale-[1.02]"
++											/>
++										) : null}
++									</div>
++									<p className="mt-4 text-xs font-medium text-[#5a6b54]">
++										{p.category ? (
++											<span className="font-semibold tracking-wide text-[#1f5a0b] uppercase">
++												{p.category}
++											</span>
++										) : null}
++										{p.category && p.date ? " · " : null}
++										{p.date}
++									</p>
++									<h3 className="mt-2 text-lg leading-snug font-semibold tracking-tight text-[#0f1a0c] transition group-hover:text-[#1f5a0b]">
++										{p.title}
++									</h3>
++								</Link>
++							</li>
++						))}
++					</ul>
++				</section>
++			) : null}
++
++			<BlogHelpCta />
+ 		</MarketingShell>
+ 	);
+ }
+diff --git a/lib/blog-taxonomy.ts b/lib/blog-taxonomy.ts
+new file mode 100644
+index 0000000..2ea8d26
+--- /dev/null
++++ b/lib/blog-taxonomy.ts
+@@ -0,0 +1,72 @@
++/**
++ * Blog posts have no category or language columns. Both are derived from the
++ * post's own title and excerpt so the blog can filter without new CMS fields.
++ */
++
++export type BlogCategory =
++	| "Cleaning"
++	| "Housekeeping"
++	| "Childcare"
++	| "Cooking"
++	| "Home Repairs"
++	| "Company News";
++
++export type BlogLanguage = "en" | "am";
++
++/** Display order of the filter chips. */
++export const BLOG_CATEGORIES: BlogCategory[] = [
++	"Cleaning",
++	"Housekeeping",
++	"Childcare",
++	"Cooking",
++	"Home Repairs",
++	"Company News",
++];
++
++/** Lower-case keywords (English and Amharic) per category, most specific first. */
++const KEYWORDS: [BlogCategory, string[]][] = [
++	["Childcare", ["nanny", "nannies", "babysit", "childcare", "child care", "ሞግዚት", "ሕፃን", "ህፃን", "ልጅ"]],
++	["Housekeeping", ["maid", "housekeep", "domestic help", "household help", "የቤት ሰራተኛ", "የቤት ሠራተኛ"]],
++	["Cooking", ["cook", "chef", "catering", "recipe", "ምግብ", "ሼፍ"]],
++	["Cleaning", ["clean", "sofa", "carpet", "laundry", "ጽዳት", "ፅዳት"]],
++	[
++		"Home Repairs",
++		["plumb", "electric", "repair", "maintenance", "ac ", "air condition", "cctv", "paint", "carpent", "ጥገና"],
++	],
++	["Company News", ["zemen service news", "announc", "launch", "partnership", "ዜና"]],
++];
++
++const ETHIOPIC = /[ሀ-፿]/;
++
++export function blogLanguage(post: { title: string; excerpt?: string | null }): BlogLanguage {
++	return ETHIOPIC.test(post.title) ? "am" : "en";
++}
++
++/** The title decides first; the excerpt only breaks ties when the title has no match. */
++export function blogCategory(post: { title: string; excerpt?: string | null }): BlogCategory | null {
++	for (const text of [post.title, post.excerpt ?? ""]) {
++		const hay = ` ${text.toLowerCase()} `;
++		for (const [category, words] of KEYWORDS) {
++			if (words.some((w) => hay.includes(w))) return category;
++		}
++	}
++	return null;
++}
++
++/** The booking action that fits an article's topic. */
++export function blogBookingAction(category: BlogCategory | null): { label: string; href: string } {
++	switch (category) {
++		case "Cleaning":
++			return { label: "Book a cleaner", href: "/services/domestic-help/cleaning-service" };
++		case "Housekeeping":
++			return { label: "Find a housemaid", href: "/services/domestic-help/housemaid" };
++		case "Childcare":
++			return { label: "Find a nanny", href: "/services/domestic-help/babysitting" };
++		case "Cooking":
++			return { label: "Book a cook", href: "/services/domestic-help/cooking-service" };
++		case "Home Repairs":
++			return { label: "Book a repair", href: "/services/maintenance" };
++		default:
++			return { label: "Browse services", href: "/services" };
++	}
++}
+-- 
+2.51.0
+

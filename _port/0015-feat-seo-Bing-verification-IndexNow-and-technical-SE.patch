@@ -1,0 +1,1944 @@
+From b9681dee66ec7815836ecf791bf8e66ae4d22d8c Mon Sep 17 00:00:00 2001
+From: Ketema Girma <ketemagirma15@gmail.com>
+Date: Fri, 4 Dec 2026 21:44:38 +0300
+Subject: [PATCH 15/35] feat(seo): Bing verification, IndexNow, and technical
+ SEO fixes
+
+- Verification: BING_SITE_VERIFICATION / GOOGLE_SITE_VERIFICATION (with the
+  NEXT_PUBLIC_* names as fallbacks), passed as build args and runtime env.
+- IndexNow: lib/indexnow.ts (normalize to public pages, dedupe, skip
+  unchanged, 10k batches, logging, production-only), key served by proxy.ts
+  at /<INDEXNOW_KEY>.txt, and POST /api/indexnow for Supabase database
+  webhooks (blog_post, category, sub_category, service) behind a bearer secret.
+- Sitemap: hourly ISR and real lastmod values (no build-time "now").
+- `/` canonicalizes to /home; loose /services slugs 308 to the canonical URL;
+  empty template-only subcategory pages are noindex and left out of the sitemap.
+- JSON-LD: escape `<`, drop the sitewide WebPage node pointing at the root,
+  English only (no am_ET alternate without Amharic URLs).
+- Fuller Electrician and Domestic Help copy and FAQs.
+- compose.yaml also carries the Clarity project ID default (znwz8ytebd).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .env.example                              |  19 ++
+ Dockerfile                                |   4 +
+ README.md                                 |  48 ++++
+ app/api/indexnow/route.ts                 | 117 ++++++++++
+ app/layout.tsx                            |   8 +-
+ app/page.tsx                              |  65 +-----
+ app/services/[slug]/[subSlug]/page.tsx    |  20 +-
+ app/services/[slug]/page.tsx              |   4 +-
+ app/sitemap.ts                            | 194 +++++++++-------
+ components/marketing/json-ld.tsx          |  17 +-
+ components/marketing/seo-json-ld.tsx      |   7 +-
+ components/service/root-customer-home.tsx |  60 +++++
+ compose.yaml                              |  16 +-
+ lib/indexnow-changes.ts                   | 245 ++++++++++++++++++++
+ lib/indexnow.ts                           | 263 +++++++++++++++++++++
+ lib/seo-services.ts                       |  90 ++++++--
+ lib/seo.ts                                |  27 ++-
+ proxy.ts                                  |  16 ++
+ services/blog/publicBlog.ts               |   4 +-
+ services/catalog/publicCatalog.ts         |  72 +++++-
+ tests/unit/indexnow.test.ts               | 264 ++++++++++++++++++++++
+ 21 files changed, 1362 insertions(+), 198 deletions(-)
+ create mode 100644 app/api/indexnow/route.ts
+ create mode 100644 components/service/root-customer-home.tsx
+ create mode 100644 lib/indexnow-changes.ts
+ create mode 100644 lib/indexnow.ts
+ create mode 100644 tests/unit/indexnow.test.ts
+
+diff --git a/.env.example b/.env.example
+index fba5ba2..1dc2243 100644
+--- a/.env.example
++++ b/.env.example
+@@ -27,3 +27,22 @@ NEXT_PUBLIC_GA_MEASUREMENT_ID=G-12MCV17KTL
+ # production builds, only on public marketing pages, and only after the visitor
+ # accepts the analytics consent banner. Leave empty to turn Clarity off.
+ NEXT_PUBLIC_CLARITY_PROJECT_ID=
++
++# Search engine site verification (meta tags in the root layout; empty = no tag).
++# Values are the "content" part of the tag that Bing Webmaster Tools / Google
++# Search Console give you. Set them for the build and at runtime.
++BING_SITE_VERIFICATION=
++GOOGLE_SITE_VERIFICATION=
++# Older names, still read as fallbacks:
++# NEXT_PUBLIC_BING_SITE_VERIFICATION=
++# NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=
++
++# IndexNow (Bing, Yandex, Seznam, Naver...). The key is public: it is served at
++# /<INDEXNOW_KEY>.txt. 8-128 chars of a-z, A-Z, 0-9 and "-". Submissions only
++# happen in production builds; leave empty to turn IndexNow off.
++INDEXNOW_KEY=
++# Bearer token for POST /api/indexnow (Supabase database webhooks). Use a long
++# random value, e.g. `openssl rand -hex 32`. Empty = the endpoint is disabled.
++INDEXNOW_WEBHOOK_SECRET=
++# Set to 1 to log what would be submitted without calling the IndexNow API.
++# INDEXNOW_DRY_RUN=1
+diff --git a/Dockerfile b/Dockerfile
+index a734341..a8c495a 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -21,6 +21,10 @@ ARG NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+ ARG NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+ ARG NEXT_PUBLIC_GA_MEASUREMENT_ID
+ ARG NEXT_PUBLIC_CLARITY_PROJECT_ID
++ARG BING_SITE_VERIFICATION
++ARG GOOGLE_SITE_VERIFICATION
++ARG NEXT_PUBLIC_BING_SITE_VERIFICATION
++ARG NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+ 
+ RUN npm run build
+ 
+diff --git a/README.md b/README.md
+index a781a91..1c8d008 100644
+--- a/README.md
++++ b/README.md
+@@ -39,6 +39,54 @@ Set the remaining variables as runtime variables. In particular,
+ `SUPABASE_SERVICE_ROLE_KEY` is runtime-only and must not be a build-time
+ variable. Trigger a new deployment after changing build-time values.
+ 
++## Bing Webmaster Tools and IndexNow
++
++### Site verification
++
++The root layout renders `<meta name="msvalidate.01">` from
++`BING_SITE_VERIFICATION` (falling back to `NEXT_PUBLIC_BING_SITE_VERIFICATION`)
++and `google-site-verification` from `GOOGLE_SITE_VERIFICATION` (falling back to
++`NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`). Static pages are prerendered, so in
++Coolify set them as build-time **and** runtime variables, then redeploy.
++
++### IndexNow
++
++- `INDEXNOW_KEY` (runtime): 8-128 characters of `a-z A-Z 0-9 -`, e.g.
++  `openssl rand -hex 16`. The key is public by design: `proxy.ts` serves it at
++  `https://zemenservice.com/<INDEXNOW_KEY>.txt`. Empty = IndexNow off.
++- `INDEXNOW_WEBHOOK_SECRET` (runtime): bearer token for `POST /api/indexnow`,
++  e.g. `openssl rand -hex 32`. Empty = endpoint returns 503.
++- `INDEXNOW_DRY_RUN=1` logs instead of submitting. Development builds never
++  submit. Use it whenever you run `next start` locally with a key set.
++
++`lib/indexnow.ts` (`submitToIndexNow`) normalizes URLs to the canonical origin,
++keeps only public marketing pages (the sitemap's set), dedupes, skips URLs
++already submitted with the same last-modified date (or in the last 10 minutes
++when there is none), batches 10,000 URLs per request and logs every response.
++
++Public content is edited outside this app (blog and catalog in
++lolelink-admin, provider listings straight to Supabase), so submissions are
++driven by **Supabase database webhooks**. In Supabase: Database → Webhooks →
++Create, once per table `blog_post`, `category`, `sub_category` and `service`:
++
++- Events: Insert, Update, Delete
++- Type: HTTP Request, `POST https://zemenservice.com/api/indexnow`
++- HTTP header: `Authorization: Bearer <INDEXNOW_WEBHOOK_SECRET>`
++
++`lib/indexnow-changes.ts` maps each change to the pages it affects and ignores
++drafts, hidden listings and updates that only touch fields the pages do not
++show (views, likes, reviews). Code-only changes (page copy, videos) ship with a
++deploy; submit those by hand:
++
++```bash
++curl -X POST https://zemenservice.com/api/indexnow \
++  -H "Authorization: Bearer $INDEXNOW_WEBHOOK_SECRET" \
++  -H "Content-Type: application/json" \
++  -d '{"urls": ["/about", "/services/maintenance/electrician"]}'
++```
++
++Add `"dryRun": true` to see what would be sent without calling IndexNow.
++
+ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+ 
+ ## Getting Started
+diff --git a/app/api/indexnow/route.ts b/app/api/indexnow/route.ts
+new file mode 100644
+index 0000000..27d6556
+--- /dev/null
++++ b/app/api/indexnow/route.ts
+@@ -0,0 +1,117 @@
++import { createHash, timingSafeEqual } from "node:crypto";
++
++import { NextResponse } from "next/server";
++
++import { getIndexNowMode, INDEXNOW_MAX_URLS_PER_REQUEST, submitToIndexNow } from "@/lib/indexnow";
++import {
++	isDatabaseWebhookPayload,
++	urlsForDatabaseChange,
++	type CatalogLookups,
++} from "@/lib/indexnow-changes";
++import { slugifyCategoryName } from "@/lib/seo-services";
++import { getPublicSupabase } from "@/lib/supabase/public";
++import { fetchPublicSubCategories } from "@/services/catalog/publicCatalog";
++
++/**
++ * POST /api/indexnow: submit changed public URLs to IndexNow.
++ *
++ * Auth: `Authorization: Bearer <INDEXNOW_WEBHOOK_SECRET>` (or the
++ * `x-indexnow-secret` header). Bodies:
++ * - a Supabase database webhook payload for blog_post, category,
++ *   sub_category or service (INSERT/UPDATE/DELETE), or
++ * - `{ "urls": ["/blog/my-post", "https://zemenservice.com/about"] }`.
++ * Add `"dryRun": true` to see what would be sent. See README.
++ */
++
++function secretMatches(provided: string, expected: string): boolean {
++	const a = createHash("sha256").update(provided).digest();
++	const b = createHash("sha256").update(expected).digest();
++	return timingSafeEqual(a, b);
++}
++
++function providedSecret(request: Request): string {
++	const auth = request.headers.get("authorization") ?? "";
++	const bearer = /^Bearer\s+(.+)$/i.exec(auth)?.[1];
++	return (bearer ?? request.headers.get("x-indexnow-secret") ?? "").trim();
++}
++
++const lookups: CatalogLookups = {
++	async activeCategorySlug(categoryId) {
++		if (!categoryId) return null;
++		const { data } = await getPublicSupabase()
++			.from("category")
++			.select("categoryName, active")
++			.eq("id", categoryId)
++			.maybeSingle();
++		const row = data as { categoryName?: string; active?: boolean } | null;
++		if (!row || row.active === false || !row.categoryName) return null;
++		return slugifyCategoryName(row.categoryName);
++	},
++	async subCategorySlugs(categoryId, categorySlug) {
++		const subs = await fetchPublicSubCategories(categoryId, categorySlug);
++		return subs.map((sub) => sub.slug);
++	},
++	async subCategory(subCategoryId) {
++		if (!subCategoryId) return null;
++		const { data } = await getPublicSupabase()
++			.from("sub_category")
++			.select("subCategoryName, categoryId")
++			.eq("id", subCategoryId)
++			.maybeSingle();
++		const row = data as { subCategoryName?: string; categoryId?: string } | null;
++		if (!row?.subCategoryName || !row.categoryId) return null;
++		return { slug: slugifyCategoryName(row.subCategoryName), categoryId: String(row.categoryId) };
++	},
++};
++
++export async function POST(request: Request) {
++	const expected = process.env.INDEXNOW_WEBHOOK_SECRET?.trim();
++	if (!expected) {
++		return NextResponse.json({ error: "IndexNow webhook is not configured" }, { status: 503 });
++	}
++	if (!secretMatches(providedSecret(request), expected)) {
++		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
++	}
++
++	let body: unknown;
++	try {
++		body = await request.json();
++	} catch {
++		return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
++	}
++	const dryRun = Boolean((body as { dryRun?: unknown })?.dryRun === true);
++
++	if (isDatabaseWebhookPayload(body)) {
++		let change;
++		try {
++			change = await urlsForDatabaseChange(body, lookups);
++		} catch (error) {
++			console.error("[indexnow] could not resolve changed URLs", error);
++			return NextResponse.json({ error: "Lookup failed" }, { status: 500 });
++		}
++		if (!change.urls.length) {
++			return NextResponse.json({ mode: getIndexNowMode({ dryRun }), submitted: [], reason: change.reason });
++		}
++		const result = await submitToIndexNow(change.urls, {
++			dryRun,
++			reason: `webhook ${change.reason}`,
++		});
++		return NextResponse.json({ ...result, reason: change.reason });
++	}
++
++	const urls = (body as { urls?: unknown })?.urls;
++	if (
++		!Array.isArray(urls) ||
++		!urls.length ||
++		urls.length > INDEXNOW_MAX_URLS_PER_REQUEST ||
++		!urls.every((url) => typeof url === "string")
++	) {
++		return NextResponse.json(
++			{ error: `Send a Supabase webhook payload or { "urls": [...] } (1-${INDEXNOW_MAX_URLS_PER_REQUEST} strings)` },
++			{ status: 400 },
++		);
++	}
++	const force = (body as { force?: unknown }).force === true;
++	const result = await submitToIndexNow(urls as string[], { dryRun, force, reason: "manual" });
++	return NextResponse.json(result);
++}
+diff --git a/app/layout.tsx b/app/layout.tsx
+index bcea260..47dba5c 100644
+--- a/app/layout.tsx
++++ b/app/layout.tsx
+@@ -11,6 +11,7 @@ import {
+ 	buildOpenGraph,
+ 	buildTwitter,
+ 	getMetadataBaseUrl,
++	getSiteVerification,
+ 	SEO_DESCRIPTION,
+ 	SEO_GEO_META,
+ 	SEO_KEYWORDS,
+@@ -48,12 +49,7 @@ export const metadata: Metadata = {
+ 	// No default canonical: pages set their own, so a 404 or app page never
+ 	// claims to be the home page.
+ 	other: SEO_GEO_META,
+-	verification: {
+-		google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || undefined,
+-		other: process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION
+-			? { "msvalidate.01": process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION }
+-			: undefined,
+-	},
++	verification: getSiteVerification(),
+ 	openGraph: buildOpenGraph({
+ 		title: SEO_TITLE_DEFAULT,
+ 		description: SEO_OG_DESCRIPTION,
+diff --git a/app/page.tsx b/app/page.tsx
+index 93115ea..6bd51cc 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -1,60 +1,13 @@
+-"use client";
++import type { Metadata } from "next";
+ 
+-import { useEffect, useSyncExternalStore } from "react";
+-import { useRouter } from "next/navigation";
++import { RootCustomerHome } from "@/components/service/root-customer-home";
+ 
+-import { ServiceAppLayout } from "@/components/service/service-app-layout";
+-import { ServiceHomePage } from "@/components/service/service-home-page";
+-import { AppLoading } from "@/components/ui/app-loading";
+-import { homePathForMode } from "@/lib/brand";
+-import { enableGuestBrowse, isGuestBrowse } from "@/lib/guest";
+-import { isTelebirrMiniApp } from "@/lib/telebirr-miniapp";
+-import { selectAuthSessionPending } from "@/store/authSlice";
+-import { useAppSelector } from "@/store/hooks";
+-import { useAuth } from "@/store/useAuth";
++// `/` is the customer app (or a client redirect to /home). Its server HTML is
++// only a loading state, so point search engines at the marketing home page.
++export const metadata: Metadata = {
++	alternates: { canonical: "/home" },
++};
+ 
+-function subscribeToMiniAppDetection() {
+-	return () => {};
+-}
+-
+-/** Customer home (guest or signed-in). Marketing is at `/home`. */
+-export default function RootCustomerHome() {
+-	const router = useRouter();
+-	const isMiniApp = useSyncExternalStore(
+-		subscribeToMiniAppDetection,
+-		isTelebirrMiniApp,
+-		() => false,
+-	);
+-	const { user } = useAuth();
+-	const sessionPending = useAppSelector(selectAuthSessionPending);
+-	// Miniapp, signed-in customer, or guest browse → app. Else marketing.
+-	const allowApp =
+-		isMiniApp || Boolean(user && user.mode !== "provider") || isGuestBrowse();
+-
+-	useEffect(() => {
+-		if (sessionPending) return;
+-		if (user?.mode === "provider") {
+-			router.replace(homePathForMode("provider"));
+-			return;
+-		}
+-		// ponytail: avoid / ↔ /home loop when landing redirects signed-in users to `/`
+-		if (!allowApp) router.replace("/home");
+-	}, [allowApp, user, router, sessionPending]);
+-
+-	// Sync before ServiceAppLayout auth gate so `/` does not bounce to login.
+-	if (allowApp && !user && !sessionPending) enableGuestBrowse();
+-
+-	if (!allowApp || sessionPending || user?.mode === "provider") {
+-		return (
+-			<div className="flex min-h-svh items-center justify-center">
+-				<AppLoading />
+-			</div>
+-		);
+-	}
+-
+-	return (
+-		<ServiceAppLayout>
+-			<ServiceHomePage />
+-		</ServiceAppLayout>
+-	);
++export default function RootPage() {
++	return <RootCustomerHome />;
+ }
+diff --git a/app/services/[slug]/[subSlug]/page.tsx b/app/services/[slug]/[subSlug]/page.tsx
+index 1421861..c8d2e9c 100644
+--- a/app/services/[slug]/[subSlug]/page.tsx
++++ b/app/services/[slug]/[subSlug]/page.tsx
+@@ -1,9 +1,10 @@
+ import type { Metadata } from "next";
+-import { notFound } from "next/navigation";
++import { notFound, permanentRedirect } from "next/navigation";
+ 
+ import { ServiceSubCategoryView } from "@/components/marketing/service-seo-pages";
+ import {
+ 	buildPageMetadata,
++	getSeoCopyForPath,
+ 	getSubCategorySeoCopy,
+ } from "@/lib/seo-services";
+ import {
+@@ -43,12 +44,22 @@ export async function generateMetadata({
+ 		category.categoryName,
+ 		category.slug,
+ 	);
+-	return buildPageMetadata({
++	const path = `/services/${category.slug}/${subcategory.slug}`;
++	const metadata = buildPageMetadata({
+ 		title: copy.title,
+ 		description: copy.description,
+-		path: `/services/${category.slug}/${subcategory.slug}`,
++		path,
+ 		keywords: copy.keywords,
+ 	});
++	// No listings and only template copy: a thin page. Keep it out of the index
++	// (links still followed) until a provider lists here; the sitemap agrees.
++	if (!getSeoCopyForPath(path.replace("/services/", ""))) {
++		const listings = await fetchPublicServicesForSubCategory(subcategory, 1);
++		if (!listings.length) {
++			return { ...metadata, robots: { index: false, follow: true } };
++		}
++	}
++	return metadata;
+ }
+ 
+ export default async function ServiceSubCategoryPage({
+@@ -61,6 +72,9 @@ export default async function ServiceSubCategoryPage({
+ 	if (!match) notFound();
+ 
+ 	const { category, subcategory } = match;
++	if (category.slug !== slug) {
++		permanentRedirect(`/services/${category.slug}/${subcategory.slug}`);
++	}
+ 	const [services, siblings] = await Promise.all([
+ 		fetchPublicServicesForSubCategory(subcategory, 12),
+ 		fetchPublicSubCategories(category.id, category.slug),
+diff --git a/app/services/[slug]/page.tsx b/app/services/[slug]/page.tsx
+index 3e1ad6e..7934541 100644
+--- a/app/services/[slug]/page.tsx
++++ b/app/services/[slug]/page.tsx
+@@ -1,5 +1,5 @@
+ import type { Metadata } from "next";
+-import { notFound } from "next/navigation";
++import { notFound, permanentRedirect } from "next/navigation";
+ 
+ import { ServiceCategoryView } from "@/components/marketing/service-seo-pages";
+ import {
+@@ -54,6 +54,8 @@ export default async function ServiceCategoryPage({
+ 	const { slug } = await params;
+ 	const category = await fetchPublicCategoryBySlug(slug);
+ 	if (!category) notFound();
++	// Loose matches (e.g. /services/domestic) would duplicate the real page.
++	if (category.slug !== slug) permanentRedirect(`/services/${category.slug}`);
+ 
+ 	const [services, allCategories, subcategories] = await Promise.all([
+ 		fetchPublicServicesByCategory(category.id, 12),
+diff --git a/app/sitemap.ts b/app/sitemap.ts
+index 8ae299e..cce026b 100644
+--- a/app/sitemap.ts
++++ b/app/sitemap.ts
+@@ -1,93 +1,118 @@
+ import type { MetadataRoute } from "next";
+ 
+ import { getMetadataBaseUrl } from "@/lib/seo";
+-import { listServiceVideos } from "@/lib/seo-services";
++import { getSeoCopyForPath, listServiceVideos } from "@/lib/seo-services";
+ import { fetchPublishedBlogSlugs } from "@/services/blog/publicBlog";
+ import {
+-	fetchAllPublicSubCategoryParams,
++	fetchAllPublicSubCategories,
+ 	fetchPublicCategories,
++	fetchPublicListingDates,
++	type PublicListingDates,
+ } from "@/services/catalog/publicCatalog";
+ 
++// Re-generate hourly so new blog posts and categories show up without a deploy.
++export const revalidate = 3600;
++
++type Entry = MetadataRoute.Sitemap[number];
++
++/** Newest of the given dates, or undefined (lastmod is omitted, never faked). */
++function newest(...dates: (Date | string | null | undefined)[]): Date | undefined {
++	let best: Date | undefined;
++	for (const value of dates) {
++		if (!value) continue;
++		const date = value instanceof Date ? value : new Date(value);
++		if (Number.isNaN(date.getTime())) continue;
++		if (!best || date > best) best = date;
++	}
++	return best;
++}
++
++function entry(
++	url: string,
++	lastModified: Date | undefined,
++	changeFrequency: Entry["changeFrequency"],
++	priority: number,
++): Entry {
++	return {
++		url,
++		...(lastModified ? { lastModified } : {}),
++		changeFrequency,
++		priority,
++	};
++}
++
+ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+ 	const base = getMetadataBaseUrl().origin;
+-	const now = new Date();
+ 
++	const [categories, listingDates, posts] = await Promise.all([
++		fetchPublicCategories().catch((error) => {
++			console.error("sitemap categories", error);
++			return [];
++		}),
++		fetchPublicListingDates().catch(
++			(error): PublicListingDates => {
++				console.error("sitemap listing dates", error);
++				return { latest: null, byCategoryId: new Map(), bySubCategoryId: new Map() };
++			},
++		),
++		fetchPublishedBlogSlugs().catch((error) => {
++			console.error("sitemap blog", error);
++			return [];
++		}),
++	]);
++	const subcategories = await fetchAllPublicSubCategories(categories).catch((error) => {
++		console.error("sitemap subcategories", error);
++		return [];
++	});
++
++	const latestListing = listingDates.latest ?? undefined;
++	const latestPost = newest(...posts.map((post) => post.updatedAt));
++	const videos = listServiceVideos();
++
++	// Pages without a data source for their last change get no lastmod.
+ 	const staticRoutes: MetadataRoute.Sitemap = [
+-		{
+-			url: `${base}/home`,
+-			lastModified: now,
+-			changeFrequency: "weekly",
+-			priority: 1,
+-		},
+-		{
+-			url: `${base}/about`,
+-			lastModified: now,
+-			changeFrequency: "monthly",
+-			priority: 0.8,
+-		},
+-		{
+-			url: `${base}/blog`,
+-			lastModified: now,
+-			changeFrequency: "weekly",
+-			priority: 0.75,
+-		},
+-		{
+-			url: `${base}/services`,
+-			lastModified: now,
+-			changeFrequency: "weekly",
+-			priority: 0.9,
+-		},
+-		{
+-			url: `${base}/become-a-provider`,
+-			lastModified: now,
+-			changeFrequency: "monthly",
+-			priority: 0.6,
+-		},
+-		{
+-			url: `${base}/locations/addis-ababa`,
+-			lastModified: now,
+-			changeFrequency: "weekly",
+-			priority: 0.8,
+-		},
+-		{
+-			url: `${base}/legal/privacy`,
+-			lastModified: now,
+-			changeFrequency: "yearly",
+-			priority: 0.3,
+-		},
+-		{
+-			url: `${base}/legal/terms`,
+-			lastModified: now,
+-			changeFrequency: "yearly",
+-			priority: 0.3,
+-		},
++		// Home shows the newest listings and links to the latest content.
++		entry(`${base}/home`, latestListing, "weekly", 1),
++		entry(`${base}/services`, latestListing, "weekly", 0.9),
++		entry(`${base}/locations/addis-ababa`, latestListing, "weekly", 0.8),
++		entry(`${base}/about`, undefined, "monthly", 0.8),
++		entry(`${base}/blog`, latestPost, "weekly", 0.75),
++		entry(`${base}/become-a-provider`, undefined, "monthly", 0.6),
++		entry(`${base}/legal/privacy`, undefined, "yearly", 0.3),
++		entry(`${base}/legal/terms`, undefined, "yearly", 0.3),
+ 	];
+ 
+-	let categoryRoutes: MetadataRoute.Sitemap = [];
+-	let subcategoryRoutes: MetadataRoute.Sitemap = [];
+-	try {
+-		const categories = await fetchPublicCategories();
+-		categoryRoutes = categories.map((category) => ({
+-			url: `${base}/services/${category.slug}`,
+-			lastModified: now,
+-			changeFrequency: "weekly" as const,
+-			priority: 0.7,
+-		}));
+-		const pairs = await fetchAllPublicSubCategoryParams();
+-		subcategoryRoutes = pairs.map(({ slug, subSlug }) => ({
+-			url: `${base}/services/${slug}/${subSlug}`,
+-			lastModified: now,
+-			changeFrequency: "weekly" as const,
+-			priority: 0.65,
+-		}));
+-	} catch (error) {
+-		console.error("sitemap categories", error);
+-	}
++	const categoryRoutes = categories.map((category) =>
++		entry(
++			`${base}/services/${category.slug}`,
++			listingDates.byCategoryId.get(category.id),
++			"weekly",
++			0.7,
++		),
++	);
++
++	// Same rule as the page's robots meta: empty, template-only pages are noindex.
++	const indexableSubcategories = subcategories.filter(
++		(sub) =>
++			Boolean(sub.listingSource) ||
++			listingDates.bySubCategoryId.has(sub.id) ||
++			Boolean(getSeoCopyForPath(`${sub.categorySlug}/${sub.slug}`)),
++	);
++	const subcategoryRoutes = indexableSubcategories.map((sub) =>
++		entry(
++			`${base}/services/${sub.categorySlug}/${sub.slug}`,
++			// Virtual pages show a filtered subset of another subcategory, so the
++			// source's newest listing is not necessarily on the page.
++			sub.listingSource ? undefined : listingDates.bySubCategoryId.get(sub.id),
++			"weekly",
++			0.65,
++		),
++	);
+ 
+ 	// Videos are listed on their watch pages, where they are the main content.
+-	const videoRoutes: MetadataRoute.Sitemap = listServiceVideos().map((video) => ({
++	const videoRoutes: MetadataRoute.Sitemap = videos.map((video) => ({
+ 		url: `${base}/videos/${video.slug}`,
+-		lastModified: now,
++		lastModified: new Date(video.uploadDate),
+ 		changeFrequency: "monthly" as const,
+ 		priority: 0.6,
+ 		videos: [
+@@ -103,24 +128,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+ 		],
+ 	}));
+ 
+-	let blogRoutes: MetadataRoute.Sitemap = [];
+-	try {
+-		const posts = await fetchPublishedBlogSlugs();
+-		blogRoutes = posts.map((post) => ({
+-			url: `${base}/blog/${post.slug}`,
+-			lastModified: new Date(post.updatedAt),
+-			changeFrequency: "monthly" as const,
+-			priority: 0.6,
+-		}));
+-	} catch (error) {
+-		console.error("sitemap blog", error);
+-	}
++	const blogRoutes = posts.map((post) =>
++		entry(`${base}/blog/${post.slug}`, newest(post.updatedAt), "monthly", 0.6),
++	);
+ 
++	// Dedupe by URL (virtual subcategories or aliases must not repeat a page).
++	const seen = new Set<string>();
+ 	return [
+ 		...staticRoutes,
+ 		...categoryRoutes,
+ 		...subcategoryRoutes,
+ 		...videoRoutes,
+ 		...blogRoutes,
+-	];
++	].filter((item) => {
++		if (seen.has(item.url)) return false;
++		seen.add(item.url);
++		return true;
++	});
+ }
+diff --git a/components/marketing/json-ld.tsx b/components/marketing/json-ld.tsx
+index 280f658..7edcebc 100644
+--- a/components/marketing/json-ld.tsx
++++ b/components/marketing/json-ld.tsx
+@@ -13,8 +13,8 @@ import {
+ 	getMetadataBaseUrl,
+ 	SEO_DESCRIPTION,
+ 	SEO_GEO,
+-	SEO_TITLE_DEFAULT,
+ } from "@/lib/seo";
++import { serializeJsonLd } from "@/components/marketing/seo-json-ld";
+ 
+ export function OrganizationJsonLd() {
+ 	const base = getMetadataBaseUrl().origin;
+@@ -104,7 +104,8 @@ export function OrganizationJsonLd() {
+ 				name: BRAND_NAME,
+ 				description: SEO_DESCRIPTION,
+ 				publisher: { "@id": `${base}/#organization` },
+-				inLanguage: ["en", "am"],
++				// Public pages are English only (the Amharic UI has no separate URLs).
++				inLanguage: "en",
+ 			},
+ 			{
+ 				"@type": "MobileApplication",
+@@ -128,23 +129,13 @@ export function OrganizationJsonLd() {
+ 				installUrl: PROVIDER_APP_STORE_URL,
+ 				publisher: { "@id": `${base}/#organization` },
+ 			},
+-			{
+-				"@type": "WebPage",
+-				"@id": `${base}/#webpage`,
+-				url: base,
+-				name: SEO_TITLE_DEFAULT,
+-				isPartOf: { "@id": `${base}/#website` },
+-				about: { "@id": `${base}/#organization` },
+-				description: SEO_DESCRIPTION,
+-				inLanguage: "en",
+-			},
+ 		],
+ 	};
+ 
+ 	return (
+ 		<script
+ 			type="application/ld+json"
+-			dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
++			dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
+ 		/>
+ 	);
+ }
+diff --git a/components/marketing/seo-json-ld.tsx b/components/marketing/seo-json-ld.tsx
+index 80fa585..add18e5 100644
+--- a/components/marketing/seo-json-ld.tsx
++++ b/components/marketing/seo-json-ld.tsx
+@@ -7,11 +7,16 @@ const AREA_SERVED = [
+ 	{ "@type": "Country", name: "Ethiopia" },
+ ];
+ 
++/** JSON for a <script> tag: `<` is escaped so content such as a blog title cannot close the tag. */
++export function serializeJsonLd(data: unknown): string {
++	return JSON.stringify(data).replace(/</g, "\\u003c");
++}
++
+ export function JsonLd({ data }: { data: Record<string, unknown> | Record<string, unknown>[] }) {
+ 	return (
+ 		<script
+ 			type="application/ld+json"
+-			dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
++			dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
+ 		/>
+ 	);
+ }
+diff --git a/components/service/root-customer-home.tsx b/components/service/root-customer-home.tsx
+new file mode 100644
+index 0000000..6e52c25
+--- /dev/null
++++ b/components/service/root-customer-home.tsx
+@@ -0,0 +1,60 @@
++"use client";
++
++import { useEffect, useSyncExternalStore } from "react";
++import { useRouter } from "next/navigation";
++
++import { ServiceAppLayout } from "@/components/service/service-app-layout";
++import { ServiceHomePage } from "@/components/service/service-home-page";
++import { AppLoading } from "@/components/ui/app-loading";
++import { homePathForMode } from "@/lib/brand";
++import { enableGuestBrowse, isGuestBrowse } from "@/lib/guest";
++import { isTelebirrMiniApp } from "@/lib/telebirr-miniapp";
++import { selectAuthSessionPending } from "@/store/authSlice";
++import { useAppSelector } from "@/store/hooks";
++import { useAuth } from "@/store/useAuth";
++
++function subscribeToMiniAppDetection() {
++	return () => {};
++}
++
++/** Customer home (guest or signed-in). Marketing is at `/home`. */
++export function RootCustomerHome() {
++	const router = useRouter();
++	const isMiniApp = useSyncExternalStore(
++		subscribeToMiniAppDetection,
++		isTelebirrMiniApp,
++		() => false,
++	);
++	const { user } = useAuth();
++	const sessionPending = useAppSelector(selectAuthSessionPending);
++	// Miniapp, signed-in customer, or guest browse → app. Else marketing.
++	const allowApp =
++		isMiniApp || Boolean(user && user.mode !== "provider") || isGuestBrowse();
++
++	useEffect(() => {
++		if (sessionPending) return;
++		if (user?.mode === "provider") {
++			router.replace(homePathForMode("provider"));
++			return;
++		}
++		// ponytail: avoid / ↔ /home loop when landing redirects signed-in users to `/`
++		if (!allowApp) router.replace("/home");
++	}, [allowApp, user, router, sessionPending]);
++
++	// Sync before ServiceAppLayout auth gate so `/` does not bounce to login.
++	if (allowApp && !user && !sessionPending) enableGuestBrowse();
++
++	if (!allowApp || sessionPending || user?.mode === "provider") {
++		return (
++			<div className="flex min-h-svh items-center justify-center">
++				<AppLoading />
++			</div>
++		);
++	}
++
++	return (
++		<ServiceAppLayout>
++			<ServiceHomePage />
++		</ServiceAppLayout>
++	);
++}
+diff --git a/compose.yaml b/compose.yaml
+index 6a20cff..6542c0c 100644
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -14,8 +14,14 @@ services:
+         NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
+         # GA4 web stream "Zemen Service" (public ID, safe to commit).
+         NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-G-12MCV17KTL}
+-        # Microsoft Clarity project ID (public; Clarity is off when empty).
+-        NEXT_PUBLIC_CLARITY_PROJECT_ID: ${NEXT_PUBLIC_CLARITY_PROJECT_ID:-}
++        # Microsoft Clarity project "Zemen Service" (public ID, safe to commit).
++        NEXT_PUBLIC_CLARITY_PROJECT_ID: ${NEXT_PUBLIC_CLARITY_PROJECT_ID:-znwz8ytebd}
++        # Search engine ownership meta tags (public values; empty = no tag).
++        # Needed at build time because static pages are prerendered.
++        BING_SITE_VERIFICATION: ${BING_SITE_VERIFICATION:-}
++        GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
++        NEXT_PUBLIC_BING_SITE_VERIFICATION: ${NEXT_PUBLIC_BING_SITE_VERIFICATION:-}
++        NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION: ${NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION:-}
+     environment:
+       NODE_ENV: production
+       PORT: 3000
+@@ -25,6 +31,12 @@ services:
+       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+       EDGE_FUNCTIONS_BASE_URL: ${EDGE_FUNCTIONS_BASE_URL:-}
+       PASSWORD_RESET_REDIRECT_URL: ${PASSWORD_RESET_REDIRECT_URL:-}
++      # Also read at runtime when ISR re-renders a page.
++      BING_SITE_VERIFICATION: ${BING_SITE_VERIFICATION:-}
++      GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
++      # IndexNow (see README "Bing Webmaster Tools and IndexNow"). Runtime only.
++      INDEXNOW_KEY: ${INDEXNOW_KEY:-}
++      INDEXNOW_WEBHOOK_SECRET: ${INDEXNOW_WEBHOOK_SECRET:-}
+     expose:
+       - "3000"
+     ports:
+diff --git a/lib/indexnow-changes.ts b/lib/indexnow-changes.ts
+new file mode 100644
+index 0000000..d7b7002
+--- /dev/null
++++ b/lib/indexnow-changes.ts
+@@ -0,0 +1,245 @@
++/**
++ * Maps a Supabase database webhook payload (blog_post, category, sub_category,
++ * service) to the public pages whose content it changed. Rows that are not
++ * public before or after the change, and updates that only touch fields the
++ * pages do not show (view counts, likes, reviews...), produce no URLs.
++ */
++import { createHash } from "node:crypto";
++
++import type { IndexNowUrlInput } from "@/lib/indexnow";
++import { slugifyCategoryName } from "@/lib/seo-services";
++
++type Row = Record<string, unknown>;
++
++export type DatabaseWebhookPayload = {
++	type: "INSERT" | "UPDATE" | "DELETE";
++	table: string;
++	schema: string;
++	record: Row | null;
++	old_record: Row | null;
++};
++
++export type CatalogLookups = {
++	/** Slug of an active category, or null if it is missing or inactive. */
++	activeCategorySlug(categoryId: string): Promise<string | null>;
++	/** Public subcategory slugs of a category (for category renames). */
++	subCategorySlugs(categoryId: string, categorySlug: string): Promise<string[]>;
++	/** A subcategory's slug and its category id. */
++	subCategory(subCategoryId: string): Promise<{ slug: string; categoryId: string } | null>;
++};
++
++export type ChangeUrls = { urls: IndexNowUrlInput[]; reason: string };
++
++export const INDEXNOW_TABLES = ["blog_post", "category", "sub_category", "service"] as const;
++
++export function isDatabaseWebhookPayload(value: unknown): value is DatabaseWebhookPayload {
++	if (!value || typeof value !== "object") return false;
++	const v = value as Record<string, unknown>;
++	return (
++		(v.type === "INSERT" || v.type === "UPDATE" || v.type === "DELETE") &&
++		typeof v.table === "string" &&
++		typeof v.schema === "string"
++	);
++}
++
++function str(row: Row | null, key: string): string {
++	const value = row?.[key];
++	return value == null ? "" : String(value);
++}
++
++function changed(before: Row | null, after: Row | null, fields: string[]): boolean {
++	if (!before || !after) return true;
++	return fields.some((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]));
++}
++
++/**
++ * Tags every URL with a fingerprint of this change, so a repeat delivery of the
++ * same webhook is skipped while a different change to the same page is not.
++ */
++function tagged(payload: DatabaseWebhookPayload, fields: string[], urls: IndexNowUrlInput[]): IndexNowUrlInput[] {
++	const pick = (row: Row | null) => (row ? fields.map((field) => row[field] ?? null) : null);
++	const version = createHash("sha256")
++		.update(
++			JSON.stringify([payload.table, payload.type, pick(payload.old_record), pick(payload.record)]),
++		)
++		.digest("hex")
++		.slice(0, 16);
++	return urls.map((input) =>
++		typeof input === "string" ? { url: input, version } : { ...input, version },
++	);
++}
++
++/** Pages that list categories. */
++const CATEGORY_LIST_PAGES = ["/services", "/home", "/locations/addis-ababa"];
++
++const BLOG_FIELDS = [
++	"title",
++	"slug",
++	"excerpt",
++	"content_html",
++	"cover_image",
++	"author_name",
++	"status",
++	"published_at",
++];
++const BLOG_CARD_FIELDS = ["title", "slug", "excerpt", "cover_image", "status", "published_at"];
++
++function blogChanges(payload: DatabaseWebhookPayload): ChangeUrls {
++	const before = payload.old_record;
++	const after = payload.type === "DELETE" ? null : payload.record;
++	const wasPublic = str(before, "status") === "published";
++	const isPublic = str(after, "status") === "published";
++	if (!wasPublic && !isPublic) return { urls: [], reason: "draft post" };
++	if (payload.type === "UPDATE" && !changed(before, after, BLOG_FIELDS)) {
++		return { urls: [], reason: "no visible change" };
++	}
++
++	const urls: IndexNowUrlInput[] = [];
++	const newSlug = str(after, "slug");
++	const oldSlug = str(before, "slug");
++	if (isPublic && newSlug) {
++		urls.push({
++			url: `/blog/${newSlug}`,
++			lastModified: str(after, "updated_at") || str(after, "published_at") || null,
++		});
++	}
++	// Unpublished, deleted or moved: the old URL now 404s, which engines should learn.
++	if (wasPublic && oldSlug && (!isPublic || oldSlug !== newSlug)) {
++		urls.push(`/blog/${oldSlug}`);
++	}
++	if (wasPublic !== isPublic || changed(before, after, BLOG_CARD_FIELDS)) {
++		urls.push("/blog");
++	}
++	return { urls: tagged(payload, BLOG_FIELDS, urls), reason: `blog_post ${payload.type}` };
++}
++
++async function categoryChanges(
++	payload: DatabaseWebhookPayload,
++	lookups: CatalogLookups,
++): Promise<ChangeUrls> {
++	const before = payload.old_record;
++	const after = payload.type === "DELETE" ? null : payload.record;
++	const wasPublic = Boolean(before) && before?.active !== false;
++	const isPublic = Boolean(after) && after?.active !== false;
++	if (!wasPublic && !isPublic) return { urls: [], reason: "inactive category" };
++	if (
++		payload.type === "UPDATE" &&
++		!changed(before, after, ["categoryName", "active", "image", "description"])
++	) {
++		return { urls: [], reason: "no visible change" };
++	}
++
++	const id = str(after, "id") || str(before, "id");
++	const newSlug = isPublic ? slugifyCategoryName(str(after, "categoryName")) : "";
++	const oldSlug = wasPublic ? slugifyCategoryName(str(before, "categoryName")) : "";
++	const urls: IndexNowUrlInput[] = [...CATEGORY_LIST_PAGES];
++	if (newSlug) urls.push(`/services/${newSlug}`);
++
++	// A rename, activation or removal moves every subcategory URL under it too.
++	if (oldSlug !== newSlug && id) {
++		if (oldSlug) urls.push(`/services/${oldSlug}`);
++		const anySlug = newSlug || oldSlug;
++		const subs = await lookups.subCategorySlugs(id, anySlug);
++		for (const sub of subs) {
++			if (newSlug) urls.push(`/services/${newSlug}/${sub}`);
++			if (oldSlug) urls.push(`/services/${oldSlug}/${sub}`);
++		}
++	}
++	return {
++		urls: tagged(payload, ["id", "categoryName", "active", "image", "description"], urls),
++		reason: `category ${payload.type}`,
++	};
++}
++
++async function subCategoryChanges(
++	payload: DatabaseWebhookPayload,
++	lookups: CatalogLookups,
++): Promise<ChangeUrls> {
++	const before = payload.old_record;
++	const after = payload.type === "DELETE" ? null : payload.record;
++	if (payload.type === "UPDATE" && !changed(before, after, ["subCategoryName", "categoryId"])) {
++		return { urls: [], reason: "no visible change" };
++	}
++
++	const urls: IndexNowUrlInput[] = [];
++	for (const row of [after, before]) {
++		if (!row) continue;
++		const categorySlug = await lookups.activeCategorySlug(str(row, "categoryId"));
++		if (!categorySlug) continue;
++		urls.push(`/services/${categorySlug}`);
++		const subSlug = slugifyCategoryName(str(row, "subCategoryName"));
++		if (subSlug) urls.push(`/services/${categorySlug}/${subSlug}`);
++	}
++	if (!urls.length) return { urls, reason: "category not public" };
++	return {
++		urls: tagged(payload, ["id", "subCategoryName", "categoryId"], urls),
++		reason: `sub_category ${payload.type}`,
++	};
++}
++
++/** Listing fields shown on category and subcategory pages. */
++const LISTING_FIELDS = [
++	"serviceName",
++	"description",
++	"price",
++	"discount",
++	"serviceImage",
++	"status",
++	"approved",
++	"isArchived",
++	"categoryId",
++	"subCategoryId",
++	"pricing_type",
++	"billing_interval",
++	"billing_interval_count",
++];
++
++function listingVisible(row: Row | null): boolean {
++	return Boolean(row) && row?.status === true && row?.approved === true && row?.isArchived !== true;
++}
++
++async function listingChanges(
++	payload: DatabaseWebhookPayload,
++	lookups: CatalogLookups,
++): Promise<ChangeUrls> {
++	const before = payload.old_record;
++	const after = payload.type === "DELETE" ? null : payload.record;
++	if (!listingVisible(before) && !listingVisible(after)) {
++		return { urls: [], reason: "listing not public" };
++	}
++	if (payload.type === "UPDATE" && !changed(before, after, LISTING_FIELDS)) {
++		return { urls: [], reason: "no visible change" };
++	}
++
++	const urls: IndexNowUrlInput[] = [];
++	for (const row of [after, before]) {
++		if (!listingVisible(row)) continue;
++		const categorySlug = await lookups.activeCategorySlug(str(row, "categoryId"));
++		if (!categorySlug) continue;
++		urls.push(`/services/${categorySlug}`);
++		const sub = await lookups.subCategory(str(row, "subCategoryId"));
++		if (sub && sub.categoryId === str(row, "categoryId")) {
++			urls.push(`/services/${categorySlug}/${sub.slug}`);
++		}
++	}
++	return { urls: tagged(payload, ["id", ...LISTING_FIELDS], urls), reason: `service ${payload.type}` };
++}
++
++export async function urlsForDatabaseChange(
++	payload: DatabaseWebhookPayload,
++	lookups: CatalogLookups,
++): Promise<ChangeUrls> {
++	if (payload.schema !== "public") return { urls: [], reason: "not the public schema" };
++	switch (payload.table) {
++		case "blog_post":
++			return blogChanges(payload);
++		case "category":
++			return categoryChanges(payload, lookups);
++		case "sub_category":
++			return subCategoryChanges(payload, lookups);
++		case "service":
++			return listingChanges(payload, lookups);
++		default:
++			return { urls: [], reason: `table ${payload.table} is not tracked` };
++	}
++}
+diff --git a/lib/indexnow.ts b/lib/indexnow.ts
+new file mode 100644
+index 0000000..94305a9
+--- /dev/null
++++ b/lib/indexnow.ts
+@@ -0,0 +1,263 @@
++/**
++ * IndexNow (https://www.indexnow.org/documentation): tell Bing and the other
++ * participating search engines which public URLs were added, changed or
++ * removed. Server-only: import it from route handlers and server code.
++ *
++ * - The key comes from INDEXNOW_KEY and is served at /<key>.txt (proxy.ts).
++ * - Only production builds submit. Development, INDEXNOW_DRY_RUN=1 or the
++ *   `dryRun` option log what would be sent instead.
++ * - URLs are normalized to the canonical origin, filtered to public marketing
++ *   pages, deduplicated, and skipped when they were already submitted with the
++ *   same last-modified value (or very recently, when none is known).
++ */
++import { getMetadataBaseUrl } from "@/lib/seo";
++
++export const INDEXNOW_ENDPOINT = "https://api.indexnow.org/indexnow";
++export const INDEXNOW_MAX_URLS_PER_REQUEST = 10_000;
++
++const KEY_PATTERN = /^[a-zA-Z0-9-]{8,128}$/;
++const REQUEST_TIMEOUT_MS = 15_000;
++/** Without a last-modified value, a repeat of the same URL inside this window is dropped. */
++const RECENT_WINDOW_MS = 10 * 60 * 1000;
++/** With one, the same URL + last-modified pair is dropped for this long. */
++const SAME_VERSION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
++const MAX_REMEMBERED = 5_000;
++
++/** Public, indexable pages (mirrors app/sitemap.ts and app/robots.ts). */
++const PUBLIC_PATH_PATTERNS: RegExp[] = [
++	/^\/home$/,
++	/^\/about$/,
++	/^\/blog$/,
++	/^\/blog\/[^/]+$/,
++	/^\/services$/,
++	/^\/services\/[^/]+$/,
++	/^\/services\/[^/]+\/[^/]+$/,
++	/^\/locations\/addis-ababa$/,
++	/^\/videos\/[^/]+$/,
++	/^\/become-a-provider$/,
++	/^\/legal\/(privacy|terms)$/,
++];
++
++export type IndexNowUrlInput =
++	| string
++	| {
++			url: string;
++			lastModified?: string | Date | null;
++			/** Identifies this change; overrides lastModified for "unchanged" checks. */
++			version?: string;
++	  };
++
++export type IndexNowMode = "live" | "dry-run" | "disabled";
++
++export type IndexNowBatchResult = {
++	count: number;
++	status: number | null;
++	ok: boolean;
++	message: string;
++};
++
++export type IndexNowResult = {
++	mode: IndexNowMode;
++	/** URLs sent (or, in dry-run, that would have been sent). */
++	submitted: string[];
++	skipped: { url: string; reason: string }[];
++	batches: IndexNowBatchResult[];
++	ok: boolean;
++};
++
++export type IndexNowOptions = {
++	/** Log instead of calling the API. */
++	dryRun?: boolean;
++	/** Submit even if the URL was sent recently with the same version. */
++	force?: boolean;
++	/** For tests: replaces global fetch. */
++	fetchImpl?: typeof fetch;
++	/** Short label for logs, e.g. "webhook blog_post UPDATE". */
++	reason?: string;
++};
++
++const RESPONSE_MESSAGES: Record<number, string> = {
++	200: "OK: URLs received",
++	202: "Accepted: URLs received, key validation pending",
++	400: "Bad request: invalid format",
++	403: "Forbidden: key not valid (key file missing or does not contain the key)",
++	422: "Unprocessable: URLs do not belong to the host or key does not match",
++	429: "Too many requests: slow down submissions",
++};
++
++/** url -> { version, at } of the last accepted submission in this process. */
++const recentlySubmitted = new Map<string, { version: string; at: number }>();
++
++/** Valid IndexNow key from INDEXNOW_KEY, or null. */
++export function getIndexNowKey(): string | null {
++	const key = process.env.INDEXNOW_KEY?.trim();
++	return key && KEY_PATTERN.test(key) ? key : null;
++}
++
++export function getIndexNowMode(options: Pick<IndexNowOptions, "dryRun"> = {}): IndexNowMode {
++	if (!getIndexNowKey()) return "disabled";
++	const vercelEnv = process.env.VERCEL_ENV;
++	if (vercelEnv && vercelEnv !== "production") return "disabled";
++	const dryRunEnv = (process.env.INDEXNOW_DRY_RUN ?? "").trim().toLowerCase();
++	if (
++		options.dryRun ||
++		process.env.NODE_ENV !== "production" ||
++		dryRunEnv === "1" ||
++		dryRunEnv === "true"
++	) {
++		return "dry-run";
++	}
++	return "live";
++}
++
++export function isPublicIndexablePath(pathname: string): boolean {
++	return PUBLIC_PATH_PATTERNS.some((pattern) => pattern.test(pathname));
++}
++
++/** Canonical absolute URL for a public page, or a reason it is not one. */
++export function normalizeIndexNowUrl(
++	input: string,
++): { url: string } | { error: string } {
++	const base = getMetadataBaseUrl();
++	let parsed: URL;
++	try {
++		parsed = new URL(input.trim(), base);
++	} catch {
++		return { error: "invalid URL" };
++	}
++	const host = parsed.hostname.replace(/^www\./, "");
++	if (host !== base.hostname || !/^https?:$/.test(parsed.protocol)) {
++		return { error: "not this site" };
++	}
++	if (parsed.search) return { error: "query strings are not canonical" };
++	const pathname =
++		parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, "") : parsed.pathname;
++	if (!isPublicIndexablePath(pathname)) return { error: "not a public page" };
++	return { url: `${base.origin}${pathname}` };
++}
++
++function versionOf(lastModified: string | Date | null | undefined): string {
++	if (!lastModified) return "";
++	const date = lastModified instanceof Date ? lastModified : new Date(lastModified);
++	return Number.isNaN(date.getTime()) ? "" : date.toISOString();
++}
++
++function wasRecentlySubmitted(url: string, version: string, now: number): boolean {
++	const previous = recentlySubmitted.get(url);
++	if (!previous) return false;
++	if (version) {
++		return previous.version === version && now - previous.at < SAME_VERSION_WINDOW_MS;
++	}
++	return now - previous.at < RECENT_WINDOW_MS;
++}
++
++function remember(url: string, version: string, now: number) {
++	recentlySubmitted.delete(url);
++	recentlySubmitted.set(url, { version, at: now });
++	while (recentlySubmitted.size > MAX_REMEMBERED) {
++		const oldest = recentlySubmitted.keys().next().value;
++		if (oldest === undefined) break;
++		recentlySubmitted.delete(oldest);
++	}
++}
++
++/** For tests. */
++export function resetIndexNowMemory() {
++	recentlySubmitted.clear();
++}
++
++/**
++ * Submit changed public URLs to IndexNow. Never throws: problems are logged
++ * and reported in the result, so a failed ping cannot break the caller.
++ */
++export async function submitToIndexNow(
++	inputs: IndexNowUrlInput[],
++	options: IndexNowOptions = {},
++): Promise<IndexNowResult> {
++	const mode = getIndexNowMode(options);
++	const label = options.reason ? ` (${options.reason})` : "";
++	const result: IndexNowResult = { mode, submitted: [], skipped: [], batches: [], ok: true };
++
++	const now = Date.now();
++	const queued = new Map<string, string>();
++	for (const input of inputs) {
++		const raw = typeof input === "string" ? input : input.url;
++		const version =
++			typeof input === "string" ? "" : input.version || versionOf(input.lastModified);
++		const normalized = normalizeIndexNowUrl(raw);
++		if ("error" in normalized) {
++			result.skipped.push({ url: raw, reason: normalized.error });
++			continue;
++		}
++		const { url } = normalized;
++		if (queued.has(url)) {
++			result.skipped.push({ url, reason: "duplicate" });
++			continue;
++		}
++		if (!options.force && wasRecentlySubmitted(url, version, now)) {
++			result.skipped.push({ url, reason: "unchanged since last submission" });
++			continue;
++		}
++		queued.set(url, version);
++	}
++
++	const urls = [...queued.keys()];
++	if (!urls.length) return result;
++
++	const key = getIndexNowKey();
++	if (mode === "disabled" || !key) {
++		console.info(`[indexnow] disabled, not submitting ${urls.length} URL(s)${label}`);
++		for (const url of urls) result.skipped.push({ url, reason: "IndexNow disabled" });
++		return result;
++	}
++
++	const base = getMetadataBaseUrl();
++	const keyLocation = `${base.origin}/${key}.txt`;
++	const doFetch = options.fetchImpl ?? fetch;
++
++	for (let i = 0; i < urls.length; i += INDEXNOW_MAX_URLS_PER_REQUEST) {
++		const batch = urls.slice(i, i + INDEXNOW_MAX_URLS_PER_REQUEST);
++		if (mode === "dry-run") {
++			console.info(
++				`[indexnow] dry run${label}: would submit ${batch.length} URL(s)`,
++				batch.slice(0, 20),
++			);
++			result.batches.push({ count: batch.length, status: null, ok: true, message: "dry run" });
++			result.submitted.push(...batch);
++			for (const url of batch) remember(url, queued.get(url) ?? "", now);
++			continue;
++		}
++
++		try {
++			const response = await doFetch(INDEXNOW_ENDPOINT, {
++				method: "POST",
++				headers: { "Content-Type": "application/json; charset=utf-8" },
++				body: JSON.stringify({ host: base.hostname, key, keyLocation, urlList: batch }),
++				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
++			});
++			const ok = response.status === 200 || response.status === 202;
++			const message =
++				RESPONSE_MESSAGES[response.status] ?? `Unexpected status ${response.status}`;
++			result.batches.push({ count: batch.length, status: response.status, ok, message });
++			if (ok) {
++				console.info(`[indexnow] ${response.status} ${message}${label}: ${batch.length} URL(s)`);
++				result.submitted.push(...batch);
++				for (const url of batch) remember(url, queued.get(url) ?? "", now);
++			} else {
++				const detail = await response.text().catch(() => "");
++				console.warn(
++					`[indexnow] ${response.status} ${message}${label}: ${batch.length} URL(s) not accepted`,
++					detail.slice(0, 300),
++				);
++				result.ok = false;
++			}
++		} catch (error) {
++			const message = error instanceof Error ? error.message : String(error);
++			console.error(`[indexnow] request failed${label}: ${message}`);
++			result.batches.push({ count: batch.length, status: null, ok: false, message });
++			result.ok = false;
++		}
++	}
++
++	return result;
++}
+diff --git a/lib/seo-services.ts b/lib/seo-services.ts
+index 8d8a6fe..5bf879d 100644
+--- a/lib/seo-services.ts
++++ b/lib/seo-services.ts
+@@ -400,18 +400,52 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
+ 		faqs: [],
+ 	},
+ 	electrician: {
+-		title: "Premium Electricians in Addis Ababa",
+-		h1: "Trusted Electricians in Addis Ababa",
++		title: "Electricians in Addis Ababa | Home Electrical Repairs",
++		h1: "Electricians in Addis Ababa",
+ 		description:
+-			"Book trusted electricians in Addis Ababa, Ethiopia for home electrical work through Zemen Service.",
++			"Book a verified electrician in Addis Ababa, Ethiopia for faulty sockets and switches, lighting, breakers, wiring faults, and appliance connections. Compare listings and prices on Zemen Service.",
+ 		intro:
+-			"Find verified electricians for home electrical needs in Addis Ababa and book through Zemen Service.",
++			"Need an electrician in Addis Ababa? Zemen Service lists verified electricians for everyday home electrical work: sockets and switches that stopped working, new lights and fixtures, tripping breakers, wiring faults, and connecting appliances. Compare listing prices, then book online, in the app, or through our call center.",
+ 		offered: [
+-			"Electrical repairs and support",
+-			"Verified local professionals",
+-			"Transparent booking flow",
++			"Socket, switch, and lighting repairs",
++			"Light fitting and fixture installation",
++			"Breaker and wiring fault-finding",
++			"Appliance and water heater connections",
++		],
++		includes: [
++			"Diagnosis and repair as listed by the provider",
++			"Common residential electrical tasks",
++		],
++		excludes: [
++			"New-building wiring or Ethiopian Electric Utility (EEU) meter work unless listed",
++			"Parts and materials unless included in the listing price",
++		],
++		pricingNote:
++			"Electrician prices vary by job type and materials. Compare listing rates, describe the problem when you book, and confirm the scope with the provider.",
++		keywords: [
++			"electrician Addis Ababa",
++			"electricians in Addis Ababa",
++			"home electrical repair Addis Ababa",
++			"electrical wiring repair Ethiopia",
++			"ኤሌክትሪሻን አዲስ አበባ",
++		],
++		faqs: [
++			{
++				question: "How do I book an electrician in Addis Ababa?",
++				answer:
++					"Browse Electrician listings on Zemen Service, compare verified providers and their prices, and book through the website or app. You can also call short code 8323 or WhatsApp for help.",
++			},
++			{
++				question: "What should I tell the electrician when I book?",
++				answer:
++					"Describe the problem (for example a dead socket, a breaker that keeps tripping, or a light to install), your location in Addis Ababa, and a good time to visit. Photos help the provider bring the right parts.",
++			},
++			{
++				question: "Are parts included in the price?",
++				answer:
++					"Only if the listing says so. Most electrical jobs are priced for labor, with parts agreed with the provider before the work starts.",
++			},
+ 		],
+-		faqs: [],
+ 	},
+ 	moving: {
+ 		title: "Movers in Addis Ababa | Furniture Moving Services",
+@@ -1143,18 +1177,42 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
+ 		faqs: [],
+ 	},
+ 	domestic: {
+-		title: "Premium Domestic Help in Addis Ababa",
+-		h1: "Trusted Domestic Help in Addis Ababa",
++		title: "Domestic Help in Addis Ababa | Housemaids, Cleaners & Nannies",
++		h1: "Domestic Help in Addis Ababa",
+ 		description:
+-			"Book trusted domestic help and housemaid services in Addis Ababa, Ethiopia through Zemen Service.",
++			"Book verified domestic help in Addis Ababa, Ethiopia: housemaids, home and office cleaners, deep cleaning, cooks, and nannies or babysitters. Compare listings and prices on Zemen Service.",
+ 		intro:
+-			"Find verified domestic help professionals for your home in Addis Ababa through Zemen Service.",
++			"Zemen Service brings domestic help in Addis Ababa into one place: housemaids for daily housework, cleaners for one-time or regular cleans, deep cleaning, home cooks, and nannies and babysitters for childcare. Every provider is verified before they can list, and you can compare prices before you book online, in the app, or through our call center.",
+ 		offered: [
+-			"Domestic help and home support",
+-			"Verified local providers",
+-			"Flexible booking options",
++			"Housemaids for daily housework",
++			"Home, office, and deep cleaning",
++			"Home cooks for daily meals or events",
++			"Nannies and babysitters",
++		],
++		keywords: [
++			"domestic help Addis Ababa",
++			"housemaid services Addis Ababa",
++			"cleaning services Ethiopia",
++			"nanny Addis Ababa",
++			"የቤት ሰራተኛ አዲስ አበባ",
++		],
++		faqs: [
++			{
++				question: "What kinds of domestic help can I book in Addis Ababa?",
++				answer:
++					"Housemaids, home and office cleaners, deep cleaning, home cooks, and nannies or babysitters. Open a service below to see its listings and prices.",
++			},
++			{
++				question: "How are domestic workers on Zemen Service verified?",
++				answer:
++					"Providers go through identity checks and document review before they can list, and our team follows up after placement.",
++			},
++			{
++				question: "How do I book?",
++				answer:
++					"Choose a service, compare verified listings, and book through the website or app. You can also call short code 8323 or WhatsApp for help.",
++			},
+ 		],
+-		faqs: [],
+ 	},
+ };
+ 
+diff --git a/lib/seo.ts b/lib/seo.ts
+index 3d182c5..2680a93 100644
+--- a/lib/seo.ts
++++ b/lib/seo.ts
+@@ -29,6 +29,32 @@ export function getMetadataBaseUrl(): URL {
+ 	return url;
+ }
+ 
++/**
++ * Search engine ownership tags for the root layout (rendered on every page,
++ * including `/`, which is where Bing and Google look).
++ *
++ * Bing: `BING_SITE_VERIFICATION` (server-only), falling back to the older
++ * `NEXT_PUBLIC_BING_SITE_VERIFICATION`. Google:
++ * `GOOGLE_SITE_VERIFICATION`, falling back to
++ * `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`. Statically rendered pages bake the
++ * values in at build time and ISR re-renders read them at runtime, so set them
++ * in both places (see Dockerfile and compose.yaml).
++ */
++export function getSiteVerification(): Metadata["verification"] {
++	const google =
++		process.env.GOOGLE_SITE_VERIFICATION?.trim() ||
++		process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim() ||
++		undefined;
++	const bing =
++		process.env.BING_SITE_VERIFICATION?.trim() ||
++		process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION?.trim() ||
++		undefined;
++	return {
++		google,
++		other: bing ? { "msvalidate.01": bing } : undefined,
++	};
++}
++
+ export const SEO_TITLE_DEFAULT =
+ 	"Zemen Service | Premium Home Services in Addis Ababa, Ethiopia";
+ 
+@@ -150,7 +176,6 @@ export function buildOpenGraph({
+ 		siteName: BRAND_NAME,
+ 		type: "website",
+ 		locale: "en_ET",
+-		alternateLocale: ["am_ET"],
+ 		images: [
+ 			{
+ 				url: OG_IMAGE_PATH,
+diff --git a/proxy.ts b/proxy.ts
+index 279ef9f..74b3c22 100644
+--- a/proxy.ts
++++ b/proxy.ts
+@@ -6,12 +6,28 @@ function requestLogsEnabled(): boolean {
+ 	return value === "1" || value === "true" || value === "yes";
+ }
+ 
++/** IndexNow key from the runtime env (same rule as lib/indexnow.ts). */
++function indexNowKey(): string | null {
++	const key = process.env.INDEXNOW_KEY?.trim();
++	return key && /^[a-zA-Z0-9-]{8,128}$/.test(key) ? key : null;
++}
++
+ export function proxy(request: NextRequest) {
+ 	if (requestLogsEnabled()) {
+ 		console.log(
+ 			`${request.method} ${request.nextUrl.pathname}${request.nextUrl.search}`,
+ 		);
+ 	}
++	// IndexNow ownership file at the site root: /<INDEXNOW_KEY>.txt holds the key.
++	const key = indexNowKey();
++	if (key && request.nextUrl.pathname === `/${key}.txt`) {
++		return new NextResponse(key, {
++			headers: {
++				"Content-Type": "text/plain; charset=utf-8",
++				"Cache-Control": "public, max-age=3600",
++			},
++		});
++	}
+ 	return NextResponse.next();
+ }
+ 
+diff --git a/services/blog/publicBlog.ts b/services/blog/publicBlog.ts
+index ab92609..0b4173f 100644
+--- a/services/blog/publicBlog.ts
++++ b/services/blog/publicBlog.ts
+@@ -99,7 +99,7 @@ export async function fetchPublishedBlogPostBySlug(
+ }
+ 
+ export async function fetchPublishedBlogSlugs(): Promise<
+-	{ slug: string; updatedAt: string }[]
++	{ slug: string; updatedAt: string | null }[]
+ > {
+ 	const { data, error } = await getPublicSupabase()
+ 		.from("blog_post")
+@@ -113,7 +113,7 @@ export async function fetchPublishedBlogSlugs(): Promise<
+ 
+ 	return ((data ?? []) as BlogPostRow[]).map((row) => ({
+ 		slug: row.slug,
+-		updatedAt: row.updated_at ?? row.published_at ?? new Date().toISOString(),
++		updatedAt: row.updated_at ?? row.published_at ?? null,
+ 	}));
+ }
+ 
+diff --git a/services/catalog/publicCatalog.ts b/services/catalog/publicCatalog.ts
+index fdca78a..0a76c3e 100644
+--- a/services/catalog/publicCatalog.ts
++++ b/services/catalog/publicCatalog.ts
+@@ -158,22 +158,72 @@ export async function fetchPublicSubCategoryBySlugs(
+ 	return { category, subcategory };
+ }
+ 
++/** Every subcategory (real and virtual) under the active categories. */
++export async function fetchAllPublicSubCategories(
++	categories?: PublicCategory[],
++): Promise<PublicSubCategory[]> {
++	const list = categories ?? (await fetchPublicCategories());
++	const nested = await Promise.all(
++		list.map((category) => fetchPublicSubCategories(category.id, category.slug)),
++	);
++	return nested.flat();
++}
++
+ export async function fetchAllPublicSubCategoryParams(): Promise<
+ 	{ slug: string; subSlug: string }[]
+ > {
+-	const categories = await fetchPublicCategories();
+-	const pairs: { slug: string; subSlug: string }[] = [];
++	const subs = await fetchAllPublicSubCategories();
++	return subs.map((sub) => ({ slug: sub.categorySlug, subSlug: sub.slug }));
++}
+ 
+-	await Promise.all(
+-		categories.map(async (category) => {
+-			const subs = await fetchPublicSubCategories(category.id, category.slug);
+-			for (const sub of subs) {
+-				pairs.push({ slug: category.slug, subSlug: sub.slug });
+-			}
+-		}),
+-	);
++export type PublicListingDates = {
++	/** Newest visible listing overall. */
++	latest: Date | null;
++	byCategoryId: Map<string, Date>;
++	bySubCategoryId: Map<string, Date>;
++};
+ 
+-	return pairs;
++/**
++ * When the newest visible listing in each category/subcategory was created.
++ * Category and subcategory rows have no timestamps, and their pages are built
++ * around these listings, so this is the most honest "last modified" we have.
++ */
++export async function fetchPublicListingDates(): Promise<PublicListingDates> {
++	const result: PublicListingDates = {
++		latest: null,
++		byCategoryId: new Map(),
++		bySubCategoryId: new Map(),
++	};
++	const pageSize = 1000;
++	for (let from = 0; from < 20_000; from += pageSize) {
++		const { data, error } = await getPublicSupabase()
++			.from("service")
++			.select("categoryId, subCategoryId, createdAt")
++			.eq("status", true)
++			.eq("approved", true)
++			.order("createdAt", { ascending: false })
++			.range(from, from + pageSize - 1);
++		if (error) {
++			console.error("fetchPublicListingDates", error);
++			break;
++		}
++		for (const row of (data ?? []) as Record<string, unknown>[]) {
++			const created = row.createdAt ? new Date(String(row.createdAt)) : null;
++			if (!created || Number.isNaN(created.getTime())) continue;
++			// Rows arrive newest first, so the first date seen per key is the max.
++			if (!result.latest) result.latest = created;
++			const categoryId = row.categoryId ? String(row.categoryId) : "";
++			const subCategoryId = row.subCategoryId ? String(row.subCategoryId) : "";
++			if (categoryId && !result.byCategoryId.has(categoryId)) {
++				result.byCategoryId.set(categoryId, created);
++			}
++			if (subCategoryId && !result.bySubCategoryId.has(subCategoryId)) {
++				result.bySubCategoryId.set(subCategoryId, created);
++			}
++		}
++		if (!data || data.length < pageSize) break;
++	}
++	return result;
+ }
+ 
+ export async function fetchPublicServicesByCategory(
+diff --git a/tests/unit/indexnow.test.ts b/tests/unit/indexnow.test.ts
+new file mode 100644
+index 0000000..301cd88
+--- /dev/null
++++ b/tests/unit/indexnow.test.ts
+@@ -0,0 +1,264 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++import {
++	getIndexNowMode,
++	normalizeIndexNowUrl,
++	resetIndexNowMemory,
++	submitToIndexNow,
++} from "@/lib/indexnow";
++import {
++	urlsForDatabaseChange,
++	type CatalogLookups,
++	type ChangeUrls,
++} from "@/lib/indexnow-changes";
++
++const paths = (change: ChangeUrls) =>
++	change.urls.map((input) => (typeof input === "string" ? input : input.url));
++
++const KEY = "0123456789abcdef0123456789abcdef";
++
++function mockFetch(status = 200) {
++	return vi.fn<typeof fetch>(async () => new Response("", { status }));
++}
++
++function body(fetchMock: ReturnType<typeof mockFetch>, call = 0) {
++	return JSON.parse(String(fetchMock.mock.calls[call][1]?.body));
++}
++
++beforeEach(() => {
++	resetIndexNowMemory();
++	vi.stubEnv("INDEXNOW_KEY", KEY);
++	vi.stubEnv("NODE_ENV", "production");
++	vi.stubEnv("INDEXNOW_DRY_RUN", "");
++	vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
++	vi.spyOn(console, "info").mockImplementation(() => {});
++	vi.spyOn(console, "warn").mockImplementation(() => {});
++	vi.spyOn(console, "error").mockImplementation(() => {});
++});
++
++afterEach(() => {
++	vi.unstubAllEnvs();
++	vi.restoreAllMocks();
++});
++
++describe("normalizeIndexNowUrl", () => {
++	it("keeps public pages on the canonical origin", () => {
++		expect(normalizeIndexNowUrl("/blog/post")).toEqual({ url: "https://zemenservice.com/blog/post" });
++		expect(normalizeIndexNowUrl("https://www.zemenservice.com/services/maintenance/")).toEqual({
++			url: "https://zemenservice.com/services/maintenance",
++		});
++	});
++
++	it("rejects private, foreign and non-canonical URLs", () => {
++		for (const url of [
++			"/provider/home",
++			"/service/booking",
++			"/pay/telebirr",
++			"/login",
++			"/api/indexnow",
++			"/",
++			"/home?ref=x",
++			"https://example.com/home",
++		]) {
++			expect(normalizeIndexNowUrl(url)).toHaveProperty("error");
++		}
++	});
++});
++
++describe("getIndexNowMode", () => {
++	it("is off without a valid key and never live outside production", () => {
++		vi.stubEnv("INDEXNOW_KEY", "short");
++		expect(getIndexNowMode()).toBe("disabled");
++		vi.stubEnv("INDEXNOW_KEY", KEY);
++		vi.stubEnv("NODE_ENV", "development");
++		expect(getIndexNowMode()).toBe("dry-run");
++		vi.stubEnv("NODE_ENV", "production");
++		vi.stubEnv("INDEXNOW_DRY_RUN", "1");
++		expect(getIndexNowMode()).toBe("dry-run");
++		vi.stubEnv("INDEXNOW_DRY_RUN", "");
++		expect(getIndexNowMode()).toBe("live");
++	});
++});
++
++describe("submitToIndexNow", () => {
++	it("posts deduped public URLs with host, key and keyLocation", async () => {
++		const fetchMock = mockFetch(200);
++		const result = await submitToIndexNow(
++			["/blog/a", "https://zemenservice.com/blog/a", "/provider/x", "/about"],
++			{ fetchImpl: fetchMock as unknown as typeof fetch },
++		);
++		expect(fetchMock).toHaveBeenCalledTimes(1);
++		expect(fetchMock.mock.calls[0][0]).toBe("https://api.indexnow.org/indexnow");
++		expect(body(fetchMock)).toEqual({
++			host: "zemenservice.com",
++			key: KEY,
++			keyLocation: `https://zemenservice.com/${KEY}.txt`,
++			urlList: ["https://zemenservice.com/blog/a", "https://zemenservice.com/about"],
++		});
++		expect(result.ok).toBe(true);
++		expect(result.skipped.map((s) => s.reason)).toEqual(["duplicate", "not a public page"]);
++	});
++
++	it("skips URLs already submitted with the same last-modified date", async () => {
++		const fetchMock = mockFetch(202);
++		const page = { url: "/blog/a", lastModified: "2026-12-01T10:00:00Z" };
++		await submitToIndexNow([page], { fetchImpl: fetchMock as unknown as typeof fetch });
++		const again = await submitToIndexNow([page], { fetchImpl: fetchMock as unknown as typeof fetch });
++		expect(fetchMock).toHaveBeenCalledTimes(1);
++		expect(again.skipped[0].reason).toMatch(/unchanged/);
++		await submitToIndexNow([{ ...page, lastModified: "2026-12-02T10:00:00Z" }], {
++			fetchImpl: fetchMock as unknown as typeof fetch,
++		});
++		expect(fetchMock).toHaveBeenCalledTimes(2);
++	});
++
++	it("splits more than 10,000 URLs into batches", async () => {
++		const fetchMock = mockFetch(200);
++		const urls = Array.from({ length: 10_001 }, (_, i) => `/blog/post-${i}`);
++		const result = await submitToIndexNow(urls, { fetchImpl: fetchMock as unknown as typeof fetch });
++		expect(fetchMock).toHaveBeenCalledTimes(2);
++		expect(body(fetchMock, 0).urlList).toHaveLength(10_000);
++		expect(body(fetchMock, 1).urlList).toHaveLength(1);
++		expect(result.submitted).toHaveLength(10_001);
++	});
++
++	it("reports API errors and network failures without throwing", async () => {
++		const forbidden = await submitToIndexNow(["/about"], {
++			fetchImpl: mockFetch(403) as unknown as typeof fetch,
++		});
++		expect(forbidden.ok).toBe(false);
++		expect(forbidden.batches[0].message).toMatch(/key not valid/);
++
++		const failing = vi.fn(async () => {
++			throw new Error("network down");
++		});
++		const network = await submitToIndexNow(["/home"], { fetchImpl: failing as unknown as typeof fetch });
++		expect(network.ok).toBe(false);
++		expect(network.batches[0].message).toBe("network down");
++	});
++
++	it("does not call the API in dry-run or when disabled", async () => {
++		const fetchMock = mockFetch(200);
++		const dry = await submitToIndexNow(["/about"], {
++			dryRun: true,
++			fetchImpl: fetchMock as unknown as typeof fetch,
++		});
++		expect(dry.mode).toBe("dry-run");
++		expect(dry.submitted).toEqual(["https://zemenservice.com/about"]);
++		vi.stubEnv("INDEXNOW_KEY", "");
++		const off = await submitToIndexNow(["/home"], { fetchImpl: fetchMock as unknown as typeof fetch });
++		expect(off.mode).toBe("disabled");
++		expect(fetchMock).not.toHaveBeenCalled();
++	});
++});
++
++describe("urlsForDatabaseChange", () => {
++	const lookups: CatalogLookups = {
++		activeCategorySlug: async (id) => (id === "cat-1" ? "domestic-help" : null),
++		subCategorySlugs: async () => ["housemaid", "babysitting"],
++		subCategory: async (id) => (id === "sub-1" ? { slug: "housemaid", categoryId: "cat-1" } : null),
++	};
++	const post = {
++		id: "p1",
++		title: "Hiring a housemaid",
++		slug: "hiring-a-housemaid",
++		excerpt: "Tips",
++		content_html: "<p>x</p>",
++		status: "published",
++		published_at: "2026-11-01T00:00:00Z",
++		updated_at: "2026-11-02T00:00:00Z",
++		view_count: 1,
++	};
++
++	it("ignores view-count-only updates and drafts", async () => {
++		const views = await urlsForDatabaseChange(
++			{ type: "UPDATE", table: "blog_post", schema: "public", old_record: post, record: { ...post, view_count: 2 } },
++			lookups,
++		);
++		expect(paths(views)).toEqual([]);
++		const draft = await urlsForDatabaseChange(
++			{ type: "INSERT", table: "blog_post", schema: "public", old_record: null, record: { ...post, status: "draft" } },
++			lookups,
++		);
++		expect(paths(draft)).toEqual([]);
++	});
++
++	it("submits a new post, the index, and the old URL on a slug change", async () => {
++		const published = await urlsForDatabaseChange(
++			{ type: "UPDATE", table: "blog_post", schema: "public", old_record: { ...post, status: "draft" }, record: post },
++			lookups,
++		);
++		expect(paths(published)).toEqual(["/blog/hiring-a-housemaid", "/blog"]);
++		expect(published.urls[0]).toMatchObject({ lastModified: "2026-11-02T00:00:00Z" });
++		const moved = await urlsForDatabaseChange(
++			{ type: "UPDATE", table: "blog_post", schema: "public", old_record: post, record: { ...post, slug: "new-slug" } },
++			lookups,
++		);
++		expect(paths(moved)).toEqual(["/blog/new-slug", "/blog/hiring-a-housemaid", "/blog"]);
++	});
++
++	it("submits a deleted post even right after its last submission, but not a repeat delivery", async () => {
++		const fetchMock = vi.fn<typeof fetch>(async () => new Response("", { status: 200 }));
++		const send = async (change: ChangeUrls) =>
++			submitToIndexNow(change.urls, { fetchImpl: fetchMock });
++		const update = { type: "UPDATE" as const, table: "blog_post", schema: "public" };
++		const edited = await urlsForDatabaseChange(
++			{ ...update, old_record: post, record: { ...post, title: "New title" } },
++			lookups,
++		);
++		await send(edited);
++		const repeat = await send(edited);
++		expect(repeat.submitted).toEqual([]);
++		const deleted = await urlsForDatabaseChange(
++			{ type: "DELETE", table: "blog_post", schema: "public", old_record: post, record: null },
++			lookups,
++		);
++		const result = await send(deleted);
++		expect(result.submitted).toEqual([
++			"https://zemenservice.com/blog/hiring-a-housemaid",
++			"https://zemenservice.com/blog",
++		]);
++	});
++
++	it("maps listing and category changes to service pages", async () => {
++		const listing = {
++			id: "s1",
++			serviceName: "Live-in housemaid",
++			categoryId: "cat-1",
++			subCategoryId: "sub-1",
++			status: true,
++			approved: true,
++			reviewCount: 1,
++		};
++		const approved = await urlsForDatabaseChange(
++			{ type: "UPDATE", table: "service", schema: "public", old_record: { ...listing, approved: false }, record: listing },
++			lookups,
++		);
++		expect(paths(approved)).toEqual(["/services/domestic-help", "/services/domestic-help/housemaid"]);
++		const reviewOnly = await urlsForDatabaseChange(
++			{ type: "UPDATE", table: "service", schema: "public", old_record: listing, record: { ...listing, reviewCount: 2 } },
++			lookups,
++		);
++		expect(paths(reviewOnly)).toEqual([]);
++
++		const renamed = await urlsForDatabaseChange(
++			{
++				type: "UPDATE",
++				table: "category",
++				schema: "public",
++				old_record: { id: "cat-1", categoryName: "Domestic Help", active: true },
++				record: { id: "cat-1", categoryName: "Home Help", active: true },
++			},
++			lookups,
++		);
++		expect(paths(renamed)).toEqual(
++			expect.arrayContaining([
++				"/services/home-help",
++				"/services/domestic-help",
++				"/services/home-help/housemaid",
++				"/services/domestic-help/housemaid",
++				"/services",
++			]),
++		);
++	});
++});
+-- 
+2.51.0
+

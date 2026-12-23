@@ -420,11 +420,8 @@ export default function CustomerBookingDetailPage() {
 		!booking.paymentCompleted && offerStatus === "accepted";
 	const isAwaitingOfferApproval =
 		!booking.paymentCompleted && offerStatus === "pending";
-	// Remaining balance only after work is submitted for approval.
-	const workDoneForRemaining =
-		status === "pending_approval" || status === "pending_extra_payment";
-	const isRemainingBalanceDue =
-		remainingDue > 0 && !booking.nextCycleDue && workDoneForRemaining;
+	// Item 10: customer can pay the remaining balance any time after initial payment.
+	const isRemainingBalanceDue = remainingDue > 0 && !booking.nextCycleDue;
 	const canCancel =
 		(status === "pending" || status === "accepted") &&
 		!isAwaitingCustomPricePayment;

@@ -265,6 +265,135 @@ export async function requestWithdrawal(params: {
 	return { ok: true, error: null, updatedPending: false };
 }
 
+/** Customer withdrawal request to Telebirr (item 14). Queue-only; admin pays out. */
+export async function requestCustomerWithdrawal(params: {
+	customerId: string;
+	amount: number;
+	phone: string;
+	holderName: string;
+	note?: string;
+}): Promise<{ ok: boolean; error: string | null }> {
+	if (!(params.amount > 0)) {
+		return { ok: false, error: "Enter a valid amount" };
+	}
+	const phone = params.phone.trim();
+	if (!phone) {
+		return { ok: false, error: "Enter your Telebirr phone number" };
+	}
+	const supabase = getSupabase();
+	const { data: customer, error: balErr } = await supabase
+		.from("customer")
+		.select("wallet_amount")
+		.eq("id", params.customerId)
+		.maybeSingle();
+	if (balErr) return { ok: false, error: balErr.message };
+	const balance = Number((customer as { wallet_amount?: unknown } | null)?.wallet_amount ?? 0) || 0;
+
+	const { data: recentRows, error: pendingErr } = await supabase
+		.from("withdrawal_history")
+		.select("amount, paymentStatus")
+		.eq("providerId", params.customerId)
+		.order("createdDate", { ascending: false })
+		.limit(20);
+	if (pendingErr) return { ok: false, error: pendingErr.message };
+	const pendingTotal = (recentRows ?? []).reduce((sum, row) => {
+		const r = row as { amount?: unknown; paymentStatus?: unknown };
+		return isPendingWithdrawalStatus(r.paymentStatus)
+			? sum + (Number(r.amount ?? 0) || 0)
+			: sum;
+	}, 0);
+	if (params.amount + pendingTotal > balance) {
+		return {
+			ok: false,
+			error: `Amount exceeds available wallet balance (${balance.toFixed(2)} ETB)`,
+		};
+	}
+
+	const { error } = await supabase.from("withdrawal_history").insert({
+		id: crypto.randomUUID(),
+		providerId: params.customerId,
+		amount: String(params.amount),
+		note: params.note?.trim() || null,
+		paymentStatus: "pending",
+		paymentMethodId: "telebirr",
+		holderName: params.holderName,
+		bankName: "Telebirr",
+		accountNumber: phone,
+		swiftCode: null,
+		createdDate: new Date().toISOString(),
+	});
+	if (error) return { ok: false, error: error.message };
+	return { ok: true, error: null };
+}
+
+/** Provider Telebirr payout. Debits the wallet through the server route. */
+export async function requestProviderTelebirrWithdrawal(params: {
+	amount: number;
+	phone: string;
+	note?: string;
+}): Promise<{
+	ok: boolean;
+	error: string | null;
+	balance?: number;
+	paymentOrderId?: string | null;
+}> {
+	if (isBackendMode()) {
+		try {
+			await apiFetch("/wallet/withdrawals", {
+				method: "POST",
+				auth: true,
+				body: {
+					amount: params.amount,
+					paymentMethodId: null,
+					note:
+						params.note?.trim() || `Telebirr payout to ${params.phone}`,
+				},
+			});
+			return { ok: true, error: null, paymentOrderId: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Payout failed",
+			};
+		}
+	}
+
+	try {
+		const { data } = await getSupabase().auth.getSession();
+		const token = data.session?.access_token;
+		if (!token) return { ok: false, error: "Please sign in again." };
+
+		const res = await fetch("/api/wallet/provider-withdraw-telebirr", {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${token}`,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify(params),
+		});
+		const json = (await res.json()) as {
+			ok?: boolean;
+			error?: string;
+			balance?: number;
+			paymentOrderId?: string | null;
+		};
+		if (!res.ok) {
+			return { ok: false, error: json.error ?? "Payout failed" };
+		}
+		return {
+			ok: true,
+			error: null,
+			balance: json.balance,
+			paymentOrderId: json.paymentOrderId ?? null,
+		};
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Payout failed",
+		};
+	}
+}
+
 /** Restore funds when admin rejected after deducting (debit row present). */
 export async function restorePrematureWithdrawalDeducts(): Promise<{
 	refunded: number;

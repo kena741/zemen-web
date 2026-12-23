@@ -39,12 +39,13 @@ import {
 	type AdminCommission,
 } from "@/services/provider/profileExtrasApi";
 import {
-	fetchProviderTierMax,
+	fetchProviderTierDetails,
 	fetchServicePostingTiers,
 	isUnlimitedTier,
 	purchasableServiceTiers,
 	type ServiceTier,
 } from "@/services/provider/tiersApi";
+import { formatDateTime } from "@/services/bookings/types";
 import { useAuth } from "@/store/useAuth";
 
 const SUPPORT_EMAIL = "support@zemenservice.com";
@@ -129,6 +130,7 @@ export default function ProviderProfilePage() {
 
 	const [tiers, setTiers] = useState<ServiceTier[]>([]);
 	const [tierMax, setTierMax] = useState(0);
+	const [tierPaidAt, setTierPaidAt] = useState<string | null>(null);
 	const [planLoading, setPlanLoading] = useState(true);
 	const [commission, setCommission] = useState<AdminCommission | null>(null);
 
@@ -139,13 +141,14 @@ export default function ProviderProfilePage() {
 		}
 		void (async () => {
 			setPlanLoading(true);
-			const [tierRes, max, commissionRes] = await Promise.all([
+			const [tierRes, tierDetails, commissionRes] = await Promise.all([
 				fetchServicePostingTiers(),
-				fetchProviderTierMax(providerId),
+				fetchProviderTierDetails(providerId),
 				fetchAdminCommission(),
 			]);
 			setTiers(tierRes.tiers);
-			setTierMax(max);
+			setTierMax(tierDetails.max);
+			setTierPaidAt(tierDetails.paidAt);
 			setCommission(commissionRes);
 			setPlanLoading(false);
 		})();
@@ -262,6 +265,18 @@ export default function ProviderProfilePage() {
 										<p className="mt-1 text-xs text-muted-foreground">
 											{planSubtitle}
 										</p>
+										{hasPlan ? (
+											<div className="mt-2 space-y-0.5 text-[11px] text-muted-foreground">
+												<p>
+													{t("providerPlanStarted")}:{" "}
+													{tierPaidAt ? formatDateTime(tierPaidAt) : "—"}
+												</p>
+												<p>
+													{t("providerPlanValidUntil")}:{" "}
+													{t("providerPlanNoExpiry")}
+												</p>
+											</div>
+										) : null}
 									</div>
 									<span
 										className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${

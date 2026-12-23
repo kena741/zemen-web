@@ -1,3 +1,5 @@
+import { authHref } from "@/lib/auth-links";
+
 const GUEST_KEY = "zemen_guest_browse";
 
 export function isGuestBrowse(): boolean {
@@ -29,6 +31,8 @@ export function isGuestAllowedPath(pathname: string | null): boolean {
 }
 
 export function loginPathForGuest(nextPath?: string | null): string {
-	if (!nextPath || nextPath === "/" || nextPath === "/service") return "/login";
-	return `/login?next=${encodeURIComponent(nextPath)}`;
+	return authHref("/login", {
+		mode: "service",
+		next: nextPath === "/service" ? null : nextPath,
+	});
 }

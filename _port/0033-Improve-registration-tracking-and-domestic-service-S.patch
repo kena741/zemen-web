@@ -1,0 +1,476 @@
+From 91fac7b94af972a2bc2d50f2a51d39c1a9d3d12a Mon Sep 17 00:00:00 2001
+From: Ketema Girma <ketemagirma15@gmail.com>
+Date: Sun, 20 Dec 2026 11:52:44 +0300
+Subject: [PATCH 33/35] Improve registration tracking and domestic service SEO
+
+---
+ app/compare/etalem-alternative/page.tsx    | 58 ++++++++++++++++++++++
+ app/forgot-password/page.tsx               |  5 +-
+ app/llms.txt/route.ts                      |  3 +-
+ app/login/page.tsx                         |  8 ++-
+ app/signup/page.tsx                        |  9 +++-
+ app/sitemap.ts                             |  1 +
+ app/verify-phone/page.tsx                  | 29 ++++++++---
+ components/marketing/seo-json-ld.tsx       |  3 +-
+ components/marketing/service-seo-pages.tsx | 19 ++++++-
+ docs/organic-search-growth.md              | 31 ++++++++++++
+ lib/seo-services.ts                        |  6 ++-
+ tests/unit/seo-structured-data.test.ts     | 24 +++++++++
+ 12 files changed, 178 insertions(+), 18 deletions(-)
+ create mode 100644 app/compare/etalem-alternative/page.tsx
+ create mode 100644 docs/organic-search-growth.md
+ create mode 100644 tests/unit/seo-structured-data.test.ts
+
+diff --git a/app/compare/etalem-alternative/page.tsx b/app/compare/etalem-alternative/page.tsx
+new file mode 100644
+index 0000000..fe2e3c2
+--- /dev/null
++++ b/app/compare/etalem-alternative/page.tsx
+@@ -0,0 +1,58 @@
++import type { Metadata } from "next";
++import Link from "next/link";
++
++import { MarketingShell } from "@/components/marketing/site-chrome";
++import { buildPageMetadata } from "@/lib/seo-services";
++
++export const metadata: Metadata = buildPageMetadata({
++	title: "Etalem Alternative in Addis Ababa: Compare Maid Services",
++	description: "Comparing Etalem and Zemen Service? Learn how their domestic help booking models differ and explore housemaids, cleaning, cooking and childcare in Addis Ababa.",
++	path: "/compare/etalem-alternative",
++});
++
++export default function EtalemAlternativePage() {
++	return (
++		<MarketingShell active="services">
++			<main className="bg-[#f7faf5] text-[#0f1a0c]">
++				<div className="mx-auto max-w-4xl px-4 py-14 sm:px-6 sm:py-20">
++					<p className="text-sm font-semibold uppercase tracking-wide text-primary">Compare home services in Addis Ababa</p>
++					<h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">Looking for an Etalem alternative?</h1>
++					<p className="mt-5 max-w-3xl text-lg leading-relaxed text-[#3d5240]">Zemen Service is an independent home services platform where you can explore provider listings for housemaids, cleaning, cooking and childcare in Addis Ababa. If you are considering Etalem, compare how each service works before deciding what fits your household.</p>
++					<p className="mt-4 text-sm text-[#52634c]">Zemen Service is not affiliated with Etalem or GoodayOn. Comparison checked 18 December 2026; offers and terms may change.</p>
++					<div className="mt-8 flex flex-wrap gap-3">
++						<Link href="/services/domestic-help/housemaid" className="rounded-full bg-primary px-6 py-3 font-semibold text-white">Explore housemaids</Link>
++						<a href="tel:8323" className="rounded-full border border-primary/30 px-6 py-3 font-semibold text-primary">Call 8323</a>
++					</div>
++					<section className="mt-14 grid gap-5 md:grid-cols-2" aria-label="How the services work">
++						<article className="rounded-2xl bg-white p-6 ring-1 ring-black/5">
++							<h2 className="text-2xl font-bold">Zemen Service</h2>
++							<p className="mt-3 leading-relaxed text-[#3d5240]">Browse domestic help listings, compare available providers and listing prices, and book through the website or app. Zemen also offers assistance by phone. Availability, tasks and rates depend on the listing.</p>
++							<p className="mt-4 text-sm text-[#3d5240]">Providers submit identity and service documents for review, and listings are reviewed before publication. Ask Zemen about the support and terms that apply to your booking.</p>
++						</article>
++						<article className="rounded-2xl bg-white p-6 ring-1 ring-black/5">
++							<h2 className="text-2xl font-bold">Etalem by GoodayOn</h2>
++							<p className="mt-3 leading-relaxed text-[#3d5240]">Etalem describes its offering as a managed service for cleaning, cooking and childcare. Its published service guide says its team handles matching, scheduling and payments and provides replacement support.</p>
++							<p className="mt-4 text-sm text-[#3d5240]">Check current availability, pricing, guarantees and terms directly with Etalem before booking.</p>
++							<a href="https://gooday.io/etalem/service-guide" target="_blank" rel="noopener noreferrer" className="mt-4 inline-block font-semibold text-primary underline underline-offset-4">Read Etalem’s official service guide</a>
++						</article>
++					</section>
++					<section className="mt-14">
++						<h2 className="text-2xl font-bold">Questions to ask before booking</h2>
++						<ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-[#3d5240]">
++							<li>Can I choose a provider, and what checks have been completed?</li>
++							<li>What tasks, hours, supplies and fees are included in the price?</li>
++							<li>Who handles scheduling, changes, cancellations and replacements?</li>
++							<li>What support or guarantee applies if there is a problem?</li>
++						</ul>
++					</section>
++					<section className="mt-14 border-t border-primary/10 pt-10">
++						<h2 className="text-2xl font-bold">Explore Zemen home services</h2>
++						<div className="mt-5 flex flex-wrap gap-3">
++							{[["Housemaids", "/services/domestic-help/housemaid"], ["Cleaning", "/services/domestic-help/cleaning-service"], ["Cooking", "/services/domestic-help/cooking-service"], ["Babysitting", "/services/domestic-help/babysitting"]].map(([label, href]) => <Link key={href} href={href} className="rounded-full bg-white px-4 py-2 font-medium text-primary ring-1 ring-primary/15 hover:underline">{label}</Link>)}
++						</div>
++					</section>
++				</div>
++			</main>
++		</MarketingShell>
++	);
++}
+diff --git a/app/forgot-password/page.tsx b/app/forgot-password/page.tsx
+index 88197ad..379c674 100644
+--- a/app/forgot-password/page.tsx
++++ b/app/forgot-password/page.tsx
+@@ -50,9 +50,8 @@ export default function ForgotPasswordPage() {
+ 
+ 		const raw = identifier.trim();
+ 		if (looksLikePhoneIdentifier(raw)) {
+-			router.push(
+-				`/verify-phone?mode=${mode}&reset=1&phone=${encodeURIComponent(raw)}`,
+-			);
++			window.sessionStorage.setItem("zemen_reset_phone", raw);
++			router.push(`/verify-phone?mode=${mode}&reset=1`);
+ 			return;
+ 		}
+ 
+diff --git a/app/llms.txt/route.ts b/app/llms.txt/route.ts
+index 504cbe0..d2f0891 100644
+--- a/app/llms.txt/route.ts
++++ b/app/llms.txt/route.ts
+@@ -46,10 +46,11 @@ export async function GET() {
+ - Verification: providers submit a Fayda National ID and the documents for each service they offer, which the ${BRAND_NAME} team reviews before they can take jobs. Childcare providers also complete a medical checkup. Listings are reviewed before they are published.
+ 
+ ## Main pages
+-- [Home](${base}/)
++- [Home](${base}/home)
+ - [About ${BRAND_NAME}](${base}/about)
+ - [All services](${base}/services)
+ - [Home services in Addis Ababa](${base}/locations/addis-ababa)
++- [Compare Zemen and Etalem](${base}/compare/etalem-alternative)
+ - [Become a provider](${base}/become-a-provider)
+ - [Blog](${base}/blog)
+ 
+diff --git a/app/login/page.tsx b/app/login/page.tsx
+index d2367f3..7006ce9 100644
+--- a/app/login/page.tsx
++++ b/app/login/page.tsx
+@@ -17,6 +17,7 @@ import {
+ 	InputGroupButton,
+ 	InputGroupInput,
+ } from "@/components/ui/input-group";
++import { trackEvent } from "@/lib/analytics";
+ import { BRAND_NAME, homePathForMode, type AppMode } from "@/lib/brand";
+ import { authHref, modeForNextPath, safeNextPath } from "@/lib/auth-links";
+ import { createLoginSchema } from "@/lib/auth-validation";
+@@ -98,12 +99,17 @@ function LoginForm() {
+ 			return;
+ 		}
+ 
++		trackEvent("login_attempt", { method: mode === "provider" ? "provider" : "customer" });
+ 		const success = await login(
+ 			validation.data.emailOrPhone,
+ 			validation.data.password,
+ 			mode,
+ 		);
+-		if (!success) return;
++		if (!success) {
++			trackEvent("login_failed", { method: mode === "provider" ? "provider" : "customer" });
++			return;
++		}
++		trackEvent("login", { method: mode === "provider" ? "provider" : "customer" });
+ 
+ 		try {
+ 			if (rememberMe) {
+diff --git a/app/signup/page.tsx b/app/signup/page.tsx
+index ab8fe5e..7c0083a 100644
+--- a/app/signup/page.tsx
++++ b/app/signup/page.tsx
+@@ -146,7 +146,9 @@ function SignupForm({ draft }: { draft: SignupDraft | null }) {
+ 		setError(null);
+ 		setPhoneTaken(false);
+ 		setShowAllValidation(true);
++		trackEvent("sign_up_submit", { method: mode === "provider" ? "provider" : "customer" });
+ 		if (!validation.success) {
++			trackEvent("sign_up_error", { method: mode === "provider" ? "provider" : "customer", reason: "validation" });
+ 			const invalid = new Set(validation.error.issues.map((issue) => issue.path[0]));
+ 			const first = FIELD_ORDER.find((field) => invalid.has(field));
+ 			if (first) document.getElementById(first)?.focus();
+@@ -169,6 +171,7 @@ function SignupForm({ draft }: { draft: SignupDraft | null }) {
+ 					return;
+ 				}
+ 				if (check.taken) {
++					trackEvent("sign_up_error", { method: "customer", reason: "phone_taken" });
+ 					setPhoneTaken(true);
+ 					return;
+ 				}
+@@ -185,7 +188,7 @@ function SignupForm({ draft }: { draft: SignupDraft | null }) {
+ 				next: nextPath,
+ 			});
+ 			router.push(
+-				`/verify-phone?mode=service&signup=1&phone=${encodeURIComponent(validatedPhone)}`,
++				"/verify-phone?mode=service&signup=1",
+ 			);
+ 			return;
+ 		}
+@@ -198,7 +201,8 @@ function SignupForm({ draft }: { draft: SignupDraft | null }) {
+ 				return;
+ 			}
+ 			if (phoneCheck.taken) {
+-				setPhoneTaken(true);
++				trackEvent("sign_up_error", { method: "provider", reason: "phone_taken" });
++					setPhoneTaken(true);
+ 				return;
+ 			}
+ 			const result = await signUpProvider({
+@@ -210,6 +214,7 @@ function SignupForm({ draft }: { draft: SignupDraft | null }) {
+ 				signupSource,
+ 			});
+ 			if (!result.userId) {
++				trackEvent("sign_up_error", { method: "provider", reason: "account_creation" });
+ 				setError(result.error);
+ 				return;
+ 			}
+diff --git a/app/sitemap.ts b/app/sitemap.ts
+index cce026b..955d5ef 100644
+--- a/app/sitemap.ts
++++ b/app/sitemap.ts
+@@ -76,6 +76,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+ 		entry(`${base}/services`, latestListing, "weekly", 0.9),
+ 		entry(`${base}/locations/addis-ababa`, latestListing, "weekly", 0.8),
+ 		entry(`${base}/about`, undefined, "monthly", 0.8),
++		entry(`${base}/compare/etalem-alternative`, undefined, "monthly", 0.6),
+ 		entry(`${base}/blog`, latestPost, "weekly", 0.75),
+ 		entry(`${base}/become-a-provider`, undefined, "monthly", 0.6),
+ 		entry(`${base}/legal/privacy`, undefined, "yearly", 0.3),
+diff --git a/app/verify-phone/page.tsx b/app/verify-phone/page.tsx
+index 75172cb..1c5d56c 100644
+--- a/app/verify-phone/page.tsx
++++ b/app/verify-phone/page.tsx
+@@ -2,7 +2,7 @@
+ 
+ import Link from "next/link";
+ import { useRouter, useSearchParams } from "next/navigation";
+-import { Suspense, useEffect, useRef, useState } from "react";
++import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+ import { EyeIcon, EyeOffIcon, Loader2Icon } from "lucide-react";
+ 
+ import { AuthShell } from "@/components/auth/auth-shell";
+@@ -41,6 +41,14 @@ import { useAuth } from "@/store/useAuth";
+ 
+ const CODE_LENGTH = 6;
+ const RESEND_SECONDS = 60;
++const noSubscribe = () => () => {};
++
++function readVerificationPhone(isSignup: boolean, isReset: boolean): string {
++	try {
++		return isSignup ? (parseSignupDraft(readRawSignupDraft())?.phone ?? "") :
++			isReset ? (window.sessionStorage.getItem("zemen_reset_phone") ?? "") : "";
++	} catch { return ""; }
++}
+ 
+ function readSignupDraft(phoneFromQuery: string): SignupDraft | null {
+ 	const draft = parseSignupDraft(readRawSignupDraft());
+@@ -56,10 +64,7 @@ function VerifyPhoneForm() {
+ 	const mode = (search.get("mode") === "provider" ? "provider" : "service") as AppMode;
+ 	const isSignup = search.get("signup") === "1";
+ 	const isReset = search.get("reset") === "1";
+-	const phone = search.get("phone") ?? "";
+-	const firstName = search.get("firstName") ?? "";
+-	const lastName = search.get("lastName") ?? "";
+-	const password = search.get("password") ?? "";
++	const phone = useSyncExternalStore(noSubscribe, () => readVerificationPhone(isSignup, isReset), () => "");
+ 
+ 	const [verificationId, setVerificationId] = useState<string | null>(null);
+ 	const [code, setCode] = useState("");
+@@ -117,6 +122,7 @@ function VerifyPhoneForm() {
+ 		const result = await sendPhoneOtp(phone);
+ 		setBusy(false);
+ 		if (!result.success) {
++			if (isSignup) trackEvent("sign_up_error", { method: "customer", reason: "code_send" });
+ 			setError(result.error ?? t("commonError"));
+ 			return;
+ 		}
+@@ -124,6 +130,7 @@ function VerifyPhoneForm() {
+ 		setCode("");
+ 		setVerificationId(result.verificationId ?? null);
+ 		setResendIn(RESEND_SECONDS);
++		if (isSignup) trackEvent("sign_up_code_sent", { method: "customer" });
+ 	}
+ 
+ 	useEffect(() => {
+@@ -154,6 +161,7 @@ function VerifyPhoneForm() {
+ 			const result = await sendPhoneOtp(phone);
+ 			setBusy(false);
+ 			if (!result.success) {
++				if (isSignup) trackEvent("sign_up_error", { method: "customer", reason: "code_send" });
+ 				// Keep autoSendStarted true — never loop on failure; user can tap Send.
+ 				setError(result.error ?? t("commonError"));
+ 				return;
+@@ -186,11 +194,13 @@ function VerifyPhoneForm() {
+ 		if (acceptedCode.current !== enteredCode) {
+ 			const verified = await verifyPhoneOtp(phone, enteredCode, verificationId);
+ 			if (!verified.success) {
++				if (isSignup) trackEvent("sign_up_error", { method: "customer", reason: "code_verify" });
+ 				setBusy(false);
+ 				setError(verified.error ?? t("invalidCode"));
+ 				return;
+ 			}
+ 			acceptedCode.current = enteredCode;
++			if (isSignup) trackEvent("sign_up_code_verified", { method: "customer" });
+ 		}
+ 
+ 		if (isReset) {
+@@ -216,15 +226,16 @@ function VerifyPhoneForm() {
+ 				setError(result.error);
+ 				return;
+ 			}
++			window.sessionStorage.removeItem("zemen_reset_phone");
+ 			router.replace("/login");
+ 			return;
+ 		}
+ 
+ 		if (isSignup) {
+ 			const draft = readSignupDraft(phone);
+-			const signupFirst = draft?.firstName || firstName;
+-			const signupLast = draft?.lastName || lastName;
+-			const signupPassword = draft?.password || password;
++			const signupFirst = draft?.firstName;
++			const signupLast = draft?.lastName;
++			const signupPassword = draft?.password;
+ 			const signupEmail = draft?.email?.trim() || "";
+ 			if (!signupFirst || !signupLast || !signupPassword) {
+ 				setBusy(false);
+@@ -241,6 +252,7 @@ function VerifyPhoneForm() {
+ 				signupSource: draft?.signupSource,
+ 			});
+ 			if (!signup.userId) {
++				trackEvent("sign_up_error", { method: "customer", reason: "account_creation" });
+ 				setBusy(false);
+ 				setError(signup.error);
+ 				return;
+@@ -273,6 +285,7 @@ function VerifyPhoneForm() {
+ 
+ 	return (
+ 		<AuthShell title={t("otpTitle")}>
++			{!phone ? <Alert variant="destructive" className="mt-6"><AlertDescription>{t("signupDraftMissing")} <Link className="underline" href={isReset ? "/forgot-password" : "/signup"}>{isReset ? t("forgotPassword") : t("createAccount")}</Link></AlertDescription></Alert> : null}
+ 			{error ? (
+ 				<Alert variant="destructive" className="mt-6">
+ 					<AlertDescription>{error}</AlertDescription>
+diff --git a/components/marketing/seo-json-ld.tsx b/components/marketing/seo-json-ld.tsx
+index add18e5..1f85582 100644
+--- a/components/marketing/seo-json-ld.tsx
++++ b/components/marketing/seo-json-ld.tsx
+@@ -1,4 +1,5 @@
+ import { BRAND_NAME } from "@/lib/brand";
++import { blogLanguage } from "@/lib/blog-taxonomy";
+ import { OFFICE, WHATSAPP_PHONE } from "@/lib/marketing";
+ import { getMetadataBaseUrl, SEO_DESCRIPTION, SEO_GEO } from "@/lib/seo";
+ 
+@@ -139,7 +140,7 @@ export function blogPostingJsonLd(post: {
+ 		mainEntityOfPage: url,
+ 		datePublished: post.publishedAt ?? undefined,
+ 		dateModified: post.updatedAt,
+-		inLanguage: "en",
++		inLanguage: blogLanguage(post),
+ 		author: post.authorName
+ 			? { "@type": "Person", name: post.authorName }
+ 			: { "@id": `${base}/#organization` },
+diff --git a/components/marketing/service-seo-pages.tsx b/components/marketing/service-seo-pages.tsx
+index 4a13ab1..277017e 100644
+--- a/components/marketing/service-seo-pages.tsx
++++ b/components/marketing/service-seo-pages.tsx
+@@ -824,6 +824,16 @@ export function ServiceSubCategoryView({
+ 				</section>
+ 			) : null}
+ 
++			{category.slug === "domestic-help" && ["housemaid", "cleaning-service", "cooking-service", "babysitting"].includes(subcategory.slug) ? (
++				<section className="border-t border-primary/8 bg-white py-10">
++					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
++						<h2 className="text-xl font-bold">Comparing home service options?</h2>
++						<p className="mt-3 text-sm leading-relaxed text-[#3d5240]">See how Zemen Service and Etalem describe their different booking models.</p>
++						<Link href="/compare/etalem-alternative" className="mt-3 inline-block font-semibold text-primary underline underline-offset-4">Compare Zemen Service and Etalem</Link>
++					</div>
++				</section>
++			) : null}
++
+ 			{relatedSubs.length > 0 ? (
+ 				<section className="border-t border-primary/8 bg-[#eef5ea] py-12 sm:py-14">
+ 					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+@@ -891,7 +901,6 @@ export function LocationAddisView({
+ 			<JsonLd
+ 				data={breadcrumbJsonLd([
+ 					{ name: "Home", path: "/home" },
+-					{ name: "Locations", path: "/locations/addis-ababa" },
+ 					{ name: "Addis Ababa", path: "/locations/addis-ababa" },
+ 				])}
+ 			/>
+@@ -915,6 +924,14 @@ export function LocationAddisView({
+ 				</div>
+ 			</section>
+ 
++			<section className="border-t border-primary/8 bg-white py-10">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
++					<h2 className="text-2xl font-bold">Find help in your part of Addis Ababa</h2>
++					<p className="mt-4 max-w-3xl text-[15px] leading-relaxed text-[#3d5240]">Looking for help in Bole, Yeka, Kirkos, Arada, Nifas Silk-Lafto, Akaki Kality or Lemi Kura? Availability depends on the provider, service and schedule. Share your exact location when booking, or call {SHORT_CODE} to check.</p>
++					<p className="mt-4 text-sm"><Link href="/services/domestic-help/housemaid" className="font-semibold text-primary underline underline-offset-4">Explore housemaid services</Link>{" · "}<Link href="/services/domestic-help/cleaning-service" className="font-semibold text-primary underline underline-offset-4">Explore cleaning services</Link></p>
++				</div>
++			</section>
++
+ 			<section id="categories" className="scroll-mt-20 bg-white py-12 sm:py-14">
+ 				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+diff --git a/docs/organic-search-growth.md b/docs/organic-search-growth.md
+new file mode 100644
+index 0000000..120b851
+--- /dev/null
++++ b/docs/organic-search-growth.md
+@@ -0,0 +1,31 @@
++# Organic search growth: domestic help in Addis Ababa
++
++Baseline: Search Console query report, 20 November–17 December 2026. “house maid in addis ababa” had 30 impressions, 5 clicks and average position 2.7; “house maid in addis ababa salary” had 17 impressions, 3 clicks and position 6.88; “cleaning service addis ababa” had 76 impressions, 2 clicks and position 9.04. Small samples and query-level averages are directional, not proof of causation. Recheck current dates and device/country segmentation before prioritizing.
++
++## Competitive observations
++
++Etalem describes a managed cleaning, cooking and childcare service, with screening, scheduling, replacement support and a dedicated contact. Its service guide explains the steps and terms, and related pages link to individual service categories. Source: https://gooday.io/etalem and https://gooday.io/etalem/service-guide (reviewed 18 December 2026). Zemen already has server-rendered service pages, public listings, provider-check details, FAQs, structured data, a sitemap and local page. Zemen's opportunity is to explain actual provider choice, listing-specific prices and how to book, without asserting that it offers the same managed service or claiming an unverified advantage. The competitor's complete structured-data and field performance were not measured in this audit.
++
++## Priorities and measurement
++
++1. Use Search Console page/query reports to identify the actual landing URLs for the queries above; compare Ethiopia mobile and desktop, and monitor clicks, impressions and CTR over comparable periods. Inspect indexed canonical and rendered content for `/home`, `/`, the housemaid page and the comparison page. Do not assume GA landing-page counts represent organic traffic.
++2. Improve the housemaid page around cost factors, duties, schedules, screening and the booking decision. Confirm any real rates and dates with operations before publishing numbers. Treat a salary guide as a separate editorial project only if reliable, current evidence and a distinct purpose justify it.
++3. Improve the cleaning page if query-to-page data confirms it ranks for the low-CTR query. Test clearer snippets and useful service details; do not infer an SEO defect from a few clicks. Review relevant inquiries and completed bookings, using privacy-safe signup and booking events.
++4. Publish and maintain the independently labelled Etalem comparison. Verify competitor claims against its official pages periodically and date updates. No guarantee is made that a comparison page will outrank a brand's own site.
++5. In Search Console inspect sitemap, indexing and canonical selection; investigate duplicate titles by URL and historical deployment. Preserve existing redirects and noindex logic unless a specific issue is verified. Check Google Business Profile for correct office details, hours, category, service area and booking link; do not invent locations or opening hours.
++6. Test mobile PageSpeed Insights and Search Console Core Web Vitals using field data, then prioritize measured LCP, INP or CLS regressions on the actual landing pages. The home hero is already server rendered and preloaded; avoid speculative changes to it. Test on realistic mobile devices and connections.
++
++## Language and locations
++
++Marketing pages currently lack separate complete, indexable English and Amharic equivalents. Do not add `hreflang` between the same URL or to partial translations. If full translated pages are created, assign stable unique URLs, self-canonicals and reciprocal `en`/`am` alternates, verify both render the appropriate language, link them visibly, and add both to the sitemap. The Amharic section on the housemaid page is a partial translation, not a separate alternate. For neighborhoods, check actual provider coverage before making availability claims. Use the Addis Ababa location page to answer local questions; avoid near-identical neighborhood doorway pages.
++
++## Authority and AI discovery
++
++- Claim or maintain accurate profiles on legitimate Ethiopian directories and relevant local business associations. Keep name, address, phone, site and service details consistent; remove duplicates.
++- Pursue genuine editorial partnerships with Ethiopian relocation guides, apartment communities and local publications. Offer original expertise or verified local data; do not buy links or exchange links solely to manipulate rankings.
++- Ask customers for honest reviews after real completed services without incentives contingent on sentiment; respond to feedback and follow the platform's review rules. Never fabricate ratings or add review schema without eligible first-party data.
++- Publish useful, original answers about hiring, screening, responsibilities and cost factors, with named sources and dates where appropriate. Use clear headings and crawlable HTML, keep structured data aligned with visible facts, and measure referral traffic where possible. `llms.txt` is an optional convenience, not a guarantee of inclusion in any AI product.
++
++## Release verification
++
++Deploy to a preview environment. Check HTML source and canonical/robots, sitemap inclusion, breadcrumbs and structured data with Google's Rich Results Test and Schema Markup Validator; verify mobile rendering and navigation. After production deployment request indexing for changed URLs where appropriate, then monitor Search Console for errors and trends. Track leads and completed bookings, not just rankings. Review comparisons quarterly or when offers change.
+diff --git a/lib/seo-services.ts b/lib/seo-services.ts
+index 5bf879d..2891b28 100644
+--- a/lib/seo-services.ts
++++ b/lib/seo-services.ts
+@@ -871,7 +871,11 @@ const CATEGORY_COPY: Record<string, CategorySeoCopy> = {
+ 			"Live-in arrangements unless the listing offers them",
+ 		],
+ 		pricingNote:
+-			"Compare listing prices for daily or hourly housemaid support, then confirm scope when you book.",
++			"Housemaid costs depend on the provider, schedule, duties and whether the arrangement is live-in. Compare current listing prices and confirm whether the amount is hourly, daily or monthly, as well as any additional fees, before booking.",
++		amharic: {
++			heading: "የቤት ሰራተኛ በአዲስ አበባ",
++			body: "በዘመን ሰርቪስ የቤት ሰራተኞችን አገልግሎትና ዋጋ ማወዳደር እና በድረ ገጽ፣ በመተግበሪያ ወይም በ8323 መደወል ይችላሉ። የአገልግሎት መገኘት እንደ አካባቢና አቅራቢው ይለያያል።",
++		},
+ 		keywords: [
+ 			"maid agency near me",
+ 			"maid agency Addis Ababa",
+diff --git a/tests/unit/seo-structured-data.test.ts b/tests/unit/seo-structured-data.test.ts
+new file mode 100644
+index 0000000..0f39818
+--- /dev/null
++++ b/tests/unit/seo-structured-data.test.ts
+@@ -0,0 +1,24 @@
++import { describe, expect, it } from "vitest";
++import { blogPostingJsonLd, breadcrumbJsonLd, serializeJsonLd } from "@/components/marketing/seo-json-ld";
++
++const post = {
++	slug: "sample",
++	excerpt: null,
++	coverImage: null,
++	authorName: null,
++	publishedAt: null,
++	updatedAt: "2026-12-18T00:00:00Z",
++};
++
++describe("structured data", () => {
++	it("uses the article language for English and Amharic titles", () => {
++		expect(blogPostingJsonLd({ ...post, title: "Hiring a housemaid" }).inLanguage).toBe("en");
++		expect(blogPostingJsonLd({ ...post, title: "የቤት ሰራተኛ" }).inLanguage).toBe("am");
++	});
++	it("escapes script-breaking text and builds distinct breadcrumb URLs", () => {
++		expect(serializeJsonLd({ title: "</script>" })).not.toContain("</script>");
++		const crumbs = breadcrumbJsonLd([{ name: "Home", path: "/home" }, { name: "Addis Ababa", path: "/locations/addis-ababa" }]);
++		const items = crumbs.itemListElement as { item: string }[];
++		expect(items[0].item).not.toBe(items[1].item);
++	});
++});
+-- 
+2.51.0
+

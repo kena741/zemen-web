@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
 	BellIcon,
 	ChevronRightIcon,
+	ClipboardListIcon,
 	HeartIcon,
 	HistoryIcon,
 	KeyRoundIcon,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { LocaleThemeToggle } from "@/components/app/locale-theme-toggle";
+import { RecurringBadge } from "@/components/recurring/recurring-badge";
 import { NotificationPermissionControl } from "@/components/push/notification-permission-control";
 import {
 	AlertDialog,
@@ -36,8 +38,9 @@ import { clearGuestBrowse } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { deleteCustomerAccount } from "@/services/auth";
-import { formatAmount } from "@/services/bookings/types";
+import { formatAmount, formatDateTime } from "@/services/bookings/types";
 import { useAuth } from "@/store/useAuth";
+import { useCachedBookings } from "@/store/useCustomerCache";
 
 function MenuLink({
 	href,
@@ -53,7 +56,7 @@ function MenuLink({
 	return (
 		<Link
 			href={href}
-			className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/40"
+			className="flex min-h-12 items-center gap-3 px-4 py-3.5 transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-muted/40 active:bg-muted/70"
 		>
 			<Icon className="size-[22px] shrink-0 text-foreground" />
 			<span className="min-w-0 flex-1 text-sm">{label}</span>
@@ -71,6 +74,28 @@ export default function CustomerProfilePage() {
 	const [deleteError, setDeleteError] = useState<string | null>(null);
 	const customer = user?.customer;
 	const wallet = customer?.walletAmount ?? "0";
+	const { data: bookings, loading: bookingsLoading } = useCachedBookings(
+		user?.id ?? "",
+	);
+	const subscriptions = useMemo(() => {
+		return bookings
+			.filter((b) => {
+				const status = (b.status ?? "").trim().toLowerCase();
+				if (status === "rejected" || status === "cancelled" || status === "canceled") {
+					return false;
+				}
+				return (
+					b.service?.pricingType === "RECURRING" ||
+					Boolean(b.currentPeriodEnd || b.nextCycleDue)
+				);
+			})
+			.sort(
+				(a, b) =>
+					Number(b.nextCycleDue) - Number(a.nextCycleDue) ||
+					(a.currentPeriodEnd ?? "").localeCompare(b.currentPeriodEnd ?? ""),
+			)
+			.slice(0, 5);
+	}, [bookings]);
 
 	function onLogout() {
 		clearGuestBrowse();
@@ -113,7 +138,7 @@ export default function CustomerProfilePage() {
 					{t("guestProfileBody")}
 				</p>
 				<Link
-					href="/login"
+					href="/login?mode=service"
 					className={cn(buttonVariants(), "mt-8 w-full")}
 				>
 					{t("guestSignInCta")}
@@ -172,6 +197,12 @@ export default function CustomerProfilePage() {
 					/>
 					<div className="mx-4 border-t border-border/60" />
 					<MenuLink
+						href="/service/requests"
+						icon={ClipboardListIcon}
+						label={t("requestsTitle")}
+					/>
+					<div className="mx-4 border-t border-border/60" />
+					<MenuLink
 						href="/service/addresses"
 						icon={MapPinIcon}
 						label={t("profileAddresses")}
@@ -188,6 +219,53 @@ export default function CustomerProfilePage() {
 						icon={TagIcon}
 						label={t("profileOffers")}
 					/>
+				</div>
+			</section>
+
+			<section className="mt-6">
+				<h2 className="mb-3 text-sm font-semibold">
+					{t("profileSubscriptions")}
+				</h2>
+				<div className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5">
+					{bookingsLoading && subscriptions.length === 0 ? (
+						<p className="px-4 py-6 text-center text-sm text-muted-foreground">
+							{t("commonLoading")}
+						</p>
+					) : subscriptions.length === 0 ? (
+						<p className="px-4 py-6 text-center text-sm text-muted-foreground">
+							{t("profileSubscriptionsEmpty")}
+						</p>
+					) : (
+						subscriptions.map((b, i) => (
+							<div key={b.id}>
+								{i > 0 ? (
+									<div className="mx-4 border-t border-border/60" />
+								) : null}
+								<MenuLink
+									href={`/service/bookings/${b.id}`}
+									icon={ClipboardListIcon}
+									label={
+										b.service?.serviceName ||
+										t("profileSubscriptionService")
+									}
+									trailing={
+										<div className="mr-1 flex flex-col items-end gap-1 text-right">
+											<RecurringBadge
+												interval={b.service?.billingInterval}
+												count={b.service?.billingIntervalCount}
+											/>
+											<span className="text-[11px] text-muted-foreground">
+												{t("profileSubscriptionNextPayment")}:{" "}
+												{b.nextCycleDue
+													? t("profileSubscriptionDueNow")
+													: formatDateTime(b.currentPeriodEnd)}
+											</span>
+										</div>
+									}
+								/>
+							</div>
+						))
+					)}
 				</div>
 			</section>
 
