@@ -35,7 +35,7 @@ function showBottomNav(pathname: string | null, tabs: ServiceTabItem[]) {
 }
 
 /** Guests are sent to sign in for tabs that need an account. */
-const GUEST_LOGIN_TABS = new Set(["bookings", "messages"]);
+const GUEST_LOGIN_TABS = new Set(["requests", "bookings", "messages"]);
 
 export function ServiceAppLayout({
 	children,

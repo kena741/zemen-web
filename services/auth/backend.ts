@@ -25,7 +25,6 @@ import {
 export { friendlyLoginError } from "./supabase";
 
 type LoginBody = {
-	identifier?: string;
 	email?: string;
 	phone?: string;
 	password: string;
@@ -187,9 +186,9 @@ export async function phoneAlreadyRegistered(
 function resolveIdentifier(identifier: string): Omit<LoginBody, "password"> {
 	const raw = identifier.trim();
 	if (looksLikePhoneIdentifier(raw)) {
-		return { phone: raw, identifier: raw };
+		return { phone: raw };
 	}
-	return { email: raw.toLowerCase(), identifier: raw };
+	return { email: raw.toLowerCase() };
 }
 
 export async function loginWithEmailOrPhone(params: {
@@ -267,8 +266,10 @@ export async function restoreSession(
 					{ method: "POST", auth: true },
 				);
 				applySession(normalizeSession(raw));
-			} catch {
-				/* continue with existing access token */
+			} catch (e) {
+				if (!(e instanceof ApiError) || ![404, 405].includes(e.status)) {
+					throw e;
+				}
 			}
 		}
 
@@ -287,8 +288,8 @@ export async function restoreSession(
 		}
 		return built;
 	} catch (e) {
-		clearSession();
 		if (e instanceof ApiError && e.status === 401) {
+			clearSession();
 			return { user: null, error: null };
 		}
 		const { friendlyLoginError } = await import("./supabase");

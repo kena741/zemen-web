@@ -37,6 +37,10 @@ export function useAuth() {
 		[dispatch],
 	);
 
+	const clearError = useCallback(() => {
+		dispatch(clearAuthError());
+	}, [dispatch]);
+
 	const login = useCallback(
 		async (
 			identifier: string,
@@ -61,6 +65,21 @@ export function useAuth() {
 		router.push("/login");
 	}, [dispatch, router]);
 
+	const switchAccount = useCallback(
+		async (nextMode: AppMode) => {
+			if (nextMode === mode) return;
+			await dispatch(logoutUser()).unwrap();
+			try {
+				window.localStorage.removeItem("zemen_remember_login");
+			} catch (error) {
+				console.error("Could not clear remembered login before account switch", error);
+			}
+			dispatch(setAppMode(nextMode));
+			router.replace("/login");
+		},
+		[dispatch, mode, router],
+	);
+
 	const homePath = homePathForMode(user?.mode ?? mode);
 
 	return {
@@ -68,8 +87,10 @@ export function useAuth() {
 		mode,
 		modeLabel: APP_MODE_LABEL[mode],
 		setMode,
+		clearError,
 		login,
 		logout,
+		switchAccount,
 		loading,
 		loginPending,
 		error,

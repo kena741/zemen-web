@@ -27,6 +27,7 @@ import type {
 	ProviderService,
 	ServiceCategory,
 } from "@/services/services/types";
+import type { Coordinates } from "@/lib/geo";
 import { fetchCustomerAddresses } from "@/services/customer/addressesApi";
 import { fetchWalletTransactions } from "@/services/wallet/walletApi";
 import type { WalletTransaction } from "@/services/wallet/types";
@@ -57,6 +58,7 @@ export type AddressItem = {
 	label: string;
 	full: string;
 	isDefault: boolean;
+	location: Coordinates | null;
 };
 
 export type WalletCacheData = {
@@ -363,6 +365,7 @@ export const loadAddresses = createAsyncThunk(
 				label: a.addressAs ?? a.name ?? "Address",
 				full: parts.join(", ") || a.addressAs || "Saved address",
 				isDefault: a.isDefault === true,
+				location: a.location ?? null,
 			};
 		});
 	},

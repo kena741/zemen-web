@@ -2,7 +2,14 @@
 
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeftIcon, ImageIcon } from "lucide-react";
+import {
+	ArrowLeftIcon,
+	CalendarDaysIcon,
+	ImageIcon,
+	MailIcon,
+	PhoneIcon,
+	UserIcon,
+} from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AppLoading } from "@/components/ui/app-loading";
@@ -68,11 +75,11 @@ export default function ProviderOfferDetailPage() {
 	}
 
 	return (
-		<div className="mx-auto max-w-2xl">
+		<div className="mx-auto max-w-3xl">
 			<Button
 				variant="ghost"
 				size="sm"
-				className="-ml-2 mb-3 gap-1.5"
+				className="-ml-2 mb-4 h-9 gap-1.5 rounded-full px-3 text-muted-foreground hover:text-foreground"
 				onClick={() => router.push("/provider/offers")}
 			>
 				<ArrowLeftIcon className="size-4" />
@@ -88,15 +95,12 @@ export default function ProviderOfferDetailPage() {
 			) : (
 				<>
 					<div className="flex flex-wrap items-start justify-between gap-3">
-						<div>
-							<p className="admin-eyebrow">{t("offerDetailTitle")}</p>
-							<h1 className="admin-page-title mt-1">
-								{offer.serviceName || t("providerServiceOffer")}
-							</h1>
-						</div>
+						<h1 className="min-w-0 flex-1 break-words text-2xl font-semibold tracking-tight text-foreground">
+							{t("offerDetailTitle")}
+						</h1>
 						<span
 							className={cn(
-								"mt-1 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium capitalize",
+								"shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold capitalize",
 								statusClass(offer.status),
 							)}
 						>
@@ -110,104 +114,125 @@ export default function ProviderOfferDetailPage() {
 						</Alert>
 					) : null}
 
-					<div className="mt-6 overflow-hidden rounded-xl border border-border bg-white">
-						<div className="aspect-[16/9] bg-muted">
-							{offer.serviceImage ? (
-								// eslint-disable-next-line @next/next/no-img-element
-								<img
-									src={offer.serviceImage}
-									alt=""
-									className="size-full object-cover"
-								/>
-							) : (
-								<div className="flex size-full items-center justify-center text-muted-foreground">
-									<ImageIcon className="size-10 opacity-40" />
+					<div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,0.72fr)]">
+						<div className="min-w-0 space-y-4">
+							<section className="overflow-hidden rounded-2xl border border-border/70 bg-white">
+								<div className="flex min-w-0 items-center gap-3 p-4">
+									<div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#f2f5ef] text-primary">
+										{offer.serviceImage ? (
+											// eslint-disable-next-line @next/next/no-img-element
+											<img
+												src={offer.serviceImage}
+												alt=""
+												className="size-full object-cover"
+											/>
+										) : (
+											<ImageIcon className="size-6 opacity-60" aria-hidden />
+										)}
+									</div>
+									<h2 className="min-w-0 flex-1 break-words text-base font-semibold leading-snug">
+										{offer.serviceName || t("providerServiceOffer")}
+									</h2>
 								</div>
-							)}
-						</div>
-						<dl className="px-4">
-							<div className="border-b border-border py-3">
-								<p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-									{t("offerCustomerInfo")}
-								</p>
-								<div className="mt-2 space-y-1.5">
-									<div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-										<dt className="text-sm text-muted-foreground">
-											{t("customer")}
+								<dl
+									className={cn(
+										"grid border-t border-border/70",
+										offer.createdAt
+											? "grid-cols-1 sm:grid-cols-2"
+											: "grid-cols-1",
+									)}
+								>
+									<div className="min-w-0 p-4">
+										<dt className="text-xs text-muted-foreground">
+											{t("bookingAmount")}
 										</dt>
-										<dd className="text-sm font-medium">
-											{offer.customerName || t("customer")}
+										<dd className="mt-1 break-words text-lg font-semibold tabular-nums text-primary">
+											{formatOfferPrice(offer.offeredPrice)}
 										</dd>
 									</div>
+									{offer.createdAt ? (
+										<div className="min-w-0 border-t border-border/70 p-4 sm:border-l sm:border-t-0">
+											<dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+												<CalendarDaysIcon
+													className="size-3.5 shrink-0"
+													aria-hidden
+												/>
+												{t("offerBookedFor")}
+											</dt>
+											<dd className="mt-1 text-sm font-medium">
+												{formatDateTime(offer.createdAt)}
+											</dd>
+										</div>
+									) : null}
+								</dl>
+							</section>
+
+							{offer.serviceDescription ? (
+								<section className="rounded-2xl border border-border/70 bg-white p-4">
+									<h2 className="text-sm font-semibold">
+										{t("offerDescription")}
+									</h2>
+									<p className="mt-2 break-words text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
+										{offer.serviceDescription}
+									</p>
+								</section>
+							) : null}
+
+							{offer.message ? (
+								<section className="rounded-2xl border border-border/70 bg-white p-4">
+									<h2 className="text-sm font-semibold">{t("offerMessage")}</h2>
+									<p className="mt-2 break-words text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
+										{offer.message}
+									</p>
+								</section>
+							) : null}
+						</div>
+
+						<section className="h-fit rounded-2xl border border-border/70 bg-white p-4">
+							<h2 className="text-sm font-semibold">{t("offerCustomerInfo")}</h2>
+							<div className="mt-4 flex items-center gap-3">
+								<span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+									<UserIcon className="size-5" aria-hidden />
+								</span>
+								<p className="min-w-0 break-words text-sm font-semibold">
+									{offer.customerName || t("customer")}
+								</p>
+							</div>
+							{offer.customerPhone || offer.customerEmail ? (
+								<dl className="mt-4 space-y-3 border-t border-border/70 pt-3">
 									{offer.customerPhone ? (
-										<div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-											<dt className="text-sm text-muted-foreground">
+										<div>
+											<dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+												<PhoneIcon className="size-3.5" aria-hidden />
 												{t("phone")}
 											</dt>
-											<dd className="text-sm font-medium tabular-nums">
+											<dd className="mt-1 break-words text-sm font-medium tabular-nums">
 												{offer.customerPhone}
 											</dd>
 										</div>
 									) : null}
 									{offer.customerEmail ? (
-										<div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-											<dt className="text-sm text-muted-foreground">
+										<div>
+											<dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+												<MailIcon className="size-3.5" aria-hidden />
 												{t("email")}
 											</dt>
-											<dd className="text-sm font-medium break-all">
+											<dd className="mt-1 break-all text-sm font-medium">
 												{offer.customerEmail}
 											</dd>
 										</div>
 									) : null}
-								</div>
-							</div>
-							<div className="flex flex-col gap-0.5 border-b border-border py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-								<dt className="text-sm text-muted-foreground">
-									{t("bookingAmount")}
-								</dt>
-								<dd className="text-sm font-semibold text-primary">
-									{formatOfferPrice(offer.offeredPrice)}
-								</dd>
-							</div>
-							{offer.createdAt ? (
-								<div className="flex flex-col gap-0.5 border-b border-border py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-									<dt className="text-sm text-muted-foreground">
-										{t("offerBookedFor")}
-									</dt>
-									<dd className="text-sm font-medium">
-										{formatDateTime(offer.createdAt)}
-									</dd>
-								</div>
+								</dl>
 							) : null}
-							{offer.serviceDescription ? (
-								<div className="flex flex-col gap-0.5 border-b border-border py-3">
-									<dt className="text-sm text-muted-foreground">
-										{t("offerDescription")}
-									</dt>
-									<dd className="mt-0.5 whitespace-pre-wrap text-sm font-medium">
-										{offer.serviceDescription}
-									</dd>
-								</div>
-							) : null}
-							{offer.message ? (
-								<div className="flex flex-col gap-0.5 py-3">
-									<dt className="text-sm text-muted-foreground">
-										{t("offerMessage")}
-									</dt>
-									<dd className="mt-0.5 whitespace-pre-wrap text-sm font-medium">
-										{offer.message}
-									</dd>
-								</div>
-							) : null}
-						</dl>
+						</section>
 					</div>
 
 					{offer.status === "pending" ? (
-						<div className="mt-6 flex flex-col gap-3 sm:flex-row">
+						<div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-border/70 bg-white p-3">
 							<Button
 								variant="outline"
 								size="lg"
-								className="h-12 min-h-12 flex-1 text-base"
+								className="h-11 min-h-11 w-full rounded-xl text-sm"
 								disabled={busy}
 								onClick={() => void onRespond(false)}
 							>
@@ -215,7 +240,7 @@ export default function ProviderOfferDetailPage() {
 							</Button>
 							<Button
 								size="lg"
-								className="h-12 min-h-12 flex-1 text-base"
+								className="h-11 min-h-11 w-full rounded-xl text-sm"
 								disabled={busy}
 								onClick={() => void onRespond(true)}
 							>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ImageIcon, StarIcon } from "lucide-react";
+import { ArrowRightIcon, ImageIcon, StarIcon } from "lucide-react";
 
 import { RecurringBadge } from "@/components/recurring/recurring-badge";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -36,6 +36,7 @@ export function ServiceCard({
 	providerName,
 	providerImage,
 	compact = false,
+	presentation = "default",
 	href,
 	showFeaturedPending = true,
 	showActiveToggle = false,
@@ -44,6 +45,7 @@ export function ServiceCard({
 	providerName?: string | null;
 	providerImage?: string | null;
 	compact?: boolean;
+	presentation?: "default" | "featured" | "catalog";
 	href?: string;
 	showFeaturedPending?: boolean;
 	showActiveToggle?: boolean;
@@ -58,6 +60,8 @@ export function ServiceCard({
 	const discount = discountLabel(service.discount);
 	const featuredPending =
 		showFeaturedPending && service.featureRequestedStatus === "pending";
+	const featuredPresentation = presentation === "featured";
+	const catalogPresentation = presentation === "catalog";
 	const isRecurring = isRecurringPricingType(service.pricingType);
 	const displayName = providerName ?? service.providerName;
 	const displayImage = providerImage ?? service.providerImage;
@@ -87,7 +91,12 @@ export function ServiceCard({
 	return (
 		<div
 			className={cn(
-				"group relative flex flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5 transition-all hover:-translate-y-0.5 hover:shadow-md",
+				"group relative flex flex-col overflow-hidden bg-white transition-all",
+				catalogPresentation
+					? "rounded-[18px] shadow-none ring-1 ring-black/10 hover:shadow-sm"
+					: featuredPresentation
+						? "rounded-[18px] shadow-none ring-0 md:rounded-xl md:shadow-sm md:ring-1 md:hover:-translate-y-0.5 md:hover:shadow-md"
+						: "rounded-xl shadow-sm ring-1 ring-black/5 hover:-translate-y-0.5 hover:shadow-md",
 				!service.status && "opacity-75",
 				compact ? "h-full" : "",
 			)}
@@ -99,7 +108,11 @@ export function ServiceCard({
 				<div
 					className={cn(
 						"relative w-full overflow-hidden bg-muted",
-						compact ? "aspect-4/3" : "aspect-video",
+						featuredPresentation
+							? "aspect-[1.95/1] md:aspect-4/3"
+							: compact
+								? "aspect-4/3"
+								: "aspect-video",
 					)}
 				>
 					{image && !imgFailed ? (
@@ -119,28 +132,33 @@ export function ServiceCard({
 					)}
 
 					{rating != null ? (
-						<span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
+						<span className={cn("absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm", featuredPresentation && "hidden md:inline-flex")}>
 							<StarIcon className="size-3 fill-amber-400 text-amber-400" />
 							{rating.toFixed(1)}
 						</span>
 					) : null}
 
 					{discount ? (
-						<span className="absolute bottom-2 left-2 rounded-full bg-[#E53935] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
+						<span className={cn(
+							"absolute rounded-full bg-[#E53935] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase",
+							featuredPresentation
+								? "top-3 left-3 md:top-auto md:bottom-2 md:left-2"
+								: "bottom-2 left-2",
+						)}>
 							{discount}
 						</span>
 					) : null}
 
-					{service.feature ? (
-						<span className="absolute top-2 right-2 inline-flex items-center gap-0.5 rounded-full bg-primary/90 px-2 py-0.5 text-[10px] font-semibold text-primary-foreground">
+					{service.feature && !catalogPresentation ? (
+						<span className={cn("absolute top-2 right-2 inline-flex items-center gap-0.5 rounded-full bg-primary/90 px-2 py-0.5 text-[10px] font-semibold text-primary-foreground", featuredPresentation && "hidden md:inline-flex")}>
 							<StarIcon className="size-2.5 fill-current" />
 							Featured
 						</span>
 					) : featuredPending ? (
-						<span className="absolute top-2 right-2 rounded-full bg-amber-500/95 px-2 py-0.5 text-[10px] font-semibold text-white">
+						<span className={cn("absolute top-2 right-2 rounded-full bg-amber-500/95 px-2 py-0.5 text-[10px] font-semibold text-white", featuredPresentation && "hidden md:inline-flex")}>
 							Pending
 						</span>
-					) : isRecurring ? (
+					) : isRecurring && !featuredPresentation && !catalogPresentation ? (
 						<span className="absolute top-2 right-2">
 							<RecurringBadge
 								interval={service.billingInterval}
@@ -149,8 +167,19 @@ export function ServiceCard({
 						</span>
 					) : null}
 
-					{isRecurring && (service.feature || featuredPending) ? (
-						<span className="absolute right-2 bottom-2">
+					{featuredPresentation && isRecurring ? (
+						<span className="absolute top-3 right-3 md:hidden">
+							<RecurringBadge
+								interval={service.billingInterval}
+								count={service.billingIntervalCount}
+							/>
+						</span>
+					) : null}
+
+					{isRecurring &&
+					(service.feature || featuredPending) &&
+					!catalogPresentation ? (
+						<span className={cn("absolute right-2 bottom-2", featuredPresentation && "hidden md:block")}>
 							<RecurringBadge
 								interval={service.billingInterval}
 								count={service.billingIntervalCount}
@@ -163,42 +192,98 @@ export function ServiceCard({
 							{service.archived ? "Archived" : "Inactive"}
 						</span>
 					) : null}
-				</div>
 
-				<div className={cn("flex flex-1 flex-col gap-1.5 p-3", compact && "p-2.5")}>
-					<p className="line-clamp-1 text-[15px] font-semibold tracking-tight text-foreground">
-						{service.serviceName ?? "Untitled service"}
-					</p>
-
-					{!compact ? (
-						<div className="flex items-center gap-2">
-							<UserAvatar
-								src={displayImage}
-								name={displayName}
-								size="sm"
-								className="size-7 text-[10px]"
-							/>
-							<p className="min-w-0 flex-1 truncate text-xs text-[#7C7C7C]">
+					{featuredPresentation ? (
+						<div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-4 pt-14 pb-3.5 md:hidden">
+							<p className="line-clamp-1 text-[12px] leading-4 font-medium text-white/85">
+								{service.serviceName ?? "Untitled service"}
+							</p>
+							<p className="line-clamp-1 text-[16px] leading-5 font-semibold text-white">
 								{displayName || "Provider"}
 							</p>
 						</div>
-					) : (
-						<p className="truncate text-xs text-[#7C7C7C]">
-							{displayName || "Provider"}
-						</p>
-					)}
+					) : null}
+				</div>
 
-					<div className="mt-auto flex items-end justify-between gap-2 pt-1">
-						<p className="truncate text-xs text-[#7C7C7C]">
-							{service.subCategoryName ||
-								service.categoryName ||
-								service.type ||
-								"Service"}
-						</p>
-						<p className="shrink-0 text-sm font-bold tabular-nums text-primary">
-							{formatAmount(service.price)}
-						</p>
-					</div>
+				<div
+					className={cn(
+						"flex flex-1 flex-col gap-1.5 p-3",
+						compact && "p-2.5",
+						featuredPresentation && "hidden md:flex",
+					)}
+				>
+					{catalogPresentation ? (
+						<>
+							<div className="flex min-w-0 items-center justify-between gap-2">
+								<p className="min-w-0 truncate text-xs font-semibold text-primary">
+									{service.subCategoryName ||
+										service.categoryName ||
+										service.type ||
+										"Service"}
+								</p>
+								{isRecurring ? (
+									<RecurringBadge
+										interval={service.billingInterval}
+										count={service.billingIntervalCount}
+										className="h-5 gap-0 border-0 bg-black/[0.05] px-2 text-[10px] font-semibold text-muted-foreground shadow-none [&>svg]:hidden"
+									/>
+								) : null}
+							</div>
+							<p className="line-clamp-1 text-[15px] leading-5 font-semibold tracking-tight text-foreground">
+								{service.serviceName ?? "Untitled service"}
+							</p>
+							<p className="truncate text-xs leading-4 text-muted-foreground">
+								{displayName || "Provider"}
+							</p>
+							<div className="mt-auto flex items-center justify-between gap-2 pt-1">
+								<p className="truncate text-sm font-bold tabular-nums text-primary">
+									{formatAmount(service.price)}
+								</p>
+								<span
+									aria-hidden
+									className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-primary"
+								>
+									<ArrowRightIcon className="size-4" />
+								</span>
+							</div>
+						</>
+					) : (
+						<>
+							<p className="line-clamp-1 text-[15px] font-semibold tracking-tight text-foreground">
+								{service.serviceName ?? "Untitled service"}
+							</p>
+
+							{!compact ? (
+								<div className="flex items-center gap-2">
+									<UserAvatar
+										src={displayImage}
+										name={displayName}
+										size="sm"
+										className="size-7 text-[10px]"
+									/>
+									<p className="min-w-0 flex-1 truncate text-xs text-[#7C7C7C]">
+										{displayName || "Provider"}
+									</p>
+								</div>
+							) : (
+								<p className="truncate text-xs text-[#7C7C7C]">
+									{displayName || "Provider"}
+								</p>
+							)}
+
+							<div className="mt-auto flex items-end justify-between gap-2 pt-1">
+								<p className="truncate text-xs text-[#7C7C7C]">
+									{service.subCategoryName ||
+										service.categoryName ||
+										service.type ||
+										"Service"}
+								</p>
+								<p className="shrink-0 text-sm font-bold tabular-nums text-primary">
+									{formatAmount(service.price)}
+								</p>
+							</div>
+						</>
+					)}
 				</div>
 			</Link>
 

@@ -4,7 +4,19 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { ArchiveIcon, MessagesSquareIcon, SearchIcon } from "lucide-react";
 
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogMedia,
+	AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { InboxThread } from "@/services/chat/types";
 
@@ -62,12 +74,18 @@ export function ChatInboxList({
 	countLabel: string;
 	title: string;
 	backSlot?: ReactNode;
-	onArchive?: (peerId: string) => Promise<void>;
+	onArchive?: (
+		peerId: string,
+	) => Promise<{ ok: boolean; error: string | null }>;
 	archiveLabel?: string;
 	backendUnreadCount?: number;
 }) {
+	const { t } = useLocale();
 	const [query, setQuery] = useState("");
 	const [onlyUnread, setOnlyUnread] = useState(false);
+	const [archiveTarget, setArchiveTarget] = useState<InboxThread | null>(null);
+	const [archiving, setArchiving] = useState(false);
+	const [archiveError, setArchiveError] = useState<string | null>(null);
 
 	// Derived from the peer id (not the session id) so it holds even when the
 	// actor id and backend sender ids use different id spaces.
@@ -89,6 +107,26 @@ export function ChatInboxList({
 		});
 	}, [threads, query, onlyUnread]);
 	const filtering = query.trim().length > 0 || onlyUnread;
+
+	async function confirmArchive() {
+		if (!archiveTarget || !onArchive || archiving) return;
+		setArchiving(true);
+		setArchiveError(null);
+		try {
+			const result = await onArchive(archiveTarget.peerId);
+			if (result.ok) {
+				setArchiveTarget(null);
+			} else {
+				setArchiveError(result.error ?? t("commonError"));
+			}
+		} catch (error) {
+			setArchiveError(
+				error instanceof Error ? error.message : t("commonError"),
+			);
+		} finally {
+			setArchiving(false);
+		}
+	}
 
 	return (
 		<div className="mx-auto flex w-full max-w-2xl flex-col px-4 pt-4 md:px-6 md:pt-6">
@@ -253,7 +291,10 @@ export function ChatInboxList({
 											<button
 												type="button"
 												aria-label={archiveLabel ?? "Archive"}
-												onClick={() => void onArchive(thread.peerId)}
+												onClick={() => {
+													setArchiveError(null);
+													setArchiveTarget(thread);
+												}}
 												className="mr-2 flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
 											>
 												<ArchiveIcon className="size-4" />
@@ -266,6 +307,45 @@ export function ChatInboxList({
 					</ul>
 				)}
 			</div>
+			<AlertDialog
+				open={archiveTarget !== null}
+				onOpenChange={(open) => {
+					if (!open && !archiving) {
+						setArchiveTarget(null);
+						setArchiveError(null);
+					}
+				}}
+			>
+				<AlertDialogContent size="sm">
+					<AlertDialogHeader>
+						<AlertDialogMedia className="bg-primary/10 text-primary">
+							<ArchiveIcon aria-hidden />
+						</AlertDialogMedia>
+						<AlertDialogTitle>
+							{t("chatArchiveConfirmTitle")}
+						</AlertDialogTitle>
+						<AlertDialogDescription>
+							{t("chatArchiveConfirmDescription")}
+						</AlertDialogDescription>
+						{archiveError ? (
+							<p role="alert" className="text-sm text-destructive">
+								{archiveError}
+							</p>
+						) : null}
+					</AlertDialogHeader>
+					<AlertDialogFooter className="grid-cols-1 sm:grid-cols-2">
+						<AlertDialogCancel disabled={archiving}>
+							{t("commonCancel")}
+						</AlertDialogCancel>
+						<AlertDialogAction
+							disabled={archiving}
+							onClick={() => void confirmArchive()}
+						>
+							{archiving ? t("chatArchiving") : archiveLabel ?? t("inboxArchive")}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 		</div>
 	);
 }

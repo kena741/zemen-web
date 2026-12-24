@@ -23,7 +23,7 @@ function Badge({ count, label }: { count: number; label: string }) {
 	if (count <= 0) return null;
 	return (
 		<span
-			className="absolute -top-1 left-[calc(50%+6px)] flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#d93025] px-1 text-[10px] leading-none font-semibold text-white ring-2 ring-white"
+			className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#d93025] px-1 text-[10px] leading-none font-semibold text-white ring-2 ring-white"
 			aria-label={label}
 		>
 			{count > 99 ? "99+" : count}
@@ -80,21 +80,19 @@ export function BottomTabBar({
 									}
 									markTabRestore(href);
 								}}
-								className="pressable flex h-full flex-col items-center justify-center gap-0.5 outline-none focus-visible:bg-primary/5"
+								className="pressable flex h-full flex-col items-center justify-center gap-1 outline-none focus-visible:bg-primary/5"
 							>
-								<span className="relative flex h-7 w-14 items-center justify-center">
-									<span
-										aria-hidden
-										className={cn(
-											"absolute inset-0 rounded-full bg-primary/10 transition-[opacity,transform] duration-[var(--dur-base)] ease-[var(--ease-out)]",
-											active ? "scale-100 opacity-100" : "scale-75 opacity-0",
-										)}
-									/>
+								<span
+									className={cn(
+										"relative flex size-9 items-center justify-center rounded-full transition-colors duration-[var(--dur-base)]",
+										active ? "bg-primary text-primary-foreground" : "text-[#7a8577]",
+									)}
+								>
 									<Icon
 										aria-hidden
 										className={cn(
-											"relative size-[22px] transition-colors duration-[var(--dur-fast)]",
-											active ? "text-primary" : "text-[#7a8577]",
+											"size-5 transition-transform duration-[var(--dur-fast)]",
+											active && "scale-105",
 										)}
 										strokeWidth={active ? 2.2 : 1.8}
 									/>
@@ -102,7 +100,7 @@ export function BottomTabBar({
 								</span>
 								<span
 									className={cn(
-										"text-[11px] leading-tight transition-colors duration-[var(--dur-fast)]",
+										"text-[10px] leading-tight transition-colors duration-[var(--dur-fast)]",
 										active ? "font-semibold text-primary" : "font-medium text-[#6b7668]",
 									)}
 								>

@@ -41,8 +41,8 @@ export function WebPushSync() {
 			});
 		}
 
-		void sync().catch(() => {
-			/* ponytail: FCM sync must never crash the app shell */
+		void sync().catch((error: unknown) => {
+			console.error("Web push token sync failed", error);
 		});
 	}, [user]);
 

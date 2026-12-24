@@ -2,8 +2,8 @@ import { toAuthErrorKey } from "@/lib/auth/errors";
 import type { AppMode } from "@/lib/brand";
 import { getEdgeFunctionsBaseUrl } from "@/lib/env";
 import {
+	ethiopianPhoneVariants,
 	looksLikePhoneIdentifier,
-	normalizeLocalEthiopianPhone,
 	validateEmailOrPhone,
 } from "@/lib/phone";
 import { getSupabase } from "@/lib/supabase/client";
@@ -24,15 +24,13 @@ export function friendlyLoginError(
 }
 
 async function getProviderEmailByPhone(phone: string): Promise<string | null> {
-	const local = normalizeLocalEthiopianPhone(phone);
-	if (local.length !== 9) return null;
+	const variants = ethiopianPhoneVariants(phone);
+	if (!variants.length) return null;
 
 	const { data, error } = await getSupabase()
 		.from("provider")
 		.select("email")
-		.or(
-			`phoneNumber.eq.${local},phoneNumber.eq.0${local},phoneNumber.eq.251${local}`,
-		)
+		.or(variants.map((variant) => `phoneNumber.eq.${variant}`).join(","))
 		.maybeSingle();
 
 	if (error) {
@@ -44,13 +42,13 @@ async function getProviderEmailByPhone(phone: string): Promise<string | null> {
 }
 
 async function getCustomerEmailByPhone(phone: string): Promise<string | null> {
-	const local = normalizeLocalEthiopianPhone(phone);
-	if (local.length !== 9) return null;
+	const variants = ethiopianPhoneVariants(phone);
+	if (!variants.length) return null;
 
 	const { data, error } = await getSupabase()
 		.from("customer")
 		.select("email")
-		.or(`phone.eq.${local},phone.eq.0${local},phone.eq.251${local}`)
+		.or(variants.map((variant) => `phone.eq.${variant}`).join(","))
 		.maybeSingle();
 
 	if (error) {
@@ -71,15 +69,8 @@ export async function phoneAlreadyRegistered(
 	phone: string,
 	mode: AppMode,
 ): Promise<{ taken: boolean | null }> {
-	const local = normalizeLocalEthiopianPhone(phone);
-	if (local.length !== 9) return { taken: false };
-
-	const variants = [
-		local,
-		`0${local}`,
-		`251${local}`,
-		`+251${local}`,
-	];
+	const variants = ethiopianPhoneVariants(phone);
+	if (!variants.length) return { taken: false };
 
 	if (mode === "provider") {
 		const { data, error } = await getSupabase()

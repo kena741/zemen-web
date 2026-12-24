@@ -53,5 +53,5 @@ export function clearTokens(): void {
 }
 
 export function hasStoredSession(): boolean {
-	return Boolean(getAccessToken());
+	return Boolean(getAccessToken() || getRefreshToken());
 }

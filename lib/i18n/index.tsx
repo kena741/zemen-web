@@ -29,15 +29,17 @@ interface LocaleContextValue {
 const LocaleContext = createContext<LocaleContextValue | null>(null);
 
 function readLocale(): Locale {
-	if (typeof window === "undefined") return "am";
+	if (typeof window === "undefined") return "en";
 	const raw = window.localStorage.getItem(STORAGE_KEY);
-	return raw === "en" ? "en" : "am";
+	return raw === "am" ? "am" : "en";
 }
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
-	const [locale, setLocaleState] = useState<Locale>("am");
+	const [locale, setLocaleState] = useState<Locale>("en");
 
 	useEffect(() => {
+		// Apply saved preferences after hydration so server output stays English.
+		// eslint-disable-next-line react-hooks/set-state-in-effect
 		setLocaleState(readLocale());
 	}, []);
 

@@ -47,9 +47,14 @@ export async function apiFetch<T = unknown>(
 		...options.headers,
 	};
 
+	let retried = options._retried === true;
 	if (options.auth) {
-		const token = getAccessToken();
-		if (!token) throw new ApiError(401, null, "Not signed in");
+		let token = getAccessToken();
+		if (!token && !retried) {
+			token = await refreshAccessToken();
+			retried = true;
+		}
+		if (!token) throw new ApiError(401, null, "Session expired. Please sign in again.");
 		headers.Authorization = `Bearer ${token}`;
 	}
 
@@ -67,7 +72,7 @@ export async function apiFetch<T = unknown>(
 		body,
 	});
 
-	if (res.status === 401 && options.auth && !options._retried) {
+	if (res.status === 401 && options.auth && !retried) {
 		const next = await refreshAccessToken();
 		if (next) {
 			return apiFetch<T>(path, { ...options, _retried: true });

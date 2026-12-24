@@ -33,6 +33,7 @@ export default function InboxPage() {
 	async function onArchive(peerId: string) {
 		const res = await archiveChatConversation(peerId);
 		if (res.ok) dispatch(invalidateProviderInbox());
+		return res;
 	}
 
 	const countLabel =

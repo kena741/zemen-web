@@ -106,9 +106,12 @@ export async function refreshAccessToken(): Promise<string | null> {
 			const session = await postRefresh(refresh);
 			applySession(session);
 			return session.accessToken;
-		} catch {
-			clearSession();
-			return null;
+		} catch (error) {
+			if (error instanceof ApiError && [401, 403].includes(error.status)) {
+				clearSession();
+				return null;
+			}
+			throw error;
 		} finally {
 			refreshPromise = null;
 		}

@@ -35,7 +35,7 @@ export default function CustomerOffersPage() {
 	}, [customerId]);
 
 	useEffect(() => {
-		void load();
+		void Promise.resolve().then(load);
 	}, [load]);
 
 	async function onCancel(id: string) {
@@ -89,6 +89,12 @@ export default function CustomerOffersPage() {
 									</p>
 								</div>
 								<div className="flex shrink-0 flex-col gap-1">
+									<Link
+										href={`/service/offers/${o.id}`}
+										className="text-xs font-medium text-primary"
+									>
+										{t("offersViewDetails")}
+									</Link>
 									{o.bookingId ? (
 										<Link
 											href={`/service/bookings/${o.bookingId}`}

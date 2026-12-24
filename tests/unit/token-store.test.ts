@@ -4,6 +4,7 @@ import {
 	clearTokens,
 	getAccessToken,
 	getRefreshToken,
+	hasStoredSession,
 	setTokenPersistence,
 	setTokens,
 } from "@/lib/auth/tokenStore";
@@ -78,5 +79,12 @@ describe("tokenStore persistence", () => {
 		expect(getAccessToken()).toBeNull();
 		expect(getRefreshToken()).toBeNull();
 		expect(sessionStorage.getItem("zemen_session_only")).toBeNull();
+	});
+
+	it("recognizes a refresh token when the access token is missing", () => {
+		setTokens("access", "refresh");
+		localStorage.removeItem("zemen_access_token");
+
+		expect(hasStoredSession()).toBe(true);
 	});
 });

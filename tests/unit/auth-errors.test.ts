@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { toAuthErrorKey } from "@/lib/auth/errors";
+import { getLoginSwitchMode, toAuthErrorKey } from "@/lib/auth/errors";
 import { friendlyLoginError } from "@/services/auth/authApi";
 
 describe("friendlyLoginError / toAuthErrorKey", () => {
@@ -44,6 +44,24 @@ describe("friendlyLoginError / toAuthErrorKey", () => {
 				"Account does not possess the required 'customer' role.",
 			),
 		).toBe("authErrorNotCustomer");
+	});
+
+	it("offers the other account role after phone login failures", () => {
+		expect(
+			getLoginSwitchMode("authErrorCredentials", "provider", true),
+		).toBe("service");
+		expect(
+			getLoginSwitchMode("authErrorNoPhoneAccount", "service", true),
+		).toBe("provider");
+		expect(
+			getLoginSwitchMode("authErrorGeneric", "provider", true),
+		).toBe("service");
+		expect(
+			getLoginSwitchMode("authErrorNetwork", "provider", true),
+		).toBeNull();
+		expect(
+			getLoginSwitchMode("authErrorCredentials", "provider", false),
+		).toBeNull();
 	});
 
 	it("maps backend PR #9 credential and inactive messages", () => {

@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import {
 	EyeIcon,
 	EyeOffIcon,
+	CircleAlertIcon,
 	Loader2Icon,
 	LockIcon,
 	UserIcon,
@@ -26,9 +27,8 @@ import { BRAND_NAME, homePathForMode, type AppMode } from "@/lib/brand";
 import { clearGuestBrowse, enableGuestBrowse } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
 import {
+	getLoginSwitchMode,
 	isAuthEmailConfirmError,
-	isAuthSwitchCustomerError,
-	isAuthSwitchProviderError,
 } from "@/lib/auth/errors";
 import { setTokenPersistence } from "@/lib/auth/tokenStore";
 import { looksLikePhoneIdentifier } from "@/lib/phone";
@@ -47,6 +47,7 @@ function LoginForm() {
 		user,
 		mode: storedMode,
 		setMode,
+		clearError,
 	} = useAuth();
 	// SSR + first client paint always "service" — avoids hydration clash with
 	// Redux mode restored from a previous page / localStorage.
@@ -127,9 +128,13 @@ function LoginForm() {
 	}
 
 	function selectMode(next: AppMode) {
+		if (next === mode) return;
 		setLocalMode(next);
 		setMode(next);
+		setPassword("");
+		setShowPassword(false);
 		setError("");
+		clearError();
 	}
 
 	function continueAsGuest() {
@@ -139,6 +144,11 @@ function LoginForm() {
 	}
 
 	const identifierLooksPhone = looksLikePhoneIdentifier(emailOrPhone);
+	const switchMode = getLoginSwitchMode(
+		rawError,
+		mode,
+		identifierLooksPhone,
+	);
 
 	return (
 		<AuthShell
@@ -169,34 +179,42 @@ function LoginForm() {
 			) : null}
 
 			{uiError ? (
-				<Alert variant="destructive" className="mt-4" aria-live="polite">
-					<AlertTitle>{t("signInFailed")}</AlertTitle>
-					<AlertDescription>
-						<div className="flex flex-col gap-2">
-							<div>{uiError}</div>
-								{isAuthSwitchCustomerError(rawError) ? (
-									<button
-										type="button"
-										className="text-left text-sm font-medium underline underline-offset-2"
-										onClick={() => selectMode("service")}
-									>
-										{t("switchToCustomer")}
-									</button>
-								) : null}
-								{isAuthSwitchProviderError(rawError) ? (
-									<button
-										type="button"
-										className="text-left text-sm font-medium underline underline-offset-2"
-										onClick={() => selectMode("provider")}
-									>
-										{t("switchToProvider")}
-									</button>
-								) : null}
-								{isAuthEmailConfirmError(rawError) ? (
-									<p className="text-sm">{t("signInConfirmEmailHint")}</p>
-								) : null}
+				<Alert
+					className="mt-4 items-start rounded-xl border-destructive/20 bg-destructive/5 px-3 py-3 text-foreground"
+					aria-live="polite"
+				>
+					<CircleAlertIcon
+						className="mt-0.5 size-5 text-destructive"
+						aria-hidden
+					/>
+					<div className="min-w-0">
+						<AlertTitle className="text-sm font-semibold">
+							{t("signInFailed")}
+						</AlertTitle>
+						<AlertDescription className="mt-1 leading-relaxed">
+							{uiError}
+						</AlertDescription>
+						<div className="mt-2 flex flex-col items-start gap-2">
+							{switchMode ? (
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									className="h-9 rounded-full border-primary/20 bg-white px-3 text-primary hover:bg-primary/5"
+									onClick={() => selectMode(switchMode)}
+								>
+									{switchMode === "provider"
+										? t("switchToProvider")
+										: t("switchToCustomer")}
+								</Button>
+							) : null}
+							{isAuthEmailConfirmError(rawError) ? (
+								<p className="text-xs leading-relaxed text-muted-foreground">
+									{t("signInConfirmEmailHint")}
+								</p>
+							) : null}
 						</div>
-					</AlertDescription>
+					</div>
 				</Alert>
 			) : null}
 

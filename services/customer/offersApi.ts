@@ -4,6 +4,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import {
 	formatOfferPrice,
 	mapOffer,
+	offerServiceImage,
 	type ServiceOffer,
 } from "@/services/offers/offersApi";
 
@@ -32,9 +33,7 @@ async function hydrateOfferServices(
 		if (!o.serviceName && s.serviceName != null) {
 			o.serviceName = String(s.serviceName);
 		}
-		if (!o.serviceImage && Array.isArray(s.serviceImage) && s.serviceImage[0]) {
-			o.serviceImage = String(s.serviceImage[0]);
-		}
+		o.serviceImage ||= offerServiceImage(s.serviceImage, s.service_image);
 	}
 	return offers;
 }

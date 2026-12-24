@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { ProfileBackLink } from "@/components/provider/profile-back-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { useLocale } from "@/lib/i18n";
 import { changeAccountPassword } from "@/services/auth/changePasswordApi";
 import { useAuth } from "@/store/useAuth";
@@ -89,9 +89,8 @@ export default function CustomerChangePasswordPage() {
 			<form onSubmit={handleSubmit} className="mt-6 space-y-3">
 				<div className="space-y-1.5">
 					<Label htmlFor="current">{t("providerCurrentPassword")}</Label>
-					<Input
+					<PasswordInput
 						id="current"
-						type="password"
 						required
 						value={currentPassword}
 						onChange={(e) => setCurrentPassword(e.target.value)}
@@ -100,9 +99,8 @@ export default function CustomerChangePasswordPage() {
 				</div>
 				<div className="space-y-1.5">
 					<Label htmlFor="next">{t("newPassword")}</Label>
-					<Input
+					<PasswordInput
 						id="next"
-						type="password"
 						required
 						value={newPassword}
 						onChange={(e) => setNewPassword(e.target.value)}
@@ -111,9 +109,8 @@ export default function CustomerChangePasswordPage() {
 				</div>
 				<div className="space-y-1.5">
 					<Label htmlFor="confirm">{t("providerConfirmNewPassword")}</Label>
-					<Input
+					<PasswordInput
 						id="confirm"
-						type="password"
 						required
 						value={confirmPassword}
 						onChange={(e) => setConfirmPassword(e.target.value)}

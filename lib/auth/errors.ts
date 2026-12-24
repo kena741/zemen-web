@@ -1,3 +1,4 @@
+import type { AppMode } from "@/lib/brand";
 import type { MessageKey } from "@/lib/i18n/messages/en";
 
 const AUTH_KEYS = new Set<string>([
@@ -43,6 +44,32 @@ const AUTH_KEYS = new Set<string>([
 
 export function isAuthMessageKey(value: string): value is MessageKey {
 	return AUTH_KEYS.has(value);
+}
+
+export function getLoginSwitchMode(
+	rawError: string | null | undefined,
+	currentMode: AppMode,
+	isPhoneIdentifier: boolean,
+): AppMode | null {
+	if (rawError && isAuthSwitchCustomerError(rawError)) return "service";
+	if (rawError && isAuthSwitchProviderError(rawError)) return "provider";
+
+	const key = toAuthErrorKey(rawError);
+	if (
+		!isPhoneIdentifier ||
+		![
+			"authErrorCredentials",
+			"authErrorGeneric",
+			"authErrorLoginFailed",
+			"authErrorNoPhoneAccount",
+			"authErrorNoProviderAccount",
+			"authErrorNoCustomerAccount",
+		].includes(key)
+	) {
+		return null;
+	}
+
+	return currentMode === "provider" ? "service" : "provider";
 }
 
 /**

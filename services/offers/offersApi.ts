@@ -2,6 +2,7 @@ import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
 import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import { formatAmount } from "@/services/bookings/types";
+import { fetchProviderServices } from "@/services/services/servicesApi";
 
 export type ServiceOffer = {
 	id: string;
@@ -11,6 +12,8 @@ export type ServiceOffer = {
 	offeredPrice: number | null;
 	message: string | null;
 	serviceDescription: string | null;
+	bookingDate: string | null;
+	bookingAddress: string | null;
 	status: string;
 	bookingId: string | null;
 	serviceName: string | null;
@@ -27,6 +30,62 @@ function asNullableString(value: unknown): string | null {
 	return s.length ? s : null;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+	if (Array.isArray(value)) {
+		return value.find(
+			(item): item is Record<string, unknown> =>
+				item != null && typeof item === "object" && !Array.isArray(item),
+		) ?? null;
+	}
+	return value != null && typeof value === "object"
+		? (value as Record<string, unknown>)
+		: null;
+}
+
+function imageUrl(value: unknown): string | null {
+	if (typeof value === "string") return asNullableString(value);
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			const url = imageUrl(item);
+			if (url) return url;
+		}
+		return null;
+	}
+	if (value && typeof value === "object") {
+		const row = value as Record<string, unknown>;
+		return imageUrl(
+			row.url ??
+				row.publicUrl ??
+				row.public_url ??
+				row.imageUrl ??
+				row.image_url,
+		);
+	}
+	return null;
+}
+
+export function offerServiceImage(...values: unknown[]): string | null {
+	for (const value of values) {
+		const url = imageUrl(value);
+		if (url) return url;
+	}
+	return null;
+}
+
+function bookingAddressText(value: unknown): string | null {
+	if (typeof value === "string") return asNullableString(value);
+	const row = asRecord(value);
+	if (!row) return null;
+	return [
+		row.address ?? row.Address,
+		row.locality ?? row.Locality,
+		row.landmark ?? row.Landmark,
+	]
+		.map(asNullableString)
+		.filter(Boolean)
+		.join(", ") || null;
+}
+
 function customerDisplayName(row: Record<string, unknown>): string | null {
 	const full = asNullableString(row.fullName ?? row.full_name);
 	if (full) return full;
@@ -38,6 +97,9 @@ function customerDisplayName(row: Record<string, unknown>): string | null {
 }
 
 export function mapOffer(row: Record<string, unknown>): ServiceOffer {
+	const service = asRecord(
+		row.service ?? row.serviceModel ?? row.service_model,
+	);
 	return {
 		id: String(row.id ?? ""),
 		serviceId:
@@ -68,6 +130,10 @@ export function mapOffer(row: Record<string, unknown>): ServiceOffer {
 		serviceDescription: asNullableString(
 			row.service_description ?? row.serviceDescription,
 		),
+		bookingDate: asNullableString(row.bookingDate ?? row.booking_date),
+		bookingAddress: bookingAddressText(
+			row.bookingAddress ?? row.booking_address,
+		),
 		status: String(row.status ?? "pending"),
 		bookingId:
 			row.booking_id != null
@@ -80,13 +146,15 @@ export function mapOffer(row: Record<string, unknown>): ServiceOffer {
 				? String(row.serviceName)
 				: row.service_name != null
 					? String(row.service_name)
-					: null,
-		serviceImage:
-			row.serviceImage != null
-				? String(row.serviceImage)
-				: row.service_image != null
-					? String(row.service_image)
-					: null,
+					: asNullableString(
+							service?.serviceName ?? service?.service_name,
+						),
+		serviceImage: offerServiceImage(
+			row.serviceImage,
+			row.service_image,
+			service?.serviceImage,
+			service?.service_image,
+		),
 		customerName:
 			row.customerName != null
 				? String(row.customerName)
@@ -108,6 +176,25 @@ export function mapOffer(row: Record<string, unknown>): ServiceOffer {
 	};
 }
 
+async function hydrateProviderOfferServices(
+	offers: ServiceOffer[],
+	providerId: string | null,
+): Promise<void> {
+	if (!providerId || !offers.some((offer) => offer.serviceId)) return;
+	const { services, error } = await fetchProviderServices(providerId);
+	if (error) {
+		console.error("fetchProviderOffers service hydration", error);
+		return;
+	}
+	const byId = new Map(services.map((service) => [service.id, service]));
+	for (const offer of offers) {
+		const service = offer.serviceId ? byId.get(offer.serviceId) : null;
+		if (!service) continue;
+		offer.serviceName ||= service.serviceName;
+		offer.serviceImage ||= service.serviceImage[0] ?? null;
+	}
+}
+
 export async function fetchProviderOffers(
 	providerId: string,
 	authUserId?: string,
@@ -123,7 +210,12 @@ export async function fetchProviderOffers(
 				{},
 				{ auth: true },
 			);
-			return { offers: rows.map((r) => mapOffer(r)), error: null };
+			const offers = rows.map((r) => mapOffer(r));
+			await hydrateProviderOfferServices(
+				offers,
+				providerId || authUserId || offers[0]?.providerId || null,
+			);
+			return { offers, error: null };
 		} catch (e) {
 			return {
 				offers: [],
@@ -182,9 +274,10 @@ export async function fetchProviderOffers(
 			if (!o.serviceName && s.serviceName != null) {
 				o.serviceName = String(s.serviceName);
 			}
-			if (!o.serviceImage && Array.isArray(s.serviceImage) && s.serviceImage[0]) {
-				o.serviceImage = String(s.serviceImage[0]);
-			}
+			o.serviceImage ||= offerServiceImage(
+				s.serviceImage,
+				s.service_image,
+			);
 		}
 	}
 
@@ -202,7 +295,9 @@ export async function fetchOfferById(
 				`/offers/${offerId}`,
 				{ auth: true },
 			);
-			return { offer: mapOffer(row), error: null };
+			const offer = mapOffer(row);
+			await hydrateProviderOfferServices([offer], offer.providerId);
+			return { offer, error: null };
 		} catch (e) {
 			return {
 				offer: null,
@@ -237,10 +332,12 @@ export async function fetchOfferById(
 			}
 			if (
 				!offer.serviceImage &&
-				Array.isArray(s.serviceImage) &&
-				s.serviceImage[0]
+				(s.serviceImage != null || s.service_image != null)
 			) {
-				offer.serviceImage = String(s.serviceImage[0]);
+				offer.serviceImage = offerServiceImage(
+					s.serviceImage,
+					s.service_image,
+				);
 			}
 		}
 	}

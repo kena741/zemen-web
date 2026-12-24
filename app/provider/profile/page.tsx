@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 
 import { LocaleThemeToggle } from "@/components/app/locale-theme-toggle";
+import { AccountRoleSwitcher } from "@/components/app/account-role-switcher";
 import { TelegramLink } from "@/components/app/telegram-link";
 import { WhatsAppLink } from "@/components/app/whatsapp-link";
 import { NotificationPermissionControl } from "@/components/push/notification-permission-control";
@@ -242,6 +243,8 @@ export default function ProviderProfilePage() {
 						/>
 					</div>
 				</div>
+
+				<AccountRoleSwitcher targetMode="service" />
 
 				<section className="mt-6">
 					<h2 className="mb-3 text-base font-bold text-[#464646]">

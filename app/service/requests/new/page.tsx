@@ -177,14 +177,17 @@ export default function NewRequestPage() {
 	return (
 		<div className="mx-auto max-w-lg px-4 pb-28 pt-4 md:px-6 md:pt-8">
 			<ProfileBackLink href="/service/requests" label={t("requestsTitle")} />
-			<h1 className="mt-2 text-[26px] font-bold tracking-tight text-foreground">
+			<h1 className="mt-2 text-[24px] font-bold tracking-tight text-foreground">
 				{t("requestNew")}
 			</h1>
 			<p className="mt-1 text-[14px] leading-snug text-muted-foreground">
 				{t("requestNewSubtitle")}
 			</p>
 
-			<form onSubmit={(e) => void onSubmit(e)} className="mt-6 space-y-5">
+			<form
+				onSubmit={(e) => void onSubmit(e)}
+				className="mt-6 space-y-5 rounded-2xl border border-border/70 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] sm:p-5"
+			>
 				{error ? (
 					<Alert variant="destructive">
 						<AlertDescription>{error}</AlertDescription>
@@ -227,7 +230,7 @@ export default function NewRequestPage() {
 								<button
 									type="button"
 									onClick={() => fileInputRef.current?.click()}
-									className="flex size-20 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#b8c4b0] bg-[#f7faf5] text-primary hover:bg-[#f0f5ec]"
+									className="flex size-20 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#b8c4b0] bg-[#f7faf5] text-primary transition-colors hover:bg-[#f0f5ec] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 								>
 									<ImagePlusIcon className="size-5" />
 									<span className="text-[10px] font-semibold">
@@ -240,7 +243,7 @@ export default function NewRequestPage() {
 						<button
 							type="button"
 							onClick={() => fileInputRef.current?.click()}
-							className="flex min-h-[140px] w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[#b8c4b0] bg-[#f7faf5] px-4 py-8 text-center transition-colors hover:bg-[#f0f5ec]"
+							className="flex min-h-[128px] w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[#b8c4b0] bg-[#f7faf5] px-4 py-7 text-center transition-colors hover:bg-[#f0f5ec] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
 						>
 							<span className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
 								<ImagePlusIcon className="size-6" />
@@ -248,8 +251,7 @@ export default function NewRequestPage() {
 							<p className="text-[14px] text-foreground">
 								<span className="font-semibold text-primary">
 									{t("requestTapUpload")}
-								</span>{" "}
-								{t("requestOrDropPhotos")}
+								</span>
 							</p>
 							<p className="text-[12px] text-muted-foreground">
 								{t("requestImageHint")}
@@ -261,7 +263,7 @@ export default function NewRequestPage() {
 				<div className="space-y-1.5">
 					<label
 						htmlFor="name"
-						className="text-[11px] font-bold tracking-[0.08em] text-foreground uppercase"
+						className="text-[13px] font-semibold text-foreground"
 					>
 						{t("providerServiceName")} *
 					</label>
@@ -271,12 +273,12 @@ export default function NewRequestPage() {
 						value={serviceName}
 						onChange={(e) => setServiceName(e.target.value)}
 						placeholder={t("requestServiceNamePlaceholder")}
-						className="h-12 w-full rounded-xl border-0 bg-[#eef3ea] px-4 text-[15px] outline-none ring-primary/0 transition focus:bg-white focus:ring-2 focus:ring-primary/25"
+						className="h-12 w-full rounded-xl border border-border/80 bg-white px-4 text-[15px] outline-none transition placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15"
 					/>
 				</div>
 
 				<div className="space-y-1.5">
-					<p className="text-[11px] font-bold tracking-[0.08em] text-foreground uppercase">
+					<p className="text-[13px] font-semibold text-foreground">
 						{t("providerSelectCategory")} *
 					</p>
 					<SearchableSelect
@@ -287,13 +289,13 @@ export default function NewRequestPage() {
 						value={categoryId}
 						onChange={setCategoryId}
 						placeholder={t("requestSelectCategory")}
-						triggerClassName="h-12 rounded-xl border-0 bg-[#eef3ea] focus-visible:bg-white"
+						triggerClassName="h-12 rounded-xl border-border/80 bg-white focus-visible:bg-white"
 					/>
 				</div>
 
 				{categoryId ? (
 					<div className="space-y-1.5">
-						<p className="text-[11px] font-bold tracking-[0.08em] text-foreground uppercase">
+						<p className="text-[13px] font-semibold text-foreground">
 							{t("providerSelectSubcategory")} *
 						</p>
 						<SearchableSelect
@@ -305,7 +307,7 @@ export default function NewRequestPage() {
 							onChange={setSubCategoryId}
 							placeholder={t("providerSelectSubcategory")}
 							disabled={subCategories.length === 0}
-							triggerClassName="h-12 rounded-xl border-0 bg-[#eef3ea] focus-visible:bg-white"
+							triggerClassName="h-12 rounded-xl border-border/80 bg-white focus-visible:bg-white"
 						/>
 					</div>
 				) : null}
@@ -314,7 +316,7 @@ export default function NewRequestPage() {
 					<div className="flex items-end justify-between gap-2">
 						<label
 							htmlFor="desc"
-							className="text-[11px] font-bold tracking-[0.08em] text-foreground uppercase"
+							className="text-[13px] font-semibold text-foreground"
 						>
 							{t("requestDescription")} *
 						</label>
@@ -331,14 +333,14 @@ export default function NewRequestPage() {
 							setDescription(e.target.value.slice(0, MAX_DESC))
 						}
 						placeholder={t("requestDescPlaceholder")}
-						className="min-h-[110px] w-full resize-y rounded-xl border-0 bg-[#eef3ea] px-4 py-3 text-[15px] leading-relaxed outline-none focus:bg-white focus:ring-2 focus:ring-primary/25"
+						className="min-h-[110px] w-full resize-y rounded-xl border border-border/80 bg-white px-4 py-3 text-[15px] leading-relaxed outline-none transition placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15"
 					/>
 				</div>
 
 				<div className="space-y-2">
 					<label
 						htmlFor="budget"
-						className="text-[11px] font-bold tracking-[0.08em] text-foreground uppercase"
+						className="text-[13px] font-semibold text-foreground"
 					>
 						{t("requestBudget")} *
 					</label>
@@ -350,9 +352,9 @@ export default function NewRequestPage() {
 							required
 							value={price}
 							onChange={(e) => setPrice(e.target.value)}
-							className="h-12 w-full rounded-xl border-0 bg-[#eef3ea] px-4 pr-28 text-[15px] outline-none focus:bg-white focus:ring-2 focus:ring-primary/25"
+							className="h-12 w-full rounded-xl border border-border/80 bg-white px-4 pr-28 text-[15px] outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
 						/>
-						<span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-full bg-primary/15 px-2.5 py-1 text-[11px] font-semibold text-primary">
+						<span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
 							{t("requestCurrencyEtb")}
 						</span>
 					</div>
@@ -365,8 +367,8 @@ export default function NewRequestPage() {
 								className={cn(
 									"rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors",
 									priceNum === chip
-										? "bg-primary/15 text-primary"
-										: "bg-[#eef3ea] text-foreground hover:bg-[#e4ecde]",
+										? "bg-primary/10 text-primary ring-1 ring-primary/20"
+										: "bg-[#f2f5ef] text-foreground hover:bg-[#e8eee3]",
 								)}
 							>
 								{chip.toLocaleString()}
@@ -378,7 +380,7 @@ export default function NewRequestPage() {
 				<Button
 					type="submit"
 					disabled={busy}
-					className="h-12 w-full gap-2 rounded-2xl text-[15px] font-semibold"
+					className="h-12 w-full gap-2 rounded-xl text-[15px] font-semibold"
 				>
 					{busy ? t("requestPosting") : t("requestPostButton")}
 					{!busy ? <ArrowRightIcon className="size-4" /> : null}

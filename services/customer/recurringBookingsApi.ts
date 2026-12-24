@@ -26,7 +26,10 @@ async function advanceWithClient(
 
 	const row = data as Record<string, unknown>;
 	const periodEndRaw =
-		row.currentPeriodEnd ?? row.current_period_end ?? row.currentPeriodStart;
+		row.currentPeriodEnd ??
+		row.current_period_end ??
+		row.currentPeriodStart ??
+		row.current_period_start;
 	const oldEnd = periodEndRaw ? new Date(String(periodEndRaw)) : new Date();
 	const nextStart = oldEnd;
 	const nextEnd = addBillingInterval(
@@ -91,6 +94,7 @@ export async function advanceRecurringBookingPeriodClient(params: {
 					currentPeriodStart: nextStart.toISOString(),
 					currentPeriodEnd: nextEnd.toISOString(),
 					nextCycleDue: false,
+					nextCycleNotifiedAt: null,
 					paymentCompleted: true,
 				},
 			});

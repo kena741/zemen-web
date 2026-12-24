@@ -6,8 +6,8 @@ import {
 	BellIcon,
 	BriefcaseIcon,
 	CalendarDaysIcon,
+	ClipboardListIcon,
 	HomeIcon,
-	LayoutGridIcon,
 	LogInIcon,
 	MessagesSquareIcon,
 	TagIcon,
@@ -37,7 +37,7 @@ function withLabels<const T extends readonly NavItem[]>(
 	return items.map((item) => ({ ...item, label: t(item.labelKey) }));
 }
 
-export type ServiceTabKey = "home" | "services" | "bookings" | "messages" | "account";
+export type ServiceTabKey = "home" | "requests" | "bookings" | "messages" | "account";
 
 export interface ServiceTabItem extends NavItemWithLabel {
 	key: ServiceTabKey;
@@ -51,18 +51,18 @@ export function useServiceTabNavItems(guest = false): ServiceTabItem[] {
 	const items: Omit<ServiceTabItem, "label">[] = [
 		{ key: "home", href: "/service", labelKey: "navHome", icon: HomeIcon, match: ["/"] },
 		{
-			key: "services",
-			href: "/service/services",
-			labelKey: "navServices",
-			icon: LayoutGridIcon,
-			match: ["/service/categories", "/service/offers", "/service/favorites"],
+			key: "requests",
+			href: "/service/requests",
+			labelKey: "navRequests",
+			icon: ClipboardListIcon,
+			match: [],
 		},
 		{
 			key: "bookings",
 			href: "/service/bookings",
 			labelKey: "navBookings",
 			icon: CalendarDaysIcon,
-			match: ["/service/requests"],
+			match: [],
 		},
 		{
 			key: "messages",

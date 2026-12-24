@@ -1,25 +1,20 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	BellIcon,
+	CheckIcon,
 	ChevronDownIcon,
 	ChevronRightIcon,
-	ClipboardListIcon,
-	GlobeIcon,
 	LayoutGridIcon,
 	MapPinIcon,
 	SearchIcon,
-	StarIcon,
 } from "lucide-react";
 
-import appIcon from "@/assets/images/optimized/app_icon_sm.png";
 import {
 	SectionHeader,
 	SegmentedControl,
-	ServiceCardSkeleton,
 	ServiceGridSkeleton,
 	Skeleton,
 	SwipeRow,
@@ -28,77 +23,36 @@ import { PullToRefresh } from "@/components/mobile/pull-to-refresh";
 import { SearchOverlay } from "@/components/mobile/search-overlay";
 import { ServiceCard } from "@/components/provider/service-card";
 import { BannerCarousel } from "@/components/service/banner-carousel";
-import { CustomerBookingGridCard } from "@/components/service/customer-booking-grid-card";
 import { AppLoading } from "@/components/ui/app-loading";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { BRAND_NAME } from "@/lib/brand";
-import { isBackendMode } from "@/lib/env";
-import { BOOKING_STATUS, isUpcomingBooking } from "@/lib/booking-status";
+import { sortByDistance, type Coordinates } from "@/lib/geo";
 import { useLocale } from "@/lib/i18n";
+import {
+	localizeCategoryName,
+	localizeSubCategoryName,
+} from "@/lib/i18n/catalog-names";
 import { useUnreadCounts } from "@/lib/use-unread-counts";
 import { useGuestBrowse } from "@/lib/use-guest-browse";
 import { cn } from "@/lib/utils";
-import { fetchNearestCatalogServices } from "@/services/catalog/catalogApi";
-import type { Booking } from "@/services/bookings/types";
-import type { ProviderService } from "@/services/services/types";
+import {
+	fetchNearestCatalogServices,
+	fetchSubCategories,
+} from "@/services/catalog/catalogApi";
+import type {
+	ProviderService,
+	ServiceCategory,
+	ServiceSubCategory,
+} from "@/services/services/types";
+import type { AddressItem } from "@/store/customerCacheSlice";
 import { useAuth } from "@/store/useAuth";
-import { useCachedAddresses, useCachedBookings, useCachedHomeFeed } from "@/store/useCustomerCache";
+import { useCachedAddresses, useCachedHomeFeed } from "@/store/useCustomerCache";
 
 const PAGE_SIZE = 12;
 const VISIBLE_KEY = "zemen.home-visible";
-const ROW_LIMIT = 10;
-
-const ACTIVE_BOOKING_STATUSES = new Set<string>([
-	BOOKING_STATUS.accepted,
-	BOOKING_STATUS.onTheWay,
-	BOOKING_STATUS.inProgress,
-	BOOKING_STATUS.pendingExtraPayment,
-	BOOKING_STATUS.pendingApproval,
-]);
 
 function reviewCount(service: ProviderService) {
 	return Number(service.reviewCount ?? 0) || 0;
-}
-
-function averageRating(reviewSum: number, count: number) {
-	return count > 0 ? reviewSum / count : null;
-}
-
-type TopProvider = {
-	id: string;
-	name: string;
-	image: string | null;
-	services: number;
-	reviews: number;
-	rating: number | null;
-	sampleServiceId: string;
-};
-
-/** Providers ranked by the reviews on their visible listings (real data only). */
-function topProviders(services: ProviderService[]): TopProvider[] {
-	const byProvider = new Map<string, TopProvider & { reviewSum: number }>();
-	for (const service of services) {
-		if (!service.providerId || !service.providerName) continue;
-		const entry = byProvider.get(service.providerId) ?? {
-			id: service.providerId,
-			name: service.providerName,
-			image: service.providerImage,
-			services: 0,
-			reviews: 0,
-			reviewSum: 0,
-			rating: null,
-			sampleServiceId: service.id,
-		};
-		entry.services += 1;
-		entry.reviews += reviewCount(service);
-		entry.reviewSum += Number(service.reviewSum ?? 0) || 0;
-		byProvider.set(service.providerId, entry);
-	}
-	return [...byProvider.values()]
-		.map(({ reviewSum, ...entry }) => ({ ...entry, rating: averageRating(reviewSum, entry.reviews) }))
-		.filter((entry) => entry.reviews > 0)
-		.sort((a, b) => b.reviews - a.reviews || (b.rating ?? 0) - (a.rating ?? 0))
-		.slice(0, ROW_LIMIT);
 }
 
 function readVisible(): number {
@@ -116,6 +70,7 @@ export function ServiceHomePage() {
 	const { isGuest } = useGuestBrowse();
 	const [searchOpen, setSearchOpen] = useState(false);
 	const [sortMode, setSortMode] = useState<"popular" | "nearby">("popular");
+	const [selectedAddressId, setSelectedAddressId] = useState("");
 	// Restored after back navigation so the scroll position still has its content.
 	// (This screen only renders on the client, after the auth check.)
 	const [visibleCount, setVisibleCount] = useState(readVisible);
@@ -123,35 +78,71 @@ export function ServiceHomePage() {
 	const [nearbyServices, setNearbyServices] = useState<
 		ProviderService[] | null
 	>(null);
+	const [nearbyError, setNearbyError] = useState<
+		"no-location" | "load-failed" | null
+	>(null);
+	const [nearbyLoading, setNearbyLoading] = useState(false);
+	const nearbyRequestId = useRef(0);
 	const loadingMoreRef = useRef(false);
 	const sentinelRef = useRef<HTMLDivElement>(null);
+	const locationDetailsRef = useRef<HTMLDetailsElement>(null);
 	const { data, loading, error, refresh } = useCachedHomeFeed();
 
 	const signedIn = Boolean(user) && user?.mode === "service";
 	const customerId = signedIn ? (user?.customer?.id ?? "") : "";
-	const bookingsView = useCachedBookings(customerId);
 	const addressesView = useCachedAddresses({ customerId, authUserId: user?.id });
 	const unread = useUnreadCounts(signedIn ? user?.id : null, customerId || null);
 
 	const { categories, banners, featured, services } = data;
+	const addresses = addressesView.data ?? [];
+	const defaultAddress = addresses.find((address) => address.isDefault) ?? addresses[0];
+	const selectedAddress =
+		addresses.find((address) => address.id === selectedAddressId) ??
+		defaultAddress;
+	const selectedLocation = selectedAddress?.location ?? null;
+	const locationLabel = selectedAddress
+		? selectedAddress.label || selectedAddress.full
+		: signedIn
+			? t("homeLocationAdd")
+			: t("homeLocationAddisAbaba");
 
-	useEffect(() => {
-		if (sortMode !== "nearby" || !isBackendMode()) return;
-		if (!navigator.geolocation) return;
-		navigator.geolocation.getCurrentPosition(
-			(position) => {
-				void fetchNearestCatalogServices({
-					lat: position.coords.latitude,
-					lng: position.coords.longitude,
-					radiusKm: 50,
-				}).then((res) => {
-					setNearbyServices(res.error ? null : res.services);
-				});
-			},
-			() => setNearbyServices(null),
-			{ enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
-		);
-	}, [sortMode]);
+	async function loadNearbyServices(location: Coordinates | null) {
+		const requestId = ++nearbyRequestId.current;
+		setNearbyServices(null);
+		setNearbyError(null);
+		if (!location) {
+			setNearbyError("no-location");
+			setNearbyLoading(false);
+			return;
+		}
+
+		setNearbyLoading(true);
+		const result = await fetchNearestCatalogServices({
+			lat: location.latitude,
+			lng: location.longitude,
+			radiusKm: 50,
+		});
+		if (requestId !== nearbyRequestId.current) return;
+		if (result.error) {
+			setNearbyError("load-failed");
+		} else {
+			setNearbyServices(sortByDistance(result.services, location));
+		}
+		setNearbyLoading(false);
+	}
+
+	function changeSortMode(mode: "popular" | "nearby") {
+		setSortMode(mode);
+		setVisibleCount(PAGE_SIZE);
+		if (mode === "nearby") {
+			void loadNearbyServices(selectedLocation);
+			return;
+		}
+		nearbyRequestId.current += 1;
+		setNearbyServices(null);
+		setNearbyError(null);
+		setNearbyLoading(false);
+	}
 
 	useEffect(() => {
 		try {
@@ -163,69 +154,13 @@ export function ServiceHomePage() {
 
 	const sorted = useMemo(() => {
 		if (sortMode === "nearby") {
-			if (nearbyServices) return nearbyServices;
-			return [...services].sort((a, b) => {
-				const da = a.latitude != null && a.longitude != null ? 0 : 1;
-				const db = b.latitude != null && b.longitude != null ? 0 : 1;
-				if (da !== db) return da - db;
-				return (a.serviceName ?? "").localeCompare(b.serviceName ?? "");
-			});
+			const availableServices = nearbyServices ?? services;
+			return selectedLocation
+				? sortByDistance(availableServices, selectedLocation)
+				: availableServices;
 		}
 		return [...services].sort((a, b) => reviewCount(b) - reviewCount(a));
-	}, [services, sortMode, nearbyServices]);
-
-	const popular = useMemo(
-		() =>
-			[...services]
-				.filter((s) => reviewCount(s) > 0)
-				.sort((a, b) => reviewCount(b) - reviewCount(a))
-				.slice(0, ROW_LIMIT),
-		[services],
-	);
-
-	const bookings = useMemo(() => bookingsView.data ?? [], [bookingsView.data]);
-	const upcoming = useMemo(
-		() =>
-			bookings
-				.filter(
-					(b: Booking) =>
-						ACTIVE_BOOKING_STATUSES.has(b.status ?? "") ||
-						isUpcomingBooking({ status: b.status, bookingDate: b.bookingDate, startTime: b.startTime }),
-				)
-				.slice(0, 6),
-		[bookings],
-	);
-
-	// Recommended: other listings in the categories this customer has booked before.
-	const recommended = useMemo(() => {
-		if (!bookings.length) return [];
-		const bookedIds = new Set(bookings.map((b) => b.service?.id).filter(Boolean));
-		const bookedCategories = new Set(
-			bookings
-				.flatMap((b) => [b.service?.categoryName, b.service?.subCategoryName])
-				.filter((name): name is string => Boolean(name))
-				.map((name) => name.toLowerCase()),
-		);
-		if (!bookedCategories.size) return [];
-		return services
-			.filter(
-				(s) =>
-					!bookedIds.has(s.id) &&
-					[s.categoryName, s.subCategoryName].some((name) => name && bookedCategories.has(name.toLowerCase())),
-			)
-			.sort((a, b) => reviewCount(b) - reviewCount(a))
-			.slice(0, ROW_LIMIT);
-	}, [bookings, services]);
-
-	const providers = useMemo(() => topProviders(services), [services]);
-
-	const addresses = addressesView.data ?? [];
-	const defaultAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
-	const locationLabel = defaultAddress
-		? defaultAddress.label || defaultAddress.full
-		: signedIn
-			? t("homeLocationAdd")
-			: t("homeLocationAddisAbaba");
+	}, [services, sortMode, nearbyServices, selectedLocation]);
 
 	const visible = sorted.slice(0, visibleCount);
 	const hasMore = visibleCount < sorted.length;
@@ -262,75 +197,61 @@ export function ServiceHomePage() {
 	const greeting = user?.customer?.fullName?.split(" ")[0] || user?.name || t("homeGuest");
 
 	async function onRefresh() {
-		await Promise.all([refresh(), signedIn ? bookingsView.refresh() : null]);
+		await refresh();
 	}
 
 	return (
 		<div className="min-h-app md:min-h-0">
 			{/* Phone header: location, notifications, search. */}
 			<header
-				className="sticky top-0 z-[var(--z-header)] bg-white/95 backdrop-blur-md supports-[backdrop-filter]:bg-white/85 md:hidden"
+				className="sticky top-0 z-[var(--z-header)] bg-primary text-primary-foreground shadow-sm md:hidden"
 				style={{ paddingTop: "var(--safe-top)" }}
 			>
-				<div className="flex h-[var(--app-header-h)] items-center gap-2 pr-1.5 pl-4">
-					<Image src={appIcon} alt="" width={28} height={28} priority className="size-7 shrink-0 rounded-lg" />
-					{signedIn ? (
-						<Link
-							href="/service/addresses"
-							className="pressable flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-lg"
-						>
-							<span className="text-[11px] leading-tight text-muted-foreground">{t("homeLocationLabel")}</span>
-							<span className="flex min-w-0 items-center gap-1 text-sm leading-tight font-semibold">
-								<MapPinIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
-								<span className="truncate">{locationLabel}</span>
-								<ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-							</span>
-						</Link>
-					) : (
-						<div className="flex min-w-0 flex-1 flex-col justify-center">
-							<span className="text-[15px] leading-tight font-semibold tracking-tight">{BRAND_NAME}</span>
-							<span className="flex items-center gap-1 text-xs leading-tight text-muted-foreground">
-								<MapPinIcon className="size-3 shrink-0" aria-hidden />
-								{t("homeLocationAddisAbaba")}
-							</span>
-						</div>
-					)}
-					{signedIn ? (
-						<Link
-							href="/service/notifications"
-							aria-label={
-								unread.notifications
-									? `${t("notificationsTitle")}, ${t("unreadBadge", { count: unread.notifications })}`
-									: t("notificationsTitle")
+				<div className="flex h-[var(--app-header-h)] items-center gap-2 px-3">
+					<LocationMenu
+						ref={locationDetailsRef}
+						addresses={addresses}
+						selectedAddress={selectedAddress}
+						locationLabel={locationLabel}
+						signedIn={signedIn}
+						onSelect={(address) => {
+							setSelectedAddressId(address.id);
+							setSortMode("nearby");
+							setVisibleCount(PAGE_SIZE);
+							void loadNearbyServices(address.location);
+							if (locationDetailsRef.current) {
+								locationDetailsRef.current.open = false;
 							}
-							className="pressable touch-target relative inline-flex items-center justify-center rounded-full hover:bg-black/5"
-						>
-							<BellIcon className="size-[22px]" strokeWidth={1.9} />
-							{unread.notifications > 0 ? (
-								<span className="absolute top-2 right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#d93025] px-1 text-[10px] font-semibold text-white ring-2 ring-white">
-									{unread.notifications > 9 ? "9+" : unread.notifications}
-								</span>
-							) : null}
-						</Link>
-					) : (
-						<Link
-							href="/home"
-							aria-label={t("navWebsite")}
-							className="pressable touch-target inline-flex items-center justify-center rounded-full hover:bg-black/5"
-						>
-							<GlobeIcon className="size-[22px]" strokeWidth={1.9} />
-						</Link>
-					)}
-				</div>
-				<div className="px-4 pb-3">
+						}}
+					/>
 					<button
 						type="button"
 						onClick={() => setSearchOpen(true)}
-						className="flex h-11 w-full items-center gap-2.5 rounded-xl bg-black/[0.05] px-3.5 text-left text-[15px] text-muted-foreground active:bg-black/[0.08]"
+						className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full bg-white px-3 text-left text-[13px] text-muted-foreground shadow-sm active:bg-white/90"
 					>
-						<SearchIcon className="size-[18px]" aria-hidden />
-						{t("homeSearchServices")}
+						<SearchIcon className="size-[18px] shrink-0 text-primary" aria-hidden />
+						<span className="truncate">{t("homeSearchServices")}</span>
 					</button>
+					<Link
+						href={
+							signedIn
+								? "/service/notifications"
+								: "/login?mode=service&next=%2Fservice%2Fnotifications"
+						}
+						aria-label={
+							unread.notifications
+								? `${t("notificationsTitle")}, ${t("unreadBadge", { count: unread.notifications })}`
+								: t("notificationsTitle")
+						}
+						className="pressable touch-target relative inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/15"
+					>
+						<BellIcon className="size-[22px]" strokeWidth={1.9} />
+						{unread.notifications > 0 ? (
+							<span className="absolute top-2 right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#d93025] px-1 text-[10px] font-semibold text-white ring-2 ring-white">
+								{unread.notifications > 9 ? "9+" : unread.notifications}
+							</span>
+						) : null}
+					</Link>
 				</div>
 			</header>
 
@@ -400,126 +321,29 @@ export function ServiceHomePage() {
 						<HomeSkeleton />
 					) : (
 						<>
-							{banners.length > 0 ? <BannerCarousel banners={banners} /> : null}
-
-							<section aria-labelledby="home-categories">
-								<SectionHeader
-									title={<span id="home-categories">{t("homeCategories")}</span>}
-									action={<SeeAll href="/service/categories" label={t("homeSeeAll")} />}
-								/>
-								<div className="grid grid-cols-4 gap-x-2 gap-y-3 sm:grid-cols-6 lg:grid-cols-8">
-									{categories.slice(0, 7).map((cat) => (
-										<Link
-											key={cat.id}
-											href={`/service/services?category=${cat.id}`}
-											className="pressable flex min-w-0 flex-col items-center gap-1.5"
-										>
-											<span className="flex size-[60px] items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-black/5">
-												{cat.image ? (
-													// eslint-disable-next-line @next/next/no-img-element
-													<img
-														src={cat.image}
-														alt=""
-														loading="lazy"
-														decoding="async"
-														width={60}
-														height={60}
-														className="size-full object-cover"
-													/>
-												) : (
-													<span className="text-lg font-semibold text-primary">
-														{(cat.categoryName || "?").charAt(0)}
-													</span>
-												)}
-											</span>
-											<span className="line-clamp-2 w-full text-center text-[11px] leading-tight font-medium">
-												{cat.categoryName}
-											</span>
-										</Link>
-									))}
-									<Link
-										href="/service/categories"
-										className="pressable flex min-w-0 flex-col items-center gap-1.5"
-									>
-										<span className="flex size-[60px] items-center justify-center rounded-2xl bg-primary/10 text-primary">
-											<LayoutGridIcon className="size-6" aria-hidden />
-										</span>
-										<span className="text-center text-[11px] leading-tight font-medium">{t("homeSeeAll")}</span>
-									</Link>
-								</div>
-							</section>
-
-							{signedIn && upcoming.length > 0 ? (
-								<section aria-label={t("homeUpcomingBookings")}>
-									<SectionHeader
-										title={t("homeUpcomingBookings")}
-										action={<SeeAll href="/service/bookings" label={t("homeSeeAll")} />}
+							{banners.length > 0 ? (
+								<div className="relative -mx-4 px-4 md:mx-0 md:px-0">
+									<div
+										aria-hidden
+										className="absolute inset-x-0 -top-3 aspect-[6/1] bg-primary md:hidden"
 									/>
-									<SwipeRow>
-										{upcoming.map((booking) => (
-											<div key={booking.id} className="w-[44vw] max-w-[200px] shrink-0 snap-start">
-												<CustomerBookingGridCard booking={booking} className="ring-1 ring-black/5" />
-											</div>
-										))}
-									</SwipeRow>
-								</section>
+									<BannerCarousel
+										banners={banners}
+										className="relative z-10"
+									/>
+								</div>
 							) : null}
 
-							<Link
-								href="/service/requests/new"
-								className="pressable flex items-center gap-3 rounded-2xl bg-primary px-4 py-3.5 text-primary-foreground"
+							<section
+								aria-label={t("homeCategories")}
+								className="sticky z-20 -mx-4 border-b border-black/5 bg-app-bg px-4 py-2 md:static md:z-auto md:mx-0 md:border-b-0 md:bg-transparent md:px-0 md:py-0"
+								style={{ top: "calc(var(--safe-top) + var(--app-header-h))" }}
 							>
-								<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
-									<ClipboardListIcon className="size-5" aria-hidden />
-								</span>
-								<span className="min-w-0 flex-1">
-									<span className="block text-sm font-semibold">{t("homeCustomTitle")}</span>
-									<span className="mt-0.5 line-clamp-1 block text-xs text-primary-foreground/80">
-										{t("homeCustomBody")}
-									</span>
-								</span>
-								<ChevronRightIcon className="size-5 shrink-0 opacity-80" aria-hidden />
-							</Link>
-
-							{popular.length > 0 ? (
-								<ServiceRow title={t("homePopularServices")} services={popular} seeAllHref="/service/services?sort=popular" />
-							) : null}
-
-							{recommended.length > 0 ? (
-								<ServiceRow title={t("homeRecommended")} services={recommended} />
-							) : null}
+								<CategoryPills categories={categories} />
+							</section>
 
 							{featured.length > 0 ? (
 								<ServiceRow title={t("homeFeatured")} services={featured} seeAllHref="/service/services?featured=1" />
-							) : null}
-
-							{providers.length > 0 ? (
-								<section aria-label={t("homeTopProviders")}>
-									<SectionHeader title={t("homeTopProviders")} />
-									<SwipeRow>
-										{providers.map((provider) => (
-											<Link
-												key={provider.id}
-												href={`/service/services?provider=${provider.id}`}
-												className="pressable flex w-[132px] shrink-0 snap-start flex-col items-center rounded-2xl bg-white px-3 py-4 text-center ring-1 ring-black/5"
-											>
-												<UserAvatar src={provider.image} name={provider.name} size="lg" className="size-14" />
-												<span className="mt-2 line-clamp-1 w-full text-[13px] font-semibold">{provider.name}</span>
-												<span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-													<StarIcon className="size-3 fill-amber-400 text-amber-400" aria-hidden />
-													{provider.rating != null ? provider.rating.toFixed(1) : "–"}
-													<span aria-hidden>·</span>
-													{t("homeProviderReviews", { count: provider.reviews })}
-												</span>
-												<span className="mt-0.5 text-[11px] text-muted-foreground">
-													{provider.services === 1
-														? t("homeProviderServicesOne")
-														: t("homeProviderServices", { count: provider.services })}
-												</span>
-											</Link>
-										))}
-									</SwipeRow>
-								</section>
 							) : null}
 
 							<section aria-labelledby="home-all">
@@ -530,17 +354,29 @@ export function ServiceHomePage() {
 									<SegmentedControl
 										label={t("homeAllServices")}
 										value={sortMode}
-										onChange={(value) => {
-											setSortMode(value);
-											setVisibleCount(PAGE_SIZE);
-										}}
+										onChange={changeSortMode}
+										variant="primary"
 										options={[
 											{ value: "popular", label: t("homePopular") },
 											{ value: "nearby", label: t("homeNearby") },
 										]}
-										className="w-44"
+										className="w-36"
 									/>
 								</div>
+								{sortMode === "nearby" && nearbyLoading ? (
+									<p role="status" className="mb-3 text-xs text-muted-foreground">
+										{t("homeNearbyLoading", { location: locationLabel })}
+									</p>
+								) : null}
+								{sortMode === "nearby" && nearbyError ? (
+									<p role="status" className="mb-3 text-xs text-muted-foreground">
+										{t(
+											nearbyError === "no-location"
+												? "homeLocationNoCoordinates"
+												: "homeNearbyLoadFailed",
+										)}
+									</p>
+								) : null}
 								{sorted.length === 0 ? (
 									<div className="rounded-xl bg-white px-4 py-8 text-center ring-1 ring-black/5">
 										<p className="text-sm text-muted-foreground">{t("homeNoServices")}</p>
@@ -553,6 +389,7 @@ export function ServiceHomePage() {
 													key={s.id}
 													service={s}
 													compact
+													presentation="catalog"
 													href={`/service/services/${s.id}`}
 													showFeaturedPending={false}
 												/>
@@ -578,10 +415,265 @@ export function ServiceHomePage() {
 	);
 }
 
+function LocationMenu({
+	addresses,
+	selectedAddress,
+	locationLabel,
+	signedIn,
+	onSelect,
+	ref,
+}: {
+	addresses: AddressItem[];
+	selectedAddress: AddressItem | undefined;
+	locationLabel: string;
+	signedIn: boolean;
+	onSelect: (address: AddressItem) => void;
+	ref: React.RefObject<HTMLDetailsElement | null>;
+}) {
+	const { t } = useLocale();
+
+	return (
+		<details ref={ref} className="relative w-fit max-w-28 shrink-0">
+			<summary
+				aria-label={`${t("homeLocationLabel")}: ${locationLabel}`}
+				className="pressable flex h-10 w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-lg"
+			>
+				<MapPinIcon className="size-4 shrink-0 text-white" aria-hidden />
+				<span className="min-w-0 max-w-20 truncate text-[12px] leading-tight font-semibold text-white">
+					{locationLabel}
+				</span>
+				<ChevronDownIcon className="size-3.5 shrink-0 text-white/75" aria-hidden />
+			</summary>
+			<div
+				className="fixed right-4 left-4 z-50 max-h-[min(60svh,24rem)] overflow-y-auto rounded-xl border border-border bg-white p-1 shadow-lg"
+				style={{ top: "calc(var(--safe-top) + var(--app-header-h))" }}
+			>
+				{addresses.length > 0 ? (
+					addresses.map((address) => {
+						const selected = address.id === selectedAddress?.id;
+						return (
+							<button
+								key={address.id}
+								type="button"
+								aria-pressed={selected}
+								onClick={() => onSelect(address)}
+								className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+							>
+								<MapPinIcon className="size-4 shrink-0 text-primary" aria-hidden />
+								<span className="min-w-0 flex-1">
+									<span className="block truncate text-sm font-medium">{address.label}</span>
+									<span className="block truncate text-xs text-muted-foreground">{address.full}</span>
+								</span>
+								{selected ? <CheckIcon className="size-4 shrink-0 text-primary" aria-hidden /> : null}
+							</button>
+						);
+					})
+				) : (
+					<Link
+						href={signedIn ? "/service/addresses" : "/login?mode=service"}
+						className="block rounded-lg px-3 py-3 text-sm font-medium text-primary hover:bg-muted/60"
+					>
+						{signedIn ? t("homeLocationAdd") : t("guestSignInCta")}
+					</Link>
+				)}
+				{addresses.length > 0 ? (
+					<Link
+						href="/service/addresses"
+						className="block border-t border-border/60 px-3 py-3 text-sm font-medium text-primary"
+					>
+						{t("profileAddresses")}
+					</Link>
+				) : null}
+			</div>
+		</details>
+	);
+}
+
+function CategoryPills({ categories }: { categories: ServiceCategory[] }) {
+	const { locale, t } = useLocale();
+	const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
+	const [showAllCategories, setShowAllCategories] = useState(false);
+	const [subCategoriesByCategory, setSubCategoriesByCategory] = useState<
+		Record<string, ServiceSubCategory[]>
+	>({});
+	const [loadingCategoryId, setLoadingCategoryId] = useState<string | null>(
+		null,
+	);
+	const [error, setError] = useState<string | null>(null);
+	const requestId = useRef(0);
+	const activeCategory = categories.find(
+		(category) => category.id === activeCategoryId,
+	);
+
+	async function loadSubCategories(categoryId: string, request: number) {
+		setLoadingCategoryId(categoryId);
+		setError(null);
+		const result = await fetchSubCategories(categoryId);
+		if (request !== requestId.current) return;
+		setLoadingCategoryId(null);
+		if (result.error) {
+			setError(result.error);
+		} else {
+			setSubCategoriesByCategory((current) => ({
+				...current,
+				[categoryId]: result.subCategories,
+			}));
+		}
+	}
+
+	function selectCategory(categoryId: string | null) {
+		const request = ++requestId.current;
+		if (categoryId === activeCategoryId) {
+			setActiveCategoryId(null);
+			setLoadingCategoryId(null);
+			setError(null);
+			return;
+		}
+
+		setActiveCategoryId(categoryId);
+		setError(null);
+		if (
+			!categoryId ||
+			Object.prototype.hasOwnProperty.call(
+				subCategoriesByCategory,
+				categoryId,
+			)
+		) {
+			setLoadingCategoryId(null);
+			return;
+		}
+		void loadSubCategories(categoryId, request);
+	}
+
+	return (
+		<div className="space-y-1.5">
+			<div className="flex min-w-0 items-start gap-2">
+				<div
+					role="group"
+					aria-label={t("homeCategories")}
+					className={cn(
+						"min-w-0 flex-1",
+						showAllCategories
+							? "grid grid-cols-3 gap-2 sm:grid-cols-4"
+							: "flex gap-1.5 overflow-x-auto pb-1 scrollbar-none",
+					)}
+				>
+				<button
+					type="button"
+					aria-pressed={activeCategoryId === null}
+					onClick={() => selectCategory(null)}
+					className={cn(
+						"min-h-8 rounded-full text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+						showAllCategories ? "w-full px-2" : "shrink-0 px-3",
+						activeCategoryId === null
+							? "bg-primary text-primary-foreground"
+							: "bg-white text-foreground hover:bg-muted",
+					)}
+				>
+					{t("discoverAll")}
+				</button>
+				{categories.map((category) => {
+					const selected = category.id === activeCategoryId;
+					return (
+						<button
+							key={category.id}
+							type="button"
+							aria-pressed={selected}
+							onClick={() => selectCategory(category.id)}
+							className={cn(
+								"min-h-8 rounded-full text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+								showAllCategories ? "w-full min-w-0 px-2" : "shrink-0 px-3",
+								selected
+									? "bg-primary text-primary-foreground"
+									: "bg-white text-foreground hover:bg-muted",
+							)}
+						>
+							<span className={cn(showAllCategories && "block truncate")}>
+								{localizeCategoryName(category.categoryName, locale)}
+							</span>
+						</button>
+					);
+				})}
+				</div>
+				{categories.length > 0 ? (
+					<button
+						type="button"
+						aria-label={
+							showAllCategories
+								? t("homeShowCategoryPills")
+								: t("homeShowAllCategories")
+						}
+						aria-pressed={showAllCategories}
+						title={
+							showAllCategories
+								? t("homeShowCategoryPills")
+								: t("homeShowAllCategories")
+						}
+						onClick={() => setShowAllCategories((showAll) => !showAll)}
+						className="pressable inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-muted-foreground ring-1 ring-black/5 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						<LayoutGridIcon className="size-4" aria-hidden />
+					</button>
+				) : null}
+			</div>
+			{activeCategory ? (
+				<div
+					role="group"
+					aria-label={localizeCategoryName(activeCategory.categoryName, locale)}
+					className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-none"
+				>
+					{loadingCategoryId === activeCategory.id ? (
+						<p role="status" className="py-2 text-xs text-muted-foreground">
+							{t("commonLoading")}
+						</p>
+					) : error ? (
+						<div className="flex items-center gap-3 py-1">
+							<p role="alert" className="text-xs text-destructive">{error}</p>
+							<button
+								type="button"
+								onClick={() =>
+									void loadSubCategories(
+										activeCategory.id,
+										++requestId.current,
+									)
+								}
+								className="shrink-0 text-xs font-semibold text-primary underline underline-offset-2"
+							>
+								{t("homeRetry")}
+							</button>
+						</div>
+					) : subCategoriesByCategory[activeCategory.id]?.length ? (
+						subCategoriesByCategory[activeCategory.id].map((subCategory) => (
+							<Link
+								key={subCategory.id}
+								href={`/service/services?category=${activeCategory.id}&q=${encodeURIComponent(subCategory.subCategoryName)}`}
+								className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-border bg-white px-3 text-[12px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+							>
+								{localizeSubCategoryName(subCategory.subCategoryName, locale)}
+							</Link>
+						))
+					) : Object.prototype.hasOwnProperty.call(
+							subCategoriesByCategory,
+							activeCategory.id,
+						) ? (
+						<p className="py-2 text-xs text-muted-foreground">
+							{t("homeNoSubcategories")}
+						</p>
+					) : null}
+				</div>
+			) : null}
+		</div>
+	);
+}
+
 function SeeAll({ href, label }: { href: string; label: string }) {
 	return (
-		<Link href={href} className="inline-flex min-h-9 items-center gap-0.5 px-1 text-[13px] font-semibold text-primary">
-			{label}
+		<Link
+			href={href}
+			aria-label={label}
+			className="inline-flex size-10 items-center justify-center rounded-full bg-black/[0.05] text-foreground transition-colors hover:bg-black/[0.08] md:size-auto md:min-h-9 md:gap-0.5 md:rounded-none md:bg-transparent md:px-1 md:text-[13px] md:font-semibold md:text-primary"
+		>
+			<span className="sr-only md:not-sr-only">{label}</span>
 			<ChevronRightIcon className="size-4" aria-hidden />
 		</Link>
 	);
@@ -600,10 +692,16 @@ function ServiceRow({
 	return (
 		<section aria-label={title}>
 			<SectionHeader title={title} action={seeAllHref ? <SeeAll href={seeAllHref} label={t("homeSeeAll")} /> : null} />
-			<SwipeRow>
+			<SwipeRow className="gap-4" label={title}>
 				{services.map((s) => (
-					<div key={s.id} className="w-[44vw] max-w-[220px] shrink-0 snap-start md:w-[220px]">
-						<ServiceCard service={s} compact href={`/service/services/${s.id}`} showFeaturedPending={false} />
+					<div key={s.id} className="w-[72vw] max-w-[400px] shrink-0 snap-start md:w-[220px]">
+						<ServiceCard
+							service={s}
+							compact
+							presentation="featured"
+							href={`/service/services/${s.id}`}
+							showFeaturedPending={false}
+						/>
 					</div>
 				))}
 			</SwipeRow>
@@ -614,23 +712,25 @@ function ServiceRow({
 function HomeSkeleton() {
 	return (
 		<div className={cn("space-y-6")} role="status" aria-label="Loading">
-			<Skeleton className="aspect-[3.8/1] w-full rounded-xl" />
+			<Skeleton className="aspect-[3.3/1] w-full rounded-xl md:aspect-[4.1/1]" />
 			<div>
-				<Skeleton className="mb-3 h-5 w-32" />
-				<div className="grid grid-cols-4 gap-x-2 gap-y-3">
-					{Array.from({ length: 8 }, (_, i) => (
-						<div key={i} className="flex flex-col items-center gap-1.5">
-							<Skeleton className="size-[60px] rounded-2xl" />
-							<Skeleton className="h-2.5 w-12" />
-						</div>
-					))}
+				<div className="-mx-4 flex items-center gap-2 px-4">
+					<div className="flex min-w-0 flex-1 gap-2 overflow-hidden">
+						{["w-20", "w-28", "w-24", "w-32"].map((width) => (
+							<Skeleton
+								key={width}
+								className={`h-10 ${width} shrink-0 rounded-full`}
+							/>
+						))}
+					</div>
+					<Skeleton className="size-8 shrink-0 rounded-full" />
 				</div>
 			</div>
 			<div>
 				<Skeleton className="mb-3 h-5 w-40" />
 				<div className="flex gap-3 overflow-hidden">
-					{Array.from({ length: 3 }, (_, i) => (
-						<ServiceCardSkeleton key={i} className="w-[44vw] max-w-[220px] shrink-0" />
+					{Array.from({ length: 2 }, (_, i) => (
+						<Skeleton key={i} className="aspect-[1.95/1] w-[72vw] max-w-[400px] shrink-0 rounded-2xl" />
 					))}
 				</div>
 			</div>

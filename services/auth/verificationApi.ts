@@ -143,30 +143,27 @@ export async function saveFcmToken(params: {
 	token: string;
 }): Promise<void> {
 	if (isBackendMode()) {
-		try {
-			if (params.mode === "provider") {
-				await apiFetch("/providers/me", {
-					method: "PUT",
-					auth: true,
-					body: { fcmToken: params.token },
-				});
-			} else {
-				await apiFetch("/customers/me", {
-					method: "PATCH",
-					auth: true,
-					body: { fcmToken: params.token },
-				});
-			}
-		} catch {
-			/* ponytail: push sync is best-effort */
+		if (params.mode === "provider") {
+			await apiFetch("/providers/me", {
+				method: "PUT",
+				auth: true,
+				body: { fcmToken: params.token },
+			});
+		} else {
+			await apiFetch("/customers/me", {
+				method: "PATCH",
+				auth: true,
+				body: { fcmToken: params.token },
+			});
 		}
 		return;
 	}
 
 	const supabase = getSupabase();
 	const table = params.mode === "provider" ? "provider" : "customer";
-	await supabase
+	const { error } = await supabase
 		.from(table)
 		.update({ fcm_token: params.token })
 		.eq("id", params.userId);
+	if (error) throw new Error(error.message);
 }

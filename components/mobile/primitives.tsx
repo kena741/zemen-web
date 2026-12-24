@@ -46,12 +46,14 @@ export function SegmentedControl<T extends string>({
 	options,
 	label,
 	className,
+	variant = "default",
 }: {
 	value: T;
 	onChange: (value: T) => void;
 	options: { value: T; label: string }[];
 	label: string;
 	className?: string;
+	variant?: "default" | "primary";
 }) {
 	const index = Math.max(
 		0,
@@ -61,12 +63,21 @@ export function SegmentedControl<T extends string>({
 		<div
 			role="radiogroup"
 			aria-label={label}
-			className={cn("relative grid rounded-xl bg-black/[0.05] p-1", className)}
+			className={cn(
+				"relative grid rounded-xl bg-black/[0.05] p-1",
+				variant === "primary" && "rounded-full",
+				className,
+			)}
 			style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
 		>
 			<span
 				aria-hidden
-				className="absolute top-1 bottom-1 left-1 rounded-[10px] bg-white shadow-sm transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]"
+				className={cn(
+					"absolute top-1 bottom-1 left-1 transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]",
+					variant === "primary"
+						? "rounded-full bg-primary"
+						: "rounded-[10px] bg-white shadow-sm",
+				)}
 				style={{
 					width: `calc((100% - 0.5rem) / ${options.length})`,
 					transform: `translateX(${index * 100}%)`,
@@ -85,8 +96,15 @@ export function SegmentedControl<T extends string>({
 							onChange(option.value);
 						}}
 						className={cn(
-							"relative z-10 min-h-9 rounded-[10px] px-2 text-[13px] font-medium transition-colors",
-							selected ? "text-foreground" : "text-muted-foreground",
+							"relative z-10 px-2 font-medium transition-colors",
+							variant === "primary"
+								? "min-h-8 rounded-full px-1.5 text-[12px]"
+								: "min-h-9 rounded-[10px] text-[13px]",
+							selected
+								? variant === "primary"
+									? "text-primary-foreground"
+									: "text-foreground"
+								: "text-muted-foreground",
 						)}
 					>
 						{option.label}

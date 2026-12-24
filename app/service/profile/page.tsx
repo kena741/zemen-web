@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { LocaleThemeToggle } from "@/components/app/locale-theme-toggle";
+import { AccountRoleSwitcher } from "@/components/app/account-role-switcher";
 import { RecurringBadge } from "@/components/recurring/recurring-badge";
 import { NotificationPermissionControl } from "@/components/push/notification-permission-control";
 import {
@@ -39,6 +40,7 @@ import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { deleteCustomerAccount } from "@/services/auth";
 import { formatAmount, formatDateTime } from "@/services/bookings/types";
+import { isRecurringBookingTerminal } from "@/lib/recurring";
 import { useAuth } from "@/store/useAuth";
 import { useCachedBookings } from "@/store/useCustomerCache";
 
@@ -80,10 +82,7 @@ export default function CustomerProfilePage() {
 	const subscriptions = useMemo(() => {
 		return bookings
 			.filter((b) => {
-				const status = (b.status ?? "").trim().toLowerCase();
-				if (status === "rejected" || status === "cancelled" || status === "canceled") {
-					return false;
-				}
+				if (isRecurringBookingTerminal(b.status)) return false;
 				return (
 					b.service?.pricingType === "RECURRING" ||
 					Boolean(b.currentPeriodEnd || b.nextCycleDue)
@@ -175,6 +174,8 @@ export default function CustomerProfilePage() {
 					</p>
 				) : null}
 			</div>
+
+			<AccountRoleSwitcher targetMode="provider" />
 
 			<section className="mt-8">
 				<h2 className="mb-3 text-sm font-semibold">{t("profileService")}</h2>

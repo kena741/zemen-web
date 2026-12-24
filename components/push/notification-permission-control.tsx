@@ -45,24 +45,29 @@ export function NotificationPermissionControl() {
 			return;
 		}
 		if (next === "granted") {
-			let token: string | null = null;
-			if (isFirebaseConfigured()) {
-				if ("serviceWorker" in navigator) {
-					await navigator.serviceWorker.register("/firebase-messaging-sw.js");
+			try {
+				let token: string | null = null;
+				if (isFirebaseConfigured()) {
+					if ("serviceWorker" in navigator) {
+						await navigator.serviceWorker.register("/firebase-messaging-sw.js");
+					}
+					token = await getWebFcmToken();
 				}
-				token = await getWebFcmToken();
+				if (!token) {
+					token = `web:${user.id}:${navigator.userAgent.slice(0, 40)}`;
+				}
+				await saveFcmToken({
+					userId:
+						user.mode === "provider"
+							? user.provider?.id ?? user.id
+							: user.customer?.id ?? user.id,
+					mode: user.mode === "provider" ? "provider" : "service",
+					token,
+				});
+			} catch (error) {
+				console.error("Notification setup failed", error);
+				setHint(t("notificationsSetupFailed"));
 			}
-			if (!token) {
-				token = `web:${user.id}:${navigator.userAgent.slice(0, 40)}`;
-			}
-			await saveFcmToken({
-				userId:
-					user.mode === "provider"
-						? user.provider?.id ?? user.id
-						: user.customer?.id ?? user.id,
-				mode: user.mode === "provider" ? "provider" : "service",
-				token,
-			});
 		}
 		setBusy(false);
 	}

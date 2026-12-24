@@ -14,7 +14,19 @@ import {
 	Trash2Icon,
 } from "lucide-react";
 
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogMedia,
+	AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
 	clearChatConversation,
@@ -165,6 +177,7 @@ export function ChatThread({
 	onSent?: () => void;
 }) {
 	const router = useRouter();
+	const { t } = useLocale();
 	const [messages, setMessages] = useState<ChatMessage[]>([]);
 	const [peerName, setPeerName] = useState(defaultPeerName);
 	const [peerImage, setPeerImage] = useState<string | null>(null);
@@ -174,6 +187,7 @@ export function ChatThread({
 	const [error, setError] = useState<string | null>(null);
 	const [showJump, setShowJump] = useState(false);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [confirmClear, setConfirmClear] = useState(false);
 	const bottomRef = useRef<HTMLDivElement>(null);
@@ -384,7 +398,7 @@ export function ChatThread({
 								className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[14px] font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-40"
 							>
 								<Trash2Icon className="size-4" aria-hidden />
-								Clear conversation
+								{t("chatClearConversation")}
 							</button>
 						</div>
 					) : null}
@@ -400,42 +414,63 @@ export function ChatThread({
 				</div>
 			) : null}
 
-			{confirmClear ? (
-				<div
-					role="alertdialog"
-					aria-modal="true"
-					aria-label="Clear conversation"
-					className="absolute inset-0 z-30 flex items-center justify-center bg-black/40 px-6"
-					onClick={() => setConfirmClear(false)}
-				>
-					<div
-						className="w-full max-w-xs rounded-2xl bg-card p-5 shadow-xl"
-						onClick={(e) => e.stopPropagation()}
-					>
-						<p className="text-[16px] font-semibold">Clear conversation?</p>
-						<p className="mt-1.5 text-[13px] leading-snug text-muted-foreground">
-							This removes the chat history for you only. {peerName} keeps
-							their copy.
-						</p>
-						<div className="mt-4 flex justify-end gap-2">
-							<button
-								type="button"
-								onClick={() => setConfirmClear(false)}
-								className="h-10 rounded-full px-4 text-[14px] font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-							>
-								Cancel
-							</button>
-							<button
-								type="button"
-								onClick={() => void handleClear()}
-								className="h-10 rounded-full bg-destructive px-4 text-[14px] font-semibold text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/50 focus-visible:ring-offset-2"
-							>
-								Clear
-							</button>
-						</div>
-					</div>
-				</div>
-			) : null}
+			<AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
+				<AlertDialogContent size="sm">
+					<AlertDialogHeader>
+						<AlertDialogMedia className="bg-destructive/10 text-destructive">
+							<Trash2Icon aria-hidden />
+						</AlertDialogMedia>
+						<AlertDialogTitle>
+							{t("chatClearConfirmTitle")}
+						</AlertDialogTitle>
+						<AlertDialogDescription>
+							{t("chatClearConfirmDescription", { name: peerName })}
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>{t("commonCancel")}</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							onClick={() => void handleClear()}
+						>
+							{t("chatClearAction")}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+			<AlertDialog
+				open={deleteTarget !== null}
+				onOpenChange={(open) => {
+					if (!open) setDeleteTarget(null);
+				}}
+			>
+				<AlertDialogContent size="sm">
+					<AlertDialogHeader>
+						<AlertDialogMedia className="bg-destructive/10 text-destructive">
+							<Trash2Icon aria-hidden />
+						</AlertDialogMedia>
+						<AlertDialogTitle>
+							{t("chatDeleteConfirmTitle")}
+						</AlertDialogTitle>
+						<AlertDialogDescription>
+							{t("chatDeleteConfirmDescription")}
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>{t("commonCancel")}</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							onClick={() => {
+								const target = deleteTarget;
+								setDeleteTarget(null);
+								if (target) void handleDelete(target);
+							}}
+						>
+							{t("commonDelete")}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 
 			<div className="relative min-h-0 flex-1">
 				<div
@@ -545,11 +580,14 @@ export function ChatThread({
 										{mine && !sending && selectedId === m.chatID ? (
 											<button
 												type="button"
-												onClick={() => void handleDelete(m)}
+												onClick={() => {
+													setSelectedId(null);
+													setDeleteTarget(m);
+												}}
 												className="mt-1 inline-flex h-8 items-center gap-1.5 rounded-full bg-destructive/10 px-3 text-[12.5px] font-semibold text-destructive transition-colors hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40"
 											>
 												<Trash2Icon className="size-3.5" aria-hidden />
-												Delete message
+												{t("chatDeleteMessageAction")}
 											</button>
 										) : null}
 									</li>
