@@ -147,6 +147,20 @@ function isPendingWithdrawalStatus(status: unknown): boolean {
 	return s === "pending" || s === "" || s === "hold";
 }
 
+export function resolveCustomerWithdrawalWallet(
+	customerByAuthId: { id?: unknown; wallet_amount?: unknown } | null,
+	customerByProfileId: { id?: unknown; wallet_amount?: unknown } | null,
+	fallbackCustomerId: string,
+): { ownerId: string; balance: number } | null {
+	const customer = customerByAuthId ?? customerByProfileId;
+	if (!customer) return null;
+	const balance = Number(customer.wallet_amount ?? 0);
+	return {
+		ownerId: String(customer.id ?? fallbackCustomerId),
+		balance: Number.isFinite(balance) ? balance : 0,
+	};
+}
+
 export async function requestWithdrawal(params: {
 	providerId: string;
 	amount: number;
@@ -268,6 +282,7 @@ export async function requestWithdrawal(params: {
 /** Customer withdrawal request to Telebirr (item 14). Queue-only; admin pays out. */
 export async function requestCustomerWithdrawal(params: {
 	customerId: string;
+	authUserId: string;
 	amount: number;
 	phone: string;
 	holderName: string;
@@ -283,16 +298,39 @@ export async function requestCustomerWithdrawal(params: {
 	const supabase = getSupabase();
 	const { data: customer, error: balErr } = await supabase
 		.from("customer")
-		.select("wallet_amount")
+		.select("id, wallet_amount")
 		.eq("id", params.customerId)
 		.maybeSingle();
 	if (balErr) return { ok: false, error: balErr.message };
-	const balance = Number((customer as { wallet_amount?: unknown } | null)?.wallet_amount ?? 0) || 0;
+	let customerByAuthId: { id?: unknown; wallet_amount?: unknown } | null = null;
+	const customerByProfileId = customer as
+		| { id?: unknown; wallet_amount?: unknown }
+		| null;
+	if (params.authUserId) {
+		const { data, error } = await supabase
+			.from("customer")
+			.select("id, wallet_amount")
+			.eq("user_id", params.authUserId)
+			.maybeSingle();
+		if (error) return { ok: false, error: error.message };
+		customerByAuthId = data as
+			| { id?: unknown; wallet_amount?: unknown }
+			| null;
+	}
+	const wallet = resolveCustomerWithdrawalWallet(
+		customerByAuthId,
+		customerByProfileId,
+		params.customerId,
+	);
+	if (!wallet) {
+		return { ok: false, error: "Customer wallet was not found." };
+	}
+	const { ownerId, balance } = wallet;
 
 	const { data: recentRows, error: pendingErr } = await supabase
 		.from("withdrawal_history")
 		.select("amount, paymentStatus")
-		.eq("providerId", params.customerId)
+		.eq("providerId", ownerId)
 		.order("createdDate", { ascending: false })
 		.limit(20);
 	if (pendingErr) return { ok: false, error: pendingErr.message };
@@ -311,7 +349,7 @@ export async function requestCustomerWithdrawal(params: {
 
 	const { error } = await supabase.from("withdrawal_history").insert({
 		id: crypto.randomUUID(),
-		providerId: params.customerId,
+		providerId: ownerId,
 		amount: String(params.amount),
 		note: params.note?.trim() || null,
 		paymentStatus: "pending",

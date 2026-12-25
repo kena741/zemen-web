@@ -153,7 +153,13 @@ export async function fetchInbox(
 								: null,
 				};
 			});
-			return { threads, error: null };
+			return {
+				threads: threads.filter(
+					(thread) =>
+						Boolean(thread.peerId) && thread.peerId !== currentUserId,
+				),
+				error: null,
+			};
 		} catch (e) {
 			return {
 				threads: [],
@@ -175,7 +181,7 @@ export async function fetchInbox(
 
 	const base = (data ?? []).map((row) =>
 		mapInboxRow(row as Record<string, unknown>, currentUserId),
-	);
+	).filter((thread) => Boolean(thread.peerId) && thread.peerId !== currentUserId);
 
 	const peers = await Promise.all(
 		base.map(async (t) => {
@@ -252,6 +258,9 @@ export async function sendChatMessage(params: {
 }): Promise<{ ok: boolean; error: string | null }> {
 	const text = params.message.trim();
 	if (!text) return { ok: false, error: "Message is empty" };
+	if (params.senderId && params.senderId === params.receiverId) {
+		return { ok: false, error: "Cannot send a message to yourself." };
+	}
 
 	if (isBackendMode()) {
 		try {

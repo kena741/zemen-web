@@ -146,19 +146,48 @@ export async function fetchServicePostingTiers(): Promise<{
 export interface ProviderTierDetails {
 	max: number;
 	paidAt: string | null;
+	error: string | null;
 }
 
 /** Plan max + start date for the provider profile subscription card (item 1). */
 export async function fetchProviderTierDetails(
 	providerId: string,
 ): Promise<ProviderTierDetails> {
-	if (!providerId) return { max: 0, paidAt: null };
+	if (!providerId) return { max: 0, paidAt: null, error: null };
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<Record<string, unknown>>("/providers/me", {
+				auth: true,
+			});
+			return {
+				max: parseTierMax(row.serviceTierMax ?? row.service_tier_max),
+				paidAt:
+					row.serviceTierPaidAt != null || row.service_tier_paid_at != null
+						? String(row.serviceTierPaidAt ?? row.service_tier_paid_at)
+						: null,
+				error: null,
+			};
+		} catch (e) {
+			return {
+				max: 0,
+				paidAt: null,
+				error: e instanceof Error ? e.message : "Failed to load listing plan",
+			};
+		}
+	}
 	const { data, error } = await getSupabase()
 		.from("provider")
 		.select("service_tier_max, service_tier_paid_at")
 		.eq("id", providerId)
 		.maybeSingle();
-	if (error) return { max: await fetchProviderTierMax(providerId), paidAt: null };
+	if (error) {
+		console.error("fetchProviderTierDetails", error);
+		return {
+			max: await fetchProviderTierMax(providerId),
+			paidAt: null,
+			error: error.message,
+		};
+	}
 	const row = data as {
 		service_tier_max?: unknown;
 		service_tier_paid_at?: unknown;
@@ -169,6 +198,7 @@ export async function fetchProviderTierDetails(
 			row?.service_tier_paid_at != null
 				? String(row.service_tier_paid_at)
 				: null,
+		error: null,
 	};
 }
 

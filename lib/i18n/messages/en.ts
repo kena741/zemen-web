@@ -347,6 +347,7 @@ export const en = {
 	requestSearchPlaceholder: "Search your requests",
 	requestViewPhotos: "View request photos",
 	requestBidAmount: "Bid Amount",
+	requestPayAcceptedBid: "Pay for accepted bid",
 
 	profileTitle: "Profile",
 	profileEdit: "Edit profile",
@@ -953,8 +954,6 @@ export const en = {
 	providerFreeServiceUpgrade: "Upgrade plan",
 	providerServiceLimitReached:
 		"Service limit reached ({used}/{limit}). Upgrade your plan to add more.",
-	providerFreeCategoryHint:
-		"Cleaning, chef, and other free categories can be posted without a plan. Other categories require an upgrade.",
 	providerPaidCategoryNeedsUpgrade:
 		"Paid categories need a listing plan.",
 	providerPlanUsage: "Plan listings: {used}/{limit}",
@@ -990,6 +989,8 @@ export const en = {
 	providerBidWaiting:
 		"You bid {amount}. Waiting for the customer to accept.",
 	providerBidPlaceholder: "Enter amount",
+	providerBidDescription: "Offer details (optional)",
+	providerBidDescriptionPlaceholder: "Describe what your bid includes",
 	providerPlaceBid: "Place bid",
 	providerBiddingClosed: "Bidding is closed for this job.",
 	providerHandymenCount: "{count} team members",
@@ -1141,13 +1142,10 @@ export const en = {
 	providerHelpSupport: "Help & Support",
 	providerTierUpgradeDelta: "upgrade price",
 	providerUpgradeToUnlimited: "Upgrade to Unlimited",
-	providerApprovalConfirm:
-		"I confirm the platform owner approved this service for publication on the Mini App.",
-	providerApprovalDoc: "Approval document",
-	providerApprovalDocHint:
-		"Upload the approval document from the platform owner (image or PDF).",
-	providerApprovalRequired:
-		"Confirm the platform owner approval and upload the approval document.",
+	providerListingConfirmation:
+		"I confirm these service details are accurate and that I have permission to offer this service.",
+	providerListingConfirmationRequired:
+		"Confirm that the service details are accurate before publishing.",
 	customerWithdraw: "Withdraw to Telebirr",
 	customerWithdrawTitle: "Withdraw funds",
 	customerWithdrawHint:

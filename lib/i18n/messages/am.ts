@@ -336,6 +336,7 @@ export const am: Record<MessageKey, string> =
 	requestSearchPlaceholder: "ጥያቄዎችዎን ይፈልጉ",
 	requestViewPhotos: "የጥያቄ ፎቶዎችን ይመልከቱ",
 	requestBidAmount: "የቅናሽ መጠን",
+	requestPayAcceptedBid: "ለተቀበለው ቅናሽ ይክፈሉ",
 
 	profileTitle: "መገለጫ",
 	profileEdit: "መገለጫ አርትዕ",
@@ -929,8 +930,6 @@ export const am: Record<MessageKey, string> =
 	providerFreeServiceUpgrade: "ዕቅድ አሻሽል",
 	providerServiceLimitReached:
 		"የአገልግሎት ገደብ ተደርሷል ({used}/{limit})። ተጨማሪ ለመጨመር ዕቅድዎን ያሻሽሉ።",
-	providerFreeCategoryHint:
-		"ጽዳት፣ ሼፍ እና ሌሎች ነጻ ምድቦች ያለ ዕቅድ መለጠፍ ይችላሉ። ሌሎች ምድቦች ማሻሻያ ያስፈልጋቸዋል።",
 	providerPaidCategoryNeedsUpgrade: "የሚከፈልባቸው ምድቦች የዝርዝር ዕቅድ ያስፈልጋቸዋል።",
 	providerPlanUsage: "የዕቅድ ዝርዝሮች፡ {used}/{limit}",
 	providerServiceImages: "ምስሎች",
@@ -962,6 +961,8 @@ export const am: Record<MessageKey, string> =
 	providerProviderBid: "አቅራቢ {id}",
 	providerBidWaiting: "{amount} ቅናሽ አቅርበዋል። ደንበኛው እስኪቀበል ድረስ በመጠባበቅ ላይ።",
 	providerBidPlaceholder: "መጠን ያስገቡ",
+	providerBidDescription: "የቅናሹ ዝርዝር (አማራጭ)",
+	providerBidDescriptionPlaceholder: "በቅናሽዎ የሚካተተውን ይግለጹ",
 	providerPlaceBid: "ቅናሽ አቅርብ",
 	providerBiddingClosed: "ለዚህ ስራ ቅናሽ ተዘግቷል።",
 	providerHandymenCount: "{count} የቡድን አባላት",
@@ -1111,13 +1112,10 @@ export const am: Record<MessageKey, string> =
 	providerMenuAbout: "ስለ",
 	providerHelpSupport: "እገዛ እና ድጋፍ",
 	providerTierUpgradeDelta: "የማሻሻያ ዋጋ",
-	providerApprovalConfirm:
-		"የፕላትፎርሙ ባለቤት ይህን አገልግሎት በሚኒ አፕ ላይ ለማሳየት እንዳጸደቀ አረጋግጣለሁ።",
-	providerApprovalDoc: "የፈቃድ ሰነድ",
-	providerApprovalDocHint:
-		"ከፕላትፎርሙ ባለቤት የተገኘውን የፈቃድ ሰነድ ይስቀሉ (ምስል ወይም PDF)።",
-	providerApprovalRequired:
-		"የፕላትፎርሙን ባለቤት ፈቃድ ያረጋግጡ እና የፈቃድ ሰነድ ይስቀሉ።",
+	providerListingConfirmation:
+		"የአገልግሎቱ ዝርዝሮች ትክክለኛ እንደሆኑ እና አገልግሎቱን ለማቅረብ ፈቃድ እንዳለኝ አረጋግጣለሁ።",
+	providerListingConfirmationRequired:
+		"ከማተምዎ በፊት የአገልግሎቱ ዝርዝሮች ትክክለኛ መሆናቸውን ያረጋግጡ።",
 	customerWithdraw: "ወደ ቴሌብር አውጣ",
 	customerWithdrawTitle: "ገንዘብ ማውጣት",
 	customerWithdrawHint:

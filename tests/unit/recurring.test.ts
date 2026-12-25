@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
 	addBillingInterval,
+	effectiveBillingPeriodEnd,
 	isNextCyclePaymentDue,
 	isRecurringBookingTerminal,
 } from "@/lib/recurring";
@@ -22,6 +23,16 @@ describe("recurring billing periods", () => {
 		expect(
 			addBillingInterval(new Date("2024-02-29T10:20:00.000Z"), "YEAR").toISOString(),
 		).toBe("2025-02-28T10:20:00.000Z");
+	});
+
+	it("recomputes short-cycle end times from their start instead of a stale month end", () => {
+		expect(
+			effectiveBillingPeriodEnd({
+				currentPeriodStart: "2026-02-01T10:00:00.000Z",
+				currentPeriodEnd: "2026-03-05T10:00:00.000Z",
+				billingInterval: "HOUR",
+			}),
+		).toBe("2026-02-01T11:00:00.000Z");
 	});
 
 	it("opens the next-cycle payment window and blocks terminal bookings", () => {

@@ -173,6 +173,22 @@ export default function RequestDetailPage() {
 		);
 	}
 
+	function onPayAcceptedBid() {
+		if (!job) return;
+		const acceptedBid = bids.find(
+			(bid) => bid.providerId === job.providerId,
+		);
+		const providerId = job.providerId ?? acceptedBid?.providerId ?? "";
+		const bidPrice = job.bidPrice ?? acceptedBid?.price ?? "";
+		if (!providerId || !bidPrice) {
+			setError(t("requestInvalidBid"));
+			return;
+		}
+		router.push(
+			`/service/book/${job.id}?postJob=1&bidPrice=${encodeURIComponent(bidPrice)}&providerId=${encodeURIComponent(providerId)}`,
+		);
+	}
+
 	if (loading) {
 		return <ServiceLoading />;
 	}
@@ -197,6 +213,9 @@ export default function RequestDetailPage() {
 		job.status === "rejected"
 			? "bg-muted text-muted-foreground"
 			: "bg-primary/10 text-primary";
+	const acceptedBid = bids.find((bid) => bid.providerId === job.providerId);
+	const acceptedProviderId = job.providerId ?? acceptedBid?.providerId;
+	const acceptedBidPrice = job.bidPrice ?? acceptedBid?.price;
 
 	return (
 		<div className="mx-auto max-w-lg px-4 pt-4 pb-10 md:px-6 md:pt-8">
@@ -358,6 +377,24 @@ export default function RequestDetailPage() {
 					</div>
 				) : null}
 			</section>
+
+			{job.accepted &&
+			!job.isPaid &&
+			acceptedProviderId &&
+			acceptedBidPrice ? (
+				<section className="mt-4 rounded-2xl border border-primary/20 bg-[#f4f8f1] p-4">
+					<p className="text-sm font-semibold text-foreground">
+						{t("statusAccepted")}
+					</p>
+					<Button
+						type="button"
+						onClick={onPayAcceptedBid}
+						className="mt-3 h-11 w-full rounded-xl text-sm font-semibold"
+					>
+						{t("requestPayAcceptedBid")} · {formatAmount(acceptedBidPrice)}
+					</Button>
+				</section>
+			) : null}
 
 			{lightboxIndex != null && job.imageUrls.length > 0 ? (
 				<ImageLightbox

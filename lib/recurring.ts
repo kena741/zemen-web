@@ -196,6 +196,27 @@ export function addBillingInterval(
 	}
 }
 
+export function effectiveBillingPeriodEnd(params: {
+	currentPeriodStart?: string | null;
+	createdAt?: string | null;
+	currentPeriodEnd?: string | null;
+	billingInterval?: string | null;
+	billingIntervalCount?: number | null;
+}): string | null {
+	if (!isShortRecurringCycle(params.billingInterval)) {
+		return params.currentPeriodEnd ?? null;
+	}
+	const start = params.currentPeriodStart ?? params.createdAt;
+	if (!start) return null;
+	const date = new Date(start);
+	if (Number.isNaN(date.getTime())) return null;
+	return addBillingInterval(
+		date,
+		params.billingInterval,
+		params.billingIntervalCount ?? 1,
+	).toISOString();
+}
+
 export function calendarDaysUntil(end: Date | string | null | undefined): number | null {
 	if (!end) return null;
 	const endDate = typeof end === "string" ? new Date(end) : end;

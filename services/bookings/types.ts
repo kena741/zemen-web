@@ -1,3 +1,5 @@
+import { effectiveBillingPeriodEnd } from "@/lib/recurring";
+
 export interface BookingAddress {
 	locality?: string | null;
 	address?: string | null;
@@ -289,10 +291,14 @@ export function mapBookingRow(row: Record<string, unknown>): Booking {
 			row.serviceProof ?? row.service_proof ?? row.serviceProofModel,
 		),
 		bookingAddress: parseAddress(row.bookingAddress),
-		service: parseService(row.serviceDetails, serviceId, {
-			serviceName: asString(row.serviceName ?? row.service_name),
-			serviceImage: parseImages(row.serviceImage ?? row.service_image),
-		}),
+		service: parseService(
+			row.serviceDetails ?? row.service_details ?? row.service,
+			serviceId,
+			{
+				serviceName: asString(row.serviceName ?? row.service_name),
+				serviceImage: parseImages(row.serviceImage ?? row.service_image),
+			},
+		),
 		createdAt: asString(row.createdAt),
 		currentPeriodStart: asString(
 			row.currentPeriodStart ?? row.current_period_start,
@@ -300,6 +306,21 @@ export function mapBookingRow(row: Record<string, unknown>): Booking {
 		currentPeriodEnd: asString(row.currentPeriodEnd ?? row.current_period_end),
 		nextCycleDue: asBool(row.nextCycleDue ?? row.next_cycle_due),
 	};
+}
+
+export function bookingCurrentPeriodEnd(
+	booking: Pick<
+		Booking,
+		"currentPeriodStart" | "currentPeriodEnd" | "createdAt" | "service"
+	>,
+): string | null {
+	return effectiveBillingPeriodEnd({
+		currentPeriodStart: booking.currentPeriodStart,
+		createdAt: booking.createdAt,
+		currentPeriodEnd: booking.currentPeriodEnd,
+		billingInterval: booking.service?.billingInterval,
+		billingIntervalCount: booking.service?.billingIntervalCount,
+	});
 }
 
 export function customerDisplayName(booking: Booking): string {

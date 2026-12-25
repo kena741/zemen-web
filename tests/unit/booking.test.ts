@@ -123,6 +123,22 @@ describe("booking row mapping", () => {
 		expect(booking.service?.serviceName).toBeNull();
 		expect(booking.service?.serviceImage).toEqual([]);
 	});
+
+	it("maps recurring service details from snake-case booking payloads", () => {
+		const booking = mapBookingRow({
+			id: "b3",
+			service_id: "s3",
+			service_details: {
+				id: "s3",
+				pricing_type: "RECURRING",
+				billing_interval: "HOUR",
+				billing_interval_count: 1,
+			},
+		});
+
+		expect(booking.service?.pricingType).toBe("RECURRING");
+		expect(booking.service?.billingInterval).toBe("HOUR");
+	});
 });
 
 describe("guest browse paths", () => {

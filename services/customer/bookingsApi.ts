@@ -7,15 +7,20 @@ import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import {
 	mapBookingRow,
+	parseService,
 	type Booking,
 } from "@/services/bookings/types";
+import {
+	mergeService,
+	needsServiceInfo,
+} from "@/services/bookings/hydrateServices";
 import * as backend from "./bookingsBackend";
 
 async function attachServiceNames(bookings: Booking[]): Promise<Booking[]> {
 	const ids = [
 		...new Set(
 			bookings
-				.filter((b) => b.serviceId && !b.service?.serviceName)
+				.filter((b) => b.serviceId && needsServiceInfo(b.service))
 				.map((b) => b.serviceId!),
 		),
 	];
@@ -23,29 +28,24 @@ async function attachServiceNames(bookings: Booking[]): Promise<Booking[]> {
 
 	const { data } = await getSupabase()
 		.from("service")
-		.select("id, serviceName, price, duration, serviceImage")
+		.select("*")
 		.in("id", ids);
 
 	const map = new Map<string, Booking["service"]>();
 	for (const row of data ?? []) {
 		const r = row as Record<string, unknown>;
 		const id = String(r.id ?? "");
-		map.set(id, {
-			id,
-			serviceName: r.serviceName != null ? String(r.serviceName) : null,
-			price: r.price != null ? String(r.price) : null,
-			duration: r.duration != null ? String(r.duration) : null,
-			serviceImage: Array.isArray(r.serviceImage)
-				? r.serviceImage.map(String)
-				: [],
-		});
+		map.set(id, parseService(r, id));
 	}
 
 	return bookings.map((b) => {
-		if (b.service?.serviceName || !b.serviceId || !map.has(b.serviceId)) {
+		if (!b.serviceId || !map.has(b.serviceId)) {
 			return b;
 		}
-		return { ...b, service: map.get(b.serviceId)! };
+		return {
+			...b,
+			service: mergeService(b.service, b.serviceId, map.get(b.serviceId) ?? null),
+		};
 	});
 }
 

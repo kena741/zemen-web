@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { jobMatchesProviderCategories } from "@/services/jobs/jobsApi";
+import {
+	isAdminApprovedJobRequest,
+	jobMatchesProviderCategories,
+	mapJobRequestRow,
+} from "@/services/jobs/jobsApi";
 
 describe("jobMatchesProviderCategories", () => {
 	it("rejects same parent category with different subcategory", () => {
@@ -13,6 +17,29 @@ describe("jobMatchesProviderCategories", () => {
 				},
 			),
 		).toBe(false);
+	});
+
+	describe("admin-approved job requests", () => {
+		it("only exposes accepted requests to providers", () => {
+			expect(isAdminApprovedJobRequest({ status: "accepted" })).toBe(true);
+			expect(isAdminApprovedJobRequest({ status: "pending" })).toBe(false);
+			expect(isAdminApprovedJobRequest({ status: null })).toBe(false);
+		});
+
+		it("maps accepted-bid payment state and bid descriptions", () => {
+			const job = mapJobRequestRow({
+				id: "job-1",
+				status: "accepted",
+				providerId: "provider-1",
+				bidPrice: "500",
+				is_paid: true,
+				bidList: [{ providerId: "provider-1", message: "Includes materials." }],
+			});
+
+			expect(job.bidPrice).toBe("500");
+			expect(job.isPaid).toBe(true);
+			expect(job.bidList[0]?.note).toBe("Includes materials.");
+		});
 	});
 
 	it("matches on shared subcategory id", () => {

@@ -10,6 +10,7 @@ import { saveServiceDraft } from "@/lib/service-draft";
 import { PlacesAddressField } from "@/components/addresses/places-address-field";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
+	parseBillingCycle,
 	type RecurringPaymentSettings,
 	RECURRING_PAYMENT_SETTINGS_DEFAULT,
 } from "@/lib/recurring";
@@ -174,7 +175,7 @@ export function ServiceForm({
 		initial?.pricingType ?? "ONE_TIME",
 	);
 	const [billingInterval, setBillingInterval] = useState(
-		initial?.billingInterval ?? "MONTH",
+		parseBillingCycle(initial?.billingInterval) ?? "MONTH",
 	);
 	const isRecurring = pricingType === "RECURRING";
 	const [prePaymentPercent, setPrePaymentPercent] = useState(() => {
@@ -212,12 +213,19 @@ export function ServiceForm({
 	const [error, setError] = useState<string | null>(null);
 	const [recurringSettings, setRecurringSettings] =
 		useState<RecurringPaymentSettings>(RECURRING_PAYMENT_SETTINGS_DEFAULT);
-	const [approvalConfirmed, setApprovalConfirmed] = useState(false);
-	const [approvalFile, setApprovalFile] = useState<File | null>(null);
+	const [listingConfirmed, setListingConfirmed] = useState(false);
 
 	useEffect(() => {
-		void fetchRecurringPaymentSettings().then(setRecurringSettings);
-	}, []);
+		void fetchRecurringPaymentSettings().then((settings) => {
+			setRecurringSettings(settings);
+			if (mode === "edit") return;
+			setBillingInterval((current) =>
+				settings.availableCycles.some((cycle) => cycle === current)
+					? current
+					: (settings.availableCycles[0] ?? "MONTH"),
+			);
+		});
+	}, [mode]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -276,16 +284,14 @@ export function ServiceForm({
 	);
 	const intervalOptions = useMemo(() => {
 		const allowed = new Set(recurringSettings.availableCycles);
-		const filtered = INTERVAL_OPTIONS.filter((o) => allowed.has(o.value));
+		const existingInterval = parseBillingCycle(initial?.billingInterval);
+		const filtered = INTERVAL_OPTIONS.filter(
+			(o) =>
+				allowed.has(o.value) ||
+				(mode === "edit" && o.value === existingInterval),
+		);
 		return filtered.length > 0 ? filtered : [...INTERVAL_OPTIONS];
-	}, [recurringSettings.availableCycles]);
-
-	useEffect(() => {
-		if (pricingType !== "RECURRING") return;
-		if (!intervalOptions.some((o) => o.value === billingInterval)) {
-			setBillingInterval(intervalOptions[0]?.value ?? "MONTH");
-		}
-	}, [pricingType, intervalOptions, billingInterval]);
+	}, [initial?.billingInterval, mode, recurringSettings.availableCycles]);
 
 	function onPickFiles(files: FileList | null) {
 		if (!files?.length) return;
@@ -334,23 +340,10 @@ export function ServiceForm({
 			}
 		}
 
-		if (mode === "create" && (!approvalConfirmed || !approvalFile)) {
-			setError(t("providerApprovalRequired"));
+		if (mode === "create" && !listingConfirmed) {
+			setError(t("providerListingConfirmationRequired"));
 			setBusy(false);
 			return;
-		}
-		let approvalDocument: string | null = null;
-		if (approvalFile) {
-			const uploadDoc = await uploadServiceImages({
-				authUserId,
-				files: [approvalFile],
-			});
-			if (uploadDoc.error || !uploadDoc.urls[0]) {
-				setBusy(false);
-				setError(uploadDoc.error ?? "Approval document upload failed.");
-				return;
-			}
-			approvalDocument = uploadDoc.urls[0];
 		}
 
 		const baseInput = {
@@ -380,7 +373,6 @@ export function ServiceForm({
 			prePayment: !isRecurring,
 			prePaymentPercent: isRecurring ? 100 : prePaymentPercent,
 			allowsCustomOffer: isRecurring ? false : allowsCustomOffer,
-			approvalDocument,
 		};
 		const res = await upsertService({
 			authUserId,
@@ -600,10 +592,6 @@ export function ServiceForm({
 					aria-label={t("commonDiscount")}
 					suffix="%"
 				/>
-				<p className="px-0.5 text-[12px] text-muted-foreground">
-					{t("providerAdminCommission")}: -- · Max{" "}
-					{SERVICE_CONSTRAINTS.maxDiscount}%
-				</p>
 			</div>
 
 			{!isRecurring ? (
@@ -722,29 +710,16 @@ export function ServiceForm({
 					{t("providerServiceEditPendingHint")}
 				</p>
 			) : (
-				<div className="space-y-2 rounded-xl border border-border bg-white p-4">
+				<div className="rounded-xl border border-border bg-white p-4">
 					<label className="flex items-start gap-2 text-[13px] leading-snug">
 						<input
 							type="checkbox"
-							checked={approvalConfirmed}
-							onChange={(e) => setApprovalConfirmed(e.target.checked)}
+							checked={listingConfirmed}
+							onChange={(e) => setListingConfirmed(e.target.checked)}
 							className="mt-0.5 size-4 shrink-0"
 						/>
-						<span>{t("providerApprovalConfirm")}</span>
+						<span>{t("providerListingConfirmation")}</span>
 					</label>
-					<label className="block text-[13px] font-medium">
-						{t("providerApprovalDoc")}
-					</label>
-					<input
-						type="file"
-						accept="image/*,application/pdf"
-						required
-						onChange={(e) => setApprovalFile(e.target.files?.[0] ?? null)}
-						className="block w-full text-[13px]"
-					/>
-					<p className="text-[12px] text-muted-foreground">
-						{t("providerApprovalDocHint")}
-					</p>
 				</div>
 			)}
 

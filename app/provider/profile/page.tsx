@@ -132,6 +132,7 @@ export default function ProviderProfilePage() {
 	const [tiers, setTiers] = useState<ServiceTier[]>([]);
 	const [tierMax, setTierMax] = useState(0);
 	const [tierPaidAt, setTierPaidAt] = useState<string | null>(null);
+	const [tierError, setTierError] = useState<string | null>(null);
 	const [planLoading, setPlanLoading] = useState(true);
 	const [commission, setCommission] = useState<AdminCommission | null>(null);
 
@@ -150,6 +151,7 @@ export default function ProviderProfilePage() {
 			setTiers(tierRes.tiers);
 			setTierMax(tierDetails.max);
 			setTierPaidAt(tierDetails.paidAt);
+			setTierError(tierDetails.error);
 			setCommission(commissionRes);
 			setPlanLoading(false);
 		})();
@@ -255,6 +257,11 @@ export default function ProviderProfilePage() {
 							<p className="text-sm text-muted-foreground">{t("commonLoading")}</p>
 						) : (
 							<>
+								{tierError ? (
+									<p role="alert" className="mb-3 text-sm text-destructive">
+										{tierError}
+									</p>
+								) : null}
 								<div className="flex items-start gap-3">
 									{hasPlan ? (
 										<VerifiedIcon className="mt-0.5 size-6 shrink-0 text-muted-foreground" />
@@ -281,17 +288,11 @@ export default function ProviderProfilePage() {
 											</div>
 										) : null}
 									</div>
-									<span
-										className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-											hasPlan
-												? "bg-primary/10 text-primary"
-												: "bg-destructive/10 text-destructive"
-										}`}
-									>
-										{hasPlan
-											? t("providerPlanActive")
-											: t("providerPlanInactive")}
-									</span>
+									{hasPlan ? (
+										<span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+											{t("providerPlanActive")}
+										</span>
+									) : null}
 								</div>
 								<Link
 									href="/provider/tier"

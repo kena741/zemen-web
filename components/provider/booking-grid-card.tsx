@@ -59,7 +59,7 @@ export function BookingGridCard({
 				className,
 			)}
 		>
-			<div className="relative aspect-4/3 w-full bg-muted">
+			<div className="relative aspect-4/3 w-full overflow-hidden bg-muted">
 				{image && !imgFailed ? (
 					// eslint-disable-next-line @next/next/no-img-element
 					<img
@@ -171,7 +171,7 @@ export function UpcomingListCard({
 			className="block overflow-hidden rounded-xl bg-white"
 		>
 			<div className="relative">
-				<div className="aspect-2/1 w-full bg-muted sm:h-35 sm:aspect-auto">
+				<div className="aspect-2/1 w-full overflow-hidden bg-muted sm:h-35 sm:aspect-auto">
 					{image && !imgFailed ? (
 						// eslint-disable-next-line @next/next/no-img-element
 						<img

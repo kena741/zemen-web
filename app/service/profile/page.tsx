@@ -39,7 +39,11 @@ import { clearGuestBrowse } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { deleteCustomerAccount } from "@/services/auth";
-import { formatAmount, formatDateTime } from "@/services/bookings/types";
+import {
+	bookingCurrentPeriodEnd,
+	formatAmount,
+	formatDateTime,
+} from "@/services/bookings/types";
 import { isRecurringBookingTerminal } from "@/lib/recurring";
 import { useAuth } from "@/store/useAuth";
 import { useCachedBookings } from "@/store/useCustomerCache";
@@ -91,7 +95,9 @@ export default function CustomerProfilePage() {
 			.sort(
 				(a, b) =>
 					Number(b.nextCycleDue) - Number(a.nextCycleDue) ||
-					(a.currentPeriodEnd ?? "").localeCompare(b.currentPeriodEnd ?? ""),
+					(bookingCurrentPeriodEnd(a) ?? "").localeCompare(
+						bookingCurrentPeriodEnd(b) ?? "",
+					),
 			)
 			.slice(0, 5);
 	}, [bookings]);
@@ -259,7 +265,7 @@ export default function CustomerProfilePage() {
 												{t("profileSubscriptionNextPayment")}:{" "}
 												{b.nextCycleDue
 													? t("profileSubscriptionDueNow")
-													: formatDateTime(b.currentPeriodEnd)}
+													: formatDateTime(bookingCurrentPeriodEnd(b))}
 											</span>
 										</div>
 									}

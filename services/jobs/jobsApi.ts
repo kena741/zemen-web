@@ -25,7 +25,9 @@ export type ProviderJobRequest = {
 	customerImage: string | null;
 	address: string | null;
 	providerId: string | null;
+	bidPrice: string | null;
 	accepted: boolean;
+	isPaid: boolean;
 	status: string | null;
 	bidList: JobBid[];
 	createdAt: string | null;
@@ -46,6 +48,14 @@ function asString(value: unknown): string | null {
 	return s.length ? s : null;
 }
 
+function asBool(value: unknown): boolean {
+	return (
+		value === true ||
+		value === 1 ||
+		(typeof value === "string" && value.trim().toLowerCase() === "true")
+	);
+}
+
 function mapBid(raw: unknown): JobBid | null {
 	if (!raw || typeof raw !== "object") return null;
 	const m = raw as Record<string, unknown>;
@@ -61,7 +71,7 @@ function mapBid(raw: unknown): JobBid | null {
 				m.profileImage ??
 				m.profile_image,
 		),
-		note: asString(m.note ?? m.description),
+		note: asString(m.note ?? m.message ?? m.description),
 		createdAt: asString(m.createdAt ?? m.created_at ?? m.date),
 	};
 }
@@ -141,6 +151,9 @@ export function jobDisplayFromRow(row: Record<string, unknown>): {
 	status: string | null;
 	createdAt: string | null;
 	accepted: boolean;
+	providerId: string | null;
+	bidPrice: string | null;
+	isPaid: boolean;
 	imageUrl: string | null;
 	imageUrls: string[];
 	categoryName: string | null;
@@ -155,6 +168,9 @@ export function jobDisplayFromRow(row: Record<string, unknown>): {
 		status: mapped.status,
 		createdAt: mapped.createdAt,
 		accepted: mapped.accepted,
+		providerId: mapped.providerId,
+		bidPrice: mapped.bidPrice,
+		isPaid: mapped.isPaid,
 		imageUrl: mapped.imageUrl,
 		imageUrls: mapped.imageUrls,
 		categoryName: mapped.categoryName,
@@ -311,7 +327,14 @@ export function mapJobRequestRow(
 		customerImage: null,
 		address: meta.address,
 		providerId: asString(row.providerId ?? row.provider_id),
-		accepted: row.accepted === true,
+		bidPrice: asString(row.bidPrice ?? row.bid_price),
+		accepted: asBool(row.accepted),
+		isPaid: asBool(
+			row.isPaid ??
+				row.is_paid ??
+				row.paymentCompleted ??
+				row.payment_completed,
+		),
 		status: asString(row.status),
 		bidList,
 		createdAt: asString(row.createdAt ?? row.created_at),
@@ -332,6 +355,12 @@ export function mapJobRequestRow(
 		categoryName: meta.categoryName,
 		serviceName: meta.serviceName ?? asString(row.title),
 	};
+}
+
+export function isAdminApprovedJobRequest(
+	job: Pick<ProviderJobRequest, "status">,
+): boolean {
+	return job.status?.trim().toLowerCase() === "accepted";
 }
 
 export async function hydrateJobCustomers(
@@ -491,7 +520,9 @@ export async function fetchOpenJobRequests(params?: {
 				{},
 				{ auth: true },
 			);
-			let jobs = rows.map((row) => mapJobRequestRow(row));
+			let jobs = rows
+				.map((row) => mapJobRequestRow(row))
+				.filter(isAdminApprovedJobRequest);
 			if (params?.providerId) {
 				const scope = await providerMatchingScope(params.providerId);
 				if (scope.categoryIds.size === 0 && scope.subCategoryIds.size === 0) {
@@ -514,7 +545,7 @@ export async function fetchOpenJobRequests(params?: {
 	const { data, error } = await getSupabase()
 		.from("job_request")
 		.select("*")
-		.or("status.eq.accepted,status.is.null")
+		.eq("status", "accepted")
 		.order("createdAt", { ascending: false })
 		.limit(100);
 
@@ -526,6 +557,7 @@ export async function fetchOpenJobRequests(params?: {
 	let jobs = (data ?? [])
 		.map((row) => mapJobRequestRow(row as Record<string, unknown>))
 		.filter((job) => {
+			if (!isAdminApprovedJobRequest(job)) return false;
 			const pid = job.providerId?.trim() ?? "";
 			const hasProvider = Boolean(pid) && pid.toLowerCase() !== "null";
 			if (hasProvider) return false;
@@ -556,7 +588,10 @@ export async function fetchJobRequestById(
 			const row = await apiFetch<Record<string, unknown>>(`/jobs/${id}`, {
 				auth: true,
 			});
-			return { job: mapJobRequestRow(row), error: null };
+			const job = mapJobRequestRow(row);
+			return isAdminApprovedJobRequest(job)
+				? { job, error: null }
+				: { job: null, error: "This job request is not approved yet." };
 		} catch (e) {
 			return {
 				job: null,
@@ -576,8 +611,12 @@ export async function fetchJobRequestById(
 		return { job: null, error: error.message };
 	}
 	if (!data) return { job: null, error: "Job not found" };
+	const mapped = mapJobRequestRow(data as Record<string, unknown>);
+	if (!isAdminApprovedJobRequest(mapped)) {
+		return { job: null, error: "This job request is not approved yet." };
+	}
 	const [job] = await hydrateJobCustomers([
-		mapJobRequestRow(data as Record<string, unknown>),
+		mapped,
 	]);
 	return { job, error: null };
 }
@@ -737,7 +776,9 @@ export async function fetchMyBidJobs(
 				{},
 				{ auth: true },
 			);
-			const jobs = rows.map((row) => mapJobRequestRow(row));
+			const jobs = rows
+				.map((row) => mapJobRequestRow(row))
+				.filter(isAdminApprovedJobRequest);
 			return { jobs, error: null };
 		} catch (e) {
 			return {
@@ -762,8 +803,10 @@ export async function fetchMyBidJobs(
 	const jobs = await hydrateJobCustomers(
 		(data ?? [])
 			.map((row) => mapJobRequestRow(row as Record<string, unknown>))
-			.filter((job) =>
-				job.bidList.some((b) => b.providerId === providerId),
+			.filter(
+				(job) =>
+					isAdminApprovedJobRequest(job) &&
+					job.bidList.some((b) => b.providerId === providerId),
 			),
 	);
 
@@ -774,6 +817,7 @@ export async function placeJobBid(params: {
 	jobId: string;
 	providerId: string;
 	price: string;
+	note?: string;
 }): Promise<{ ok: boolean; error: string | null }> {
 	const price = params.price.trim();
 	const amount = Number(price);
@@ -783,10 +827,14 @@ export async function placeJobBid(params: {
 
 	if (isBackendMode()) {
 		try {
+			const note = params.note?.trim();
 			await apiFetch(`/providers/me/jobs/${params.jobId}/bid`, {
 				method: "POST",
 				auth: true,
-				body: { bidPrice: price },
+				body: {
+					bidPrice: price,
+					...(note ? { note, message: note } : {}),
+				},
 			});
 			return { ok: true, error: null };
 		} catch (e) {
@@ -813,6 +861,7 @@ export async function placeJobBid(params: {
 		{
 			price,
 			providerId: params.providerId,
+			note: params.note?.trim() || null,
 			createdAt: new Date().toISOString(),
 		},
 	];

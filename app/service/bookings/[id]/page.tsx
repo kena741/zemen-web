@@ -37,9 +37,14 @@ import {
 } from "@/lib/booking-status";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { formatAmount, formatDateTime } from "@/services/bookings/types";
+import {
+	bookingCurrentPeriodEnd,
+	formatAmount,
+	formatDateTime,
+} from "@/services/bookings/types";
 import {
 	calendarDaysUntil,
+	isShortRecurringCycle,
 	isNextCyclePaymentDue,
 	isRecurringPricingType,
 	periodNounKey,
@@ -438,20 +443,28 @@ export default function CustomerBookingDetailPage() {
 		(booking.paymentStatus ?? "").trim().toLowerCase() === "payment_cancelled";
 	const showRefunded = closed && refundedPayment;
 	const showRefundPending = closed && booking.paymentCompleted && !refundedPayment;
+	const periodEnd = bookingCurrentPeriodEnd(booking);
 	const isRecurring =
 		isRecurringPricingType(booking.service?.pricingType ?? null) ||
 		booking.nextCycleDue ||
-		Boolean(booking.currentPeriodEnd);
+		Boolean(periodEnd);
 	const showNextCyclePay = isNextCyclePaymentDue({
 		isRecurring,
 		paymentCompleted: booking.paymentCompleted,
 		status: booking.status,
 		nextCycleDue: booking.nextCycleDue,
-		currentPeriodEnd: booking.currentPeriodEnd,
+		currentPeriodEnd: periodEnd,
 		paymentWindowDays: recurringSettings.paymentWindowDays,
 		billingInterval: booking.service?.billingInterval,
 	});
-	const daysLeft = calendarDaysUntil(booking.currentPeriodEnd);
+	const daysLeft = calendarDaysUntil(periodEnd);
+	const cycleLabel = isShortRecurringCycle(booking.service?.billingInterval)
+		? null
+		: daysLeft == null
+			? null
+			: daysLeft < 0
+				? t("bookingCycleEnded")
+				: t("bookingDaysLeft", { days: String(daysLeft) });
 	const periodNoun = t(periodNounKey(booking.service?.billingInterval));
 	const nextCycleAmount =
 		Number(booking.subTotal ?? booking.totalAmount ?? 0) || 0;
@@ -577,11 +590,9 @@ export default function CustomerBookingDetailPage() {
 							<h1 className="min-w-0 flex-1 text-lg font-bold leading-snug text-balance">
 								{booking.service?.serviceName || t("bookingTitle")}
 							</h1>
-							{isRecurring && daysLeft != null ? (
+							{isRecurring && cycleLabel ? (
 								<span className="shrink-0 pt-0.5 text-sm font-extrabold text-[#F59E0B]">
-									{daysLeft < 0
-										? t("bookingCycleEnded")
-										: t("bookingDaysLeft", { days: String(daysLeft) })}
+									{cycleLabel}
 								</span>
 							) : null}
 						</div>
@@ -881,9 +892,9 @@ export default function CustomerBookingDetailPage() {
 					</Section>
 				) : null}
 
-				{booking.currentPeriodEnd ? (
+				{periodEnd ? (
 					<p className="text-center text-[13px] text-muted-foreground">
-						{t("bookingPeriodEnds")}: {formatDateTime(booking.currentPeriodEnd)}
+						{t("bookingPeriodEnds")}: {formatDateTime(periodEnd)}
 					</p>
 				) : null}
 

@@ -60,10 +60,17 @@ export function mapInboxRow(
 ): Omit<InboxThread, "peerName" | "peerImage"> {
 	const senderId = pick(row, "senderId", "sender_id");
 	const receiverId = pick(row, "receiverId", "receiver_id");
-	const peerId =
+	const explicitPeerId = pick(row, "peerId", "peer_id");
+	const participantPeerId =
 		senderId === currentUserId
-			? (receiverId ?? "")
-			: (senderId ?? "");
+			? receiverId
+			: receiverId === currentUserId
+				? senderId
+				: null;
+	const peerId =
+		explicitPeerId && explicitPeerId !== currentUserId
+			? explicitPeerId
+			: (participantPeerId ?? "");
 	return {
 		id: String(row.id ?? `${senderId}_${receiverId}`),
 		lastMessage: pick(row, "lastMessage", "last_message"),

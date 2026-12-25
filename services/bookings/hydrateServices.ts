@@ -1,17 +1,23 @@
 import { apiFetch } from "@/lib/backend/client";
+import { isRecurringPricingType } from "@/lib/recurring";
 import {
 	parseService,
 	type Booking,
 	type BookingServiceSummary,
 } from "@/services/bookings/types";
 
-/** Booking rows from the API omit service name/images, so hydrate by serviceId. */
-function needsServiceInfo(service: BookingServiceSummary | null): boolean {
+/** Hydrate missing catalog metadata, including recurring billing details. */
+export function needsServiceInfo(service: BookingServiceSummary | null): boolean {
 	if (!service) return true;
-	return !service.serviceName || service.serviceImage.length === 0;
+	return (
+		!service.serviceName ||
+		service.serviceImage.length === 0 ||
+		!service.pricingType ||
+		(isRecurringPricingType(service.pricingType) && !service.billingInterval)
+	);
 }
 
-function mergeService(
+export function mergeService(
 	current: BookingServiceSummary | null,
 	id: string,
 	fetched: BookingServiceSummary | null,

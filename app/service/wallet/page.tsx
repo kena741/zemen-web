@@ -73,6 +73,7 @@ export default function CustomerWalletPage() {
 		setInfo(null);
 		const res = await requestCustomerWithdrawal({
 			customerId,
+			authUserId,
 			amount: value,
 			phone,
 			holderName: user?.customer?.fullName || user?.name || "",
