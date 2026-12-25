@@ -317,10 +317,14 @@ integration:
 - `GET /api/v1/customers/me/offers/{offer_id}`: frontend only needs list and
   booking lookup.
 - `DELETE /api/v1/providers/me/documents/{document_id}`: no document-delete UI.
-- `POST /api/v1/providers/me/document-deliveries/{delivery_id}/upload-signed`:
-  no current delivery-upload UI.
 - `DELETE /api/v1/customers/me/bookings/{booking_id}/unpaid`: no current
   unpaid-booking cleanup UI.
+
+Provider document deliveries are integrated end to end: admins choose whether
+the provider acknowledges a shared document or uploads a signed PDF, and
+providers can submit documents requested by admins. Booking-document uploads
+remain separate and need a backend booking-document endpoint before they can be
+integrated.
 
 ## Contract verification and test plan
 

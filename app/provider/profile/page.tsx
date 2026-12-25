@@ -15,6 +15,7 @@ import {
 	LogOutIcon,
 	MailIcon,
 	PercentIcon,
+	FileTextIcon,
 	TagIcon,
 	Trash2Icon,
 	TrendingUpIcon,
@@ -367,6 +368,12 @@ export default function ProviderProfilePage() {
 				</MenuGroup>
 
 				<MenuGroup title={t("providerMenuAbout")}>
+					<MenuItem
+						href="/provider/documents"
+						icon={FileTextIcon}
+						label={t("providerDocumentsTitle")}
+					/>
+					<Divider />
 					<MenuItem
 						href="/provider/verify-id"
 						icon={FileCheckIcon}

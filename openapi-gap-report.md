@@ -199,7 +199,7 @@
 ### Provider payment methods / handymen / documents
 - `PUT /providers/me/payment-methods` body built in `services/bank/bankApi.ts` uses camelCase (`methodType`, `methodCode`, `methodName`, `bankName`, `accountNumber`, `holderName`, `swiftCode`, …) — matches live schema. `PATCH/DELETE /providers/me/payment-methods/{id}` match.
 - Handymen PATCH active sends `{is_active, isActive}`; live accepts `isActive` / `active`, so `isActive` works. `POST/PATCH /providers/me/handymen` bodies are passed through from UI callers; verify they use camelCase (`firstName`, `lastName`, `phoneNumber`, `profileImage`, `isActive`) per live schema.
-- Documents: `PUT /providers/me/documents` body `{documents:[{documentId, documentImage}], providerName?, providerEmail?}` matches exactly. Deliveries/requests reads match shape; `upload-signed` route unused.
+- Documents: `PUT /providers/me/documents` body `{documents:[{documentId, documentImage}], providerName?, providerEmail?}` matches exactly. The provider document center now lists deliveries and requests, supports acknowledgment and requested-document submissions, and uploads signed copies through `POST /providers/me/document-deliveries/{id}/upload-signed`.
 
 ### Chat / notifications / reviews / config
 - `/chats/inbox`, `/chats/{peer_id}/messages` (GET/POST), `/chats/{peer_id}/seen`, `/notifications` GET match; response camelCase fields align with mappers. Live adds `/chats/{peer_id}/archive` and `/notifications/read` + `/notifications/unread/count` — frontend does not call mark-read/unread-count endpoints in backend mode (verify if needed by UI).
@@ -214,7 +214,7 @@
 ### Unused staging contracts (not called by this frontend)
 - Entire `/admin/*` surface (roughly 100+ operations: admin bookings, customers, providers, payments, document verification, blog, banners, marketing tracker, settings, mobile config, storage, notifications, push, SMS). `app/api/pay/chapa` currently reaches one admin route accidentally (see High #11).
 - Payments gateway routes: `/payments/chapa/initialize|verify|webhook`, `/payments/telebirr/initialize|notify|verify`, `/payments/provider-activation/verify`, `/payments/featured-request/verify`, `/payments/status`, `/payments/chapa/banks`, `/payments/taxes`.
-- `GET /providers/me/bookings/earnings/monthly`, `GET /offers/by-booking/{booking_id}`, `GET /providers/me/bookings/{id}` / `.../decline` / `.../refund-on-decline` / `.../verify-otp`, `POST /providers/me/document-deliveries/{id}/upload-signed`, `GET /catalog/services/{id}`, `/catalog/services/category/{category_id}`, `/catalog/services/nearest`, `/catalog/services/favorites` (frontend hacks favorites via query), `/config/currencies`, `/config/currency`, `/config/languages`, `/config/coupons`, `/config/mobile/{app_key}`, `/health`, legacy `/sms/*`.
+- `GET /providers/me/bookings/earnings/monthly`, `GET /offers/by-booking/{booking_id}`, `GET /providers/me/bookings/{id}` / `.../decline` / `.../refund-on-decline` / `.../verify-otp`, `GET /catalog/services/{id}`, `/catalog/services/category/{category_id}`, `/catalog/services/nearest`, `/catalog/services/favorites` (frontend hacks favorites via query), `/config/currencies`, `/config/currency`, `/config/languages`, `/config/coupons`, `/config/mobile/{app_key}`, `/health`, legacy `/sms/*`.
 
 ### Saved spec drift (`docs/api/openapi-staging.json`)
 - Live staging has 360 ops / 275 paths / 350 schemas; saved copy has 354 ops.

@@ -25,7 +25,11 @@ export interface ProviderDocumentDelivery {
 	status: string;
 	note: string | null;
 	signedDocumentUrl: string | null;
+	sentAt: string | null;
+	acknowledgedAt: string | null;
+	respondedAt: string | null;
 	documentTitle: string | null;
+	documentCategory: string | null;
 	fileName: string | null;
 	storagePath: string | null;
 }
@@ -35,8 +39,90 @@ export interface ProviderDocumentRequest {
 	documentId: string;
 	note: string | null;
 	status: string;
+	verifyDocumentId: string | null;
+	createdAt: string | null;
 	documentName: string | null;
 	documentDescription: string | null;
+}
+
+function optionalString(row: Record<string, unknown>, ...keys: string[]): string | null {
+	for (const key of keys) {
+		if (row[key] != null) return String(row[key]);
+	}
+	return null;
+}
+
+export function normalizeProviderDocumentDelivery(
+	row: Record<string, unknown>,
+): ProviderDocumentDelivery {
+	return {
+		id: String(row.id ?? ""),
+		documentId: String(row.documentId ?? row.document_id ?? ""),
+		deliveryType: String(row.deliveryType ?? row.delivery_type ?? ""),
+		status: String(row.status ?? ""),
+		note: optionalString(row, "note"),
+		signedDocumentUrl: optionalString(
+			row,
+			"signedDocumentUrl",
+			"signed_document_url",
+		),
+		sentAt: optionalString(row, "sentAt", "sent_at"),
+		acknowledgedAt: optionalString(row, "acknowledgedAt", "acknowledged_at"),
+		respondedAt: optionalString(row, "respondedAt", "responded_at"),
+		documentTitle: optionalString(row, "documentTitle", "document_title"),
+		documentCategory: optionalString(row, "documentCategory", "document_category"),
+		fileName: optionalString(row, "fileName", "file_name"),
+		storagePath: optionalString(row, "storagePath", "storage_path"),
+	};
+}
+
+export function normalizeProviderDocumentRequest(
+	row: Record<string, unknown>,
+): ProviderDocumentRequest {
+	return {
+		id: String(row.id ?? ""),
+		documentId: String(row.documentId ?? row.document_id ?? ""),
+		note: optionalString(row, "note"),
+		status: String(row.status ?? ""),
+		verifyDocumentId: optionalString(row, "verifyDocumentId", "verify_document_id"),
+		createdAt: optionalString(row, "createdAt", "created_at"),
+		documentName: optionalString(row, "documentName", "document_name"),
+		documentDescription: optionalString(
+			row,
+			"documentDescription",
+			"document_description",
+		),
+	};
+}
+
+export function isSignatureRequiredDelivery(deliveryType: string): boolean {
+	return deliveryType.trim().toLowerCase() === "signature_required";
+}
+
+export function resolveProviderDocumentUrl(
+	storagePath: string | null,
+): string | null {
+	const path = storagePath?.trim();
+	if (!path) return null;
+
+	try {
+		const url = new URL(path);
+		return url.protocol === "https:" ? url.href : null;
+	} catch {
+		const cleanPath = path.replace(/^\/+/, "");
+		if (
+			!cleanPath ||
+			cleanPath.split("/").some((part) => part === "." || part === "..")
+		) {
+			return null;
+		}
+		// Internal documents are uploaded by lolelink-admin-staging to this public GCS bucket.
+		const encodedPath = cleanPath
+			.split("/")
+			.map((part) => encodeURIComponent(part))
+			.join("/");
+		return `https://storage.googleapis.com/zemen_services/${encodedPath}`;
+	}
 }
 
 function isSignupIdentityDocument(name: string): boolean {
@@ -309,35 +395,20 @@ export async function fetchProviderDocumentDeliveries(): Promise<{
 	deliveries: ProviderDocumentDelivery[];
 	error: string | null;
 }> {
-	if (!isBackendMode()) return { deliveries: [], error: null };
+	if (!isBackendMode()) {
+		return {
+			deliveries: [],
+			error: "Document deliveries are unavailable outside backend mode.",
+		};
+	}
 	try {
 		const rows = await apiFetch<Record<string, unknown>[]>(
 			"/providers/me/document-deliveries",
 			{ auth: true },
 		);
-		const deliveries = (rows ?? []).map((row) => ({
-			id: String(row.id ?? ""),
-			documentId: String(row.documentId ?? row.document_id ?? ""),
-			deliveryType: String(row.deliveryType ?? row.delivery_type ?? ""),
-			status: String(row.status ?? ""),
-			note: row.note != null ? String(row.note) : null,
-			signedDocumentUrl:
-				row.signedDocumentUrl != null || row.signed_document_url != null
-					? String(row.signedDocumentUrl ?? row.signed_document_url)
-					: null,
-			documentTitle:
-				row.documentTitle != null || row.document_title != null
-					? String(row.documentTitle ?? row.document_title)
-					: null,
-			fileName:
-				row.fileName != null || row.file_name != null
-					? String(row.fileName ?? row.file_name)
-					: null,
-			storagePath:
-				row.storagePath != null || row.storage_path != null
-					? String(row.storagePath ?? row.storage_path)
-					: null,
-		}));
+		const deliveries = (rows ?? [])
+			.map(normalizeProviderDocumentDelivery)
+			.filter((delivery) => delivery.id);
 		return { deliveries, error: null };
 	} catch (e) {
 		return {
@@ -353,32 +424,87 @@ export async function fetchProviderDocumentRequests(
 	requests: ProviderDocumentRequest[];
 	error: string | null;
 }> {
-	if (!isBackendMode()) return { requests: [], error: null };
+	if (!isBackendMode()) {
+		return {
+			requests: [],
+			error: "Document requests are unavailable outside backend mode.",
+		};
+	}
 	try {
 		const rows = await apiFetch<Record<string, unknown>[]>(
 			"/providers/me/document-requests",
 			{ auth: true, query: { status } },
 		);
-		const requests = (rows ?? []).map((row) => ({
-			id: String(row.id ?? ""),
-			documentId: String(row.documentId ?? row.document_id ?? ""),
-			note: row.note != null ? String(row.note) : null,
-			status: String(row.status ?? ""),
-			documentName:
-				row.documentName != null || row.document_name != null
-					? String(row.documentName ?? row.document_name)
-					: null,
-			documentDescription:
-				row.documentDescription != null || row.document_description != null
-					? String(row.documentDescription ?? row.document_description)
-					: null,
-		}));
+		const requests = (rows ?? [])
+			.map(normalizeProviderDocumentRequest)
+			.filter((request) => request.id);
 		return { requests, error: null };
 	} catch (e) {
 		return {
 			requests: [],
 			error: e instanceof Error ? e.message : "Failed to load requests",
 		};
+	}
+}
+
+export async function uploadSignedDocumentDelivery(
+	deliveryId: string,
+	file: File,
+): Promise<{ error: string | null }> {
+	if (!isBackendMode()) {
+		return { error: "Signed document upload requires backend mode." };
+	}
+	if (
+		!file.name.toLowerCase().endsWith(".pdf") ||
+		(file.type && file.type !== "application/pdf")
+	) {
+		return { error: "Select a PDF file." };
+	}
+	if (file.size > 10 * 1024 * 1024) {
+		return { error: "The signed PDF must be no larger than 10 MB." };
+	}
+
+	const formData = new FormData();
+	formData.append("file", file);
+	let uploadedUrl: string | null = null;
+	try {
+		const uploaded = await apiFetch<{ url?: string }>("/storage/upload", {
+			method: "POST",
+			auth: true,
+			formData,
+			query: { folder: `document-deliveries/${deliveryId}` },
+		});
+		uploadedUrl = uploaded.url?.trim() || null;
+		if (!uploadedUrl) throw new Error("File upload returned no URL.");
+
+		await apiFetch(
+			`/providers/me/document-deliveries/${encodeURIComponent(deliveryId)}/upload-signed`,
+			{
+				method: "POST",
+				auth: true,
+				body: { signedDocumentUrl: uploadedUrl },
+			},
+		);
+		return { error: null };
+	} catch (e) {
+		const message =
+			e instanceof Error ? e.message : "Signed document upload failed.";
+		if (uploadedUrl) {
+			try {
+				await apiFetch("/storage/delete", {
+					method: "DELETE",
+					auth: true,
+					query: { url: uploadedUrl },
+				});
+			} catch (cleanupError) {
+				const cleanupMessage =
+					cleanupError instanceof Error
+						? cleanupError.message
+						: "File cleanup failed.";
+				return { error: `${message} Uploaded file cleanup failed: ${cleanupMessage}` };
+			}
+		}
+		return { error: message };
 	}
 }
 
