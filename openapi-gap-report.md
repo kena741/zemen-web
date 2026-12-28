@@ -3,11 +3,73 @@
 - **Backend spec source:** live staging OpenAPI at `https://zemen-service-backend-staging-558278833956.europe-west4.run.app/openapi.json` (fetched 2026-12-15, HTTP 200).
 - **Frontend source:** `staging` branch (`842d31e`), exported read-only to a temp folder. The checked-out branch at audit time was `telebirr-issues-fix`, not `staging`; `staging` is the branch with the backend-mode API layer (`lib/backend/*`, `NEXT_PUBLIC_DATA_MODE=backend`).
 - **Auth:** Bearer JWT in `Authorization` via `apiFetch(..., { auth: true })`; staging spec declares `HTTPBearer` on protected operations.
-- **No application files were changed.** Only this report was written.
+- **No application files were changed.** Only this report was written. It holds two checks: 15 Dec 2026 (baseline) and 25 Dec 2026 (current).
 
 ---
 
-## Executive Summary
+## Re-check 25 Dec 2026 (current state)
+
+### Can I access staging?
+
+| Target | Result |
+|---|---|
+| Backend `https://staging.api.zemenservice.com` | 200; `/api/v1/health` -> `{"status":"ok","environment":"STAGING"}` |
+| Backend OpenAPI | 200, 363 operations / 277 paths, 350 schemas |
+| Web app `https://zemen-service-frontend-staging-558278833956.europe-west4.run.app` | 200; home page renders; `/api/v1/*` proxy returns live data (`/catalog/services` 200, `/config/languages` 200, `/payments/taxes` 200) |
+
+- Method: static scan of `staging` branch `249264f` (418 `apiFetch`/`fetch` call sites) against the live spec, then a live probe of every call the spec does not list.
+- Probe rule: 401/200 means the route exists; 404/405 means it is missing.
+
+### Main finding: the spec hides three live routes
+
+The running backend answers these, but the OpenAPI file does not list them (hidden from the schema):
+
+| Route | Live probe | Used by |
+|---|---|---|
+| `POST /api/v1/bookings` | 401 (exists) | `services/customer/bookingsBackend.ts` create; `services/bookings/bookingsApi.ts` updateBookingFields; `services/customer/recurringBookingsApi.ts`; `app/api/pay/verify/route.ts` (Telebirr initial payment) |
+| `GET /api/v1/bookings/{id}` | 401 (exists) | `fetchBookingById`, `updateBookingFields`, recurring period advance, `app/api/pay/verify/route.ts` |
+| `POST /api/v1/bookings/recurring-cycle-due/scan` | 200 `{"status":"ok","flagged_count":0}` | `services/recurring/recurringApi.ts` |
+
+So the 15 Dec line "root booking routes return 404 on staging" is wrong for these three. They still work. The risk is different: they are undocumented, so no contract test covers them and they can vanish without warning.
+
+### Fixed since 15 Dec (no action)
+
+- Signup and OTP payloads use camelCase in backend mode.
+- Bookings, jobs and offers use the `/customers/me/*` and `/providers/me/*` routes; `assign-handyman` sends `handymanId`.
+- Customer cancel/complete proxies point to `/customers/me/bookings/{id}/*`.
+- Provider service write uses lowercase `type: "fixed"`, `allows_custom_offer` and image objects; `mapServiceRow` reads image objects and top-level category names.
+- Storage `folder` is a query parameter.
+- Customer avatar reads `profilePic`; FCM token uses `PATCH /customers/me`; signup phone check uses `/auth/password/reset/check-phone` (`/customers/check-phone` is 404, correctly unused).
+- Chapa booking payment uses `/payments/chapa/initialize` (the admin route is no longer called).
+- Provider earnings use `/providers/me/bookings/earnings/monthly`.
+
+### Open gaps
+
+1. **The three hidden booking routes must be in the schema, or replaced.** Ask backend to document them and add a contract test. `GET /providers/me/bookings/{id}` already exists and can replace the provider-side `GET /bookings/{id}`.
+2. **No documented booking update route.** Extra charge and recurring period advance are written through the hidden `POST /bookings` upsert with `providerId`. Ask for `PATCH /providers/me/bookings/{id}` (or `PATCH /admin/bookings/{id}` for admin edits).
+3. **Booking create contract is split.** `POST /customers/me/bookings` accepts only `serviceId`, `bookingDate`, `bookingAddress`, `description`, `quantity`, `coupon` (string), `paymentType`. The old checkout path needs `providerId`, `price`, `subTotal`, `totalAmount`, `discount`, `postJob`, `serviceDetails`, `paymentStatus`, which only the hidden `POST /bookings` accepts. Decide one route per ADR 0001.
+4. **Telebirr initial payment needs one idempotent call.** `app/api/pay/verify/route.ts` does create-then-fetch-then-mark against the hidden routes. Ask for `POST /payments/telebirr/verify` (or a booking create) that creates the booking once per `tx_ref`.
+5. **Spec is stale against the deployment.** Regenerate it from the running service and add a check that fails when a frontend-called path is absent.
+
+### Backend routes with no caller in this app (verified by text search)
+
+| Route | Note |
+|---|---|
+| `GET /config/languages`, `/config/currencies`, `/config/currency`, `/config/coupons` | UI reads codes from local files / settings |
+| `GET|POST|DELETE /wallet/payment-methods`, `POST /wallet/withdrawals/{id}/cancel` | provider bank methods are used instead |
+| `POST /storage/upload-batch`, `DELETE /storage/delete` | single-file `/storage/upload` is used |
+| `GET /payments/status`, `GET /payments/chapa/banks`, `GET /payments/taxes` | `GET /config/taxes` is used |
+| `POST /chats/send` | thread messages use `POST /chats/{peer_id}/messages` |
+| `GET /documents/catalog`, `GET /health` | not needed by the UI |
+| `GET /providers/me/bookings/{id}`, `GET /providers/me/offers/{id}`, `GET /customers/me/offers/{id}` | lists carry the needed fields |
+| `DELETE /customers/me/bookings/{id}/unpaid` | no UI action yet |
+| `/telegram/*`, `/admin/*`, legacy `/sms/*` | other apps (admin, bots) |
+
+The remaining operations in the spec have a caller. Dynamic path templates (`/providers/me/offers/${id}/${action}`, PATCH/DELETE by id) look uncalled to a static scan but are used.
+
+---
+
+## Executive Summary (15 Dec 2026 baseline)
 
 | Metric | Count |
 |---|---|
