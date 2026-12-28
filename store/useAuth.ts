@@ -70,25 +70,10 @@ export function useAuth() {
 		async (nextMode: AppMode) => {
 			if (nextMode === mode) return;
 			const result = await dispatch(switchAuthMode(nextMode));
-			if (switchAuthMode.fulfilled.match(result)) {
-				router.replace(homePathForMode(nextMode));
-				return;
-			}
-			// Only a missing account on the other side needs a fresh sign-in.
-			if (
-				result.payload !== "authErrorNoProviderAccount" &&
-				result.payload !== "authErrorNoCustomerAccount"
-			) {
+			if (!switchAuthMode.fulfilled.match(result)) {
 				throw new Error(result.payload ?? "Account switch failed");
 			}
-			await dispatch(logoutUser()).unwrap();
-			try {
-				window.localStorage.removeItem("zemen_remember_login");
-			} catch (error) {
-				console.error("Could not clear remembered login before account switch", error);
-			}
-			dispatch(setAppMode(nextMode));
-			router.replace("/login");
+			router.replace(homePathForMode(nextMode));
 		},
 		[dispatch, mode, router],
 	);

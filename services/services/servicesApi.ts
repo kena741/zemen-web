@@ -468,6 +468,8 @@ export async function upsertService(params: {
 		try {
 			if (params.isEdit) {
 				body.status = params.input.status;
+				// An edited service goes back to admin review.
+				body.approved = false;
 				const row = await apiFetch<Record<string, unknown>>(
 					`/providers/me/services/${id}`,
 					{ method: "PATCH", auth: true, body },
