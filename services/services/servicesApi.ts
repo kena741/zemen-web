@@ -459,6 +459,12 @@ export async function upsertService(params: {
 			billing_interval: params.input.billingInterval ?? "MONTH",
 			billing_interval_count: params.input.billingIntervalCount ?? 1,
 		};
+		// The API spec names these in camelCase; snake_case alone is not in it.
+		const recurring = params.input.pricingType === "RECURRING";
+		body.allowsCustomOffer = body.allows_custom_offer;
+		body.pricingType = body.pricing_type;
+		body.billingInterval = recurring ? body.billing_interval : null;
+		body.billingIntervalCount = recurring ? body.billing_interval_count : null;
 		try {
 			if (params.isEdit) {
 				body.status = params.input.status;

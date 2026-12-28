@@ -18,6 +18,7 @@ import {
 	selectAuthMode,
 	selectAuthUser,
 	setAppMode,
+	switchAuthMode,
 } from "./authSlice";
 import { useAppDispatch, useAppSelector } from "./hooks";
 
@@ -68,6 +69,18 @@ export function useAuth() {
 	const switchAccount = useCallback(
 		async (nextMode: AppMode) => {
 			if (nextMode === mode) return;
+			const result = await dispatch(switchAuthMode(nextMode));
+			if (switchAuthMode.fulfilled.match(result)) {
+				router.replace(homePathForMode(nextMode));
+				return;
+			}
+			// Only a missing account on the other side needs a fresh sign-in.
+			if (
+				result.payload !== "authErrorNoProviderAccount" &&
+				result.payload !== "authErrorNoCustomerAccount"
+			) {
+				throw new Error(result.payload ?? "Account switch failed");
+			}
 			await dispatch(logoutUser()).unwrap();
 			try {
 				window.localStorage.removeItem("zemen_remember_login");

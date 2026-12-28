@@ -150,8 +150,8 @@ export async function saveFcmToken(params: {
 				body: { fcmToken: params.token },
 			});
 		} else {
-			await apiFetch("/customers/me", {
-				method: "PATCH",
+			await apiFetch("/customers/me/fcm-token", {
+				method: "PUT",
 				auth: true,
 				body: { fcmToken: params.token },
 			});

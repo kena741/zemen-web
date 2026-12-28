@@ -49,7 +49,14 @@ export async function hydrateBookingServices(
 	const ids = [
 		...new Set(
 			bookings
-				.filter((b) => b.serviceId && needsServiceInfo(b.service))
+				.filter(
+					(b) =>
+						b.serviceId &&
+						(needsServiceInfo(b.service) ||
+							// A booking with a billing period needs its interval, or it reads as monthly.
+							(Boolean(b.currentPeriodEnd || b.nextCycleDue) &&
+								!b.service?.billingInterval)),
+				)
 				.map((b) => b.serviceId!),
 		),
 	];

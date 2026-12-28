@@ -17,16 +17,7 @@
 | Backend OpenAPI | 200, 363 operations / 277 paths, 350 schemas |
 | Web app `https://zemen-service-frontend-staging-558278833956.europe-west4.run.app` | 200; home page renders; `/api/v1/*` proxy returns live data (`/catalog/services` 200, `/config/languages` 200, `/payments/taxes` 200) |
 
-- Method: static scan of `staging` branch `249264f` (418 `apiFetch`/`fetch` call sites) against the live spec, then a live probe of every call the spec does not list.
-- Probe rule: 401/200 means the route exists; 404/405 means it is missing.
-
-### Main finding: the spec hides three live routes
-
-The running backend answers these, but the OpenAPI file does not list them (hidden from the schema):
-
-| Route | Live probe | Used by |
-|---|---|---|
-| `POST /api/v1/bookings` | 401 (exists) | `services/customer/bookingsBackend.ts` create; `services/bookings/bookingsApi.ts` updateBookingFields; `services/customer/recurringBookingsApi.ts`; `app/api/pay/verify/route.ts` (Telebirr initial payment) |
+- Method: static scan of `staging` branch `249264f` (418 `apiFetch`/`fetch` call sites) against the live spec, then a live probe of every  ts`; `app/api/pay/verify/route.ts` (Telebirr initial payment) |
 | `GET /api/v1/bookings/{id}` | 401 (exists) | `fetchBookingById`, `updateBookingFields`, recurring period advance, `app/api/pay/verify/route.ts` |
 | `POST /api/v1/bookings/recurring-cycle-due/scan` | 200 `{"status":"ok","flagged_count":0}` | `services/recurring/recurringApi.ts` |
 

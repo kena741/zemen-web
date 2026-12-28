@@ -9,6 +9,7 @@ import {
 	type AppMode,
 } from "@/lib/brand";
 import {
+	buildAuthUser,
 	loginWithEmailOrPhone,
 	restoreSession,
 	signOut,
@@ -73,6 +74,22 @@ export const loginWithCredentials = createAsyncThunk<
 		return rejectWithValue(result.error ?? "authErrorLoginFailed");
 	}
 	persistMode(appMode);
+	return result.user;
+});
+
+/** Switch role on the current session, without signing out. */
+export const switchAuthMode = createAsyncThunk<
+	AuthUser,
+	AppMode,
+	{ state: { auth: AuthState }; rejectValue: string }
+>("auth/switchMode", async (mode, { getState, rejectWithValue }) => {
+	const current = getState().auth.user;
+	if (!current) return rejectWithValue("authErrorLoginFailed");
+	const result = await buildAuthUser(current.id, current.email, mode);
+	if (!result.user) {
+		return rejectWithValue(result.error ?? "authErrorLoginFailed");
+	}
+	persistMode(mode);
 	return result.user;
 });
 
@@ -141,6 +158,11 @@ const authSlice = createSlice({
 					typeof action.payload === "string"
 						? action.payload
 						: "authErrorLoginFailed";
+			})
+			.addCase(switchAuthMode.fulfilled, (state, action) => {
+				state.user = action.payload;
+				state.mode = action.payload.mode;
+				state.error = null;
 			})
 			.addCase(logoutUser.fulfilled, (state) => {
 				state.user = null;

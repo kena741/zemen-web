@@ -20,16 +20,9 @@ export function WebPushSync() {
 		if (Notification.permission !== "granted") return;
 
 		async function sync() {
-			let token: string | null = null;
-			if (isFirebaseConfigured()) {
-				if ("serviceWorker" in navigator) {
-					await navigator.serviceWorker.register("/firebase-messaging-sw.js");
-				}
-				token = await getWebFcmToken();
-			}
-			if (!token) {
-				token = `web:${user!.id}:${navigator.userAgent.slice(0, 40)}`;
-			}
+			// Never save a placeholder: it would overwrite a real token from the mobile app.
+			const token = isFirebaseConfigured() ? await getWebFcmToken() : null;
+			if (!token) return;
 
 			await saveFcmToken({
 				userId:

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
 	ArrowLeftRightIcon,
 	ChevronRightIcon,
@@ -9,17 +9,37 @@ import {
 
 import { useLocale } from "@/lib/i18n";
 import type { AppMode } from "@/lib/brand";
+import { buildAuthUser } from "@/services/auth/authApi";
 import { useAuth } from "@/store/useAuth";
 
 export function AccountRoleSwitcher({ targetMode }: { targetMode: AppMode }) {
 	const { t } = useLocale();
-	const { switchAccount } = useAuth();
+	const { user, switchAccount } = useAuth();
+	const userId = user?.id;
+	const email = user?.email ?? null;
+	const [available, setAvailable] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const label =
 		targetMode === "provider"
 			? t("switchToProviderAccount")
 			: t("switchToCustomerAccount");
+
+	// Offer the switch only when the other account exists and can be used.
+	useEffect(() => {
+		if (!userId) return;
+		let cancelled = false;
+		void buildAuthUser(userId, email, targetMode)
+			.then((result) => {
+				if (!cancelled) setAvailable(Boolean(result.user));
+			})
+			.catch((cause: unknown) => {
+				console.error("Account role check failed", cause);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [userId, email, targetMode]);
 
 	async function handleSwitch() {
 		if (busy) return;
@@ -33,6 +53,8 @@ export function AccountRoleSwitcher({ targetMode }: { targetMode: AppMode }) {
 			setBusy(false);
 		}
 	}
+
+	if (!available) return null;
 
 	return (
 		<div className="mt-6">

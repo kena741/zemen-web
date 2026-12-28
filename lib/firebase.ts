@@ -61,7 +61,10 @@ export async function getWebFcmToken(): Promise<string | null> {
 					apps?: unknown[];
 					initializeApp: (cfg: FirebaseCompatConfig) => void;
 					messaging: () => {
-						getToken: (opts: { vapidKey: string }) => Promise<string>;
+						getToken: (opts: {
+							vapidKey: string;
+							serviceWorkerRegistration: ServiceWorkerRegistration;
+						}) => Promise<string>;
 					};
 				};
 			}
@@ -69,10 +72,21 @@ export async function getWebFcmToken(): Promise<string | null> {
 
 		if (!firebase) return null;
 		if (!firebase.apps?.length) firebase.initializeApp(config);
-		if ("serviceWorker" in navigator) {
-			await navigator.serviceWorker.register("/firebase-messaging-sw.js");
-		}
-		const token = await firebase.messaging().getToken({ vapidKey });
+		if (!("serviceWorker" in navigator)) return null;
+		// The worker cannot read build-time env, so pass the config in its URL.
+		const query = new URLSearchParams({
+			apiKey: config.apiKey,
+			projectId: config.projectId,
+			messagingSenderId: config.messagingSenderId,
+			appId: config.appId,
+		});
+		const serviceWorkerRegistration = await navigator.serviceWorker.register(
+			`/firebase-messaging-sw.js?${query}`,
+		);
+		await navigator.serviceWorker.ready;
+		const token = await firebase
+			.messaging()
+			.getToken({ vapidKey, serviceWorkerRegistration });
 		return token || null;
 	} catch {
 		return null;

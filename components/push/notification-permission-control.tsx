@@ -46,16 +46,8 @@ export function NotificationPermissionControl() {
 		}
 		if (next === "granted") {
 			try {
-				let token: string | null = null;
-				if (isFirebaseConfigured()) {
-					if ("serviceWorker" in navigator) {
-						await navigator.serviceWorker.register("/firebase-messaging-sw.js");
-					}
-					token = await getWebFcmToken();
-				}
-				if (!token) {
-					token = `web:${user.id}:${navigator.userAgent.slice(0, 40)}`;
-				}
+				const token = isFirebaseConfigured() ? await getWebFcmToken() : null;
+				if (!token) throw new Error("No Firebase web push token");
 				await saveFcmToken({
 					userId:
 						user.mode === "provider"
