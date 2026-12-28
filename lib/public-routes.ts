@@ -18,6 +18,7 @@ const PUBLIC_SEO = [
 	"/research",
 	"/trust",
 	"/contact",
+	"/delete-account",
 ];
 
 export function isPublicSeoPath(pathname: string | null): boolean {
