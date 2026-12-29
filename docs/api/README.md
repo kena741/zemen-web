@@ -18,7 +18,7 @@ STAGING_API=https://zemen-service-backend-staging-558278833956.europe-west4.run.
 curl -sS "$STAGING_API/openapi.json" -o docs/api/openapi-staging.json
 ```
 
-Last pulled staging OpenAPI: 270 paths (auth role login `/auth/login/customer|provider`, jobs bid/upsert, `/config/settings/{id}`, `/bookings/recurring-cycle-due/scan`).
+Last pulled staging OpenAPI (29 Dec 2026): **288 paths / 377 operations**. Production has 176 paths. The staging spec now includes `/auth/login/customer|provider`, jobs bid and accept-bid, `/config/settings/{id}`, `/bookings/recurring-cycle-due/scan`, provider booking `decline` / `refund-on-decline` / `verify-otp`, and `/notifications/read` + `/notifications/unread/count`. It has no `fcm-token` path; the FCM token goes through `PATCH /customers/me`.
 
 FE sync (staging/`DATA_MODE=backend`): provider profile/docs/company/banks, customer reviews/offers/saved-services, contact/policy/recurring, accept-bid, recurring scan/advance via setOrder, `/payments/settings` → gateway toggles. Still intentional gaps: public blog (admin-only APIs), customer-complete payout (provider-owned `/payments/bookings/{id}/complete`; customer falls back to setOrder status), pay-verify hybrid Next routes.
 

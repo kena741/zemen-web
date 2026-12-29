@@ -1,9 +1,11 @@
-import { redirectToProviderDocuments } from "@/lib/provider-document-entry";
+import { DocumentsEntryRedirect } from "@/components/documents/documents-entry-redirect";
+import { buildDocumentEntryQuery } from "@/lib/provider-document-entry";
 
-export default function DocumentsEntryPage({
+export default async function DocumentsEntryPage({
 	searchParams,
 }: {
 	searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-	return redirectToProviderDocuments(searchParams);
+	const params = await searchParams;
+	return <DocumentsEntryRedirect query={buildDocumentEntryQuery(params)} />;
 }

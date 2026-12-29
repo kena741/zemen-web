@@ -6,6 +6,7 @@ import {
 	BellIcon,
 	ChevronRightIcon,
 	ClipboardListIcon,
+	FileTextIcon,
 	HeartIcon,
 	HistoryIcon,
 	KeyRoundIcon,
@@ -225,6 +226,12 @@ export default function CustomerProfilePage() {
 						href="/service/offers"
 						icon={TagIcon}
 						label={t("profileOffers")}
+					/>
+					<div className="mx-4 border-t border-border/60" />
+					<MenuLink
+						href="/service/documents"
+						icon={FileTextIcon}
+						label={t("customerDocumentsTitle")}
 					/>
 				</div>
 			</section>

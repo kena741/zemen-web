@@ -1,7 +1,9 @@
 # Frontend vs backend staging contract
 
-Generated from the current frontend `staging` branch (`8669c78`) and the live
-staging OpenAPI.
+First generated from the frontend `staging` branch `8669c78` and the live
+staging OpenAPI. Re-checked on 29 Dec 2026 against the frontend `staging`
+branch `7aef91b` and the live staging OpenAPI (288 paths / 377 operations).
+See [Status, 29 Dec 2026](#status-29-dec-2026) for what changed.
 
 For the implementation sequence, see
 [`frontend-backend-staging-integration-plan.md`](frontend-backend-staging-integration-plan.md).
@@ -11,15 +13,35 @@ For the implementation sequence, see
 - Frontend source: `zemen-web` `staging`.
 - Backend contract: live staging OpenAPI at
   `https://staging.api.zemenservice.com/openapi.json`.
-- This URL has the same 278 paths and 364 operations as the Cloud Run
-  staging OpenAPI URL.
+- This URL returned 288 paths / 377 operations on 29 Dec 2026, the same as
+  the Cloud Run staging OpenAPI URL.
 - This report lists **frontend features that exist in `zemen-web` but are not
   integrated with the live backend**, or are integrated through a different
   route/client-side behavior.
 - It deliberately excludes backend-only admin APIs and backend APIs with no
   corresponding frontend feature.
 
+## Status, 29 Dec 2026
+
+Parts of this document are out of date. Checked again against the live staging
+OpenAPI (288 paths / 377 operations) and the `staging` branch `7aef91b`:
+
+| Finding in this document | Now |
+|---|---|
+| Section 1: `/customers/me/jobs/{job_id}/accept-bid` absent from live backend | **Fixed.** `POST` is live. `acceptJobBid` calls it. |
+| Section 2: job update and close not integrated | **Fixed.** `services/customer/bookingsBackend.ts` calls `PATCH /customers/me/jobs/{id}` and `POST /customers/me/jobs/{id}/close`. |
+| Section 3: nearby services sorted in the browser | **Fixed.** `fetchNearestCatalogServices` calls `/catalog/services/nearest`. |
+| Section 3: notification read/unread state local only | **Fixed.** `markNotificationsRead` and `/notifications/unread/count` are called. |
+| Section 4: provider decline and refund not called | **Fixed.** `services/bookings/bookingsApi.ts` calls `/decline` and `/refund-on-decline`. |
+| Section 4: provider OTP verified in the browser | **Fixed.** The provider booking page calls `/verify-otp`. |
+| Section 3: language/currency config, wallet payment methods, payment status | **Still open.** The frontend does not call these routes. |
+| Section 4: Telebirr initialize and notify stay on Next.js | **Still open by decision.** Do not proxy them. |
+| Section 4: completion and refund use customer routes | **Still open.** |
+| Section 5: `/bookings/create-with-wallet` and `/bookings/create-from-payment` absent live | **Still true.** Both are absent from the live spec. |
+
 ## Summary
+
+> Counts below are from the first generation. See the status table above.
 
 | Category | Result |
 |---|---|
@@ -31,7 +53,9 @@ For the implementation sequence, see
 
 ## 1. Exists on frontend but not on backend
 
-### `POST /api/v1/customers/me/jobs/{job_id}/accept-bid`
+### `POST /api/v1/customers/me/jobs/{job_id}/accept-bid` — resolved 29 Dec 2026
+
+Live staging now has this route. The notes below record the first finding.
 
 - Frontend call:
   `/customers/me/jobs/{job_id}/accept-bid` with `POST`.
@@ -59,9 +83,9 @@ integrates five of them:
 | `GET /api/v1/customers/me/jobs` | Integrated by `fetchCustomerJobRequests` |
 | `POST /api/v1/customers/me/jobs` | Integrated by `createJobRequest` |
 | `GET /api/v1/customers/me/jobs/{job_id}` | Integrated by `fetchCustomerJobRequestById` |
-| `PATCH /api/v1/customers/me/jobs/{job_id}` | Not integrated |
+| `PATCH /api/v1/customers/me/jobs/{job_id}` | Integrated by `bookingsBackend.ts` |
 | `DELETE /api/v1/customers/me/jobs/{job_id}` | Integrated by `deleteJobRequest` |
-| `POST /api/v1/customers/me/jobs/{job_id}/close` | Not integrated |
+| `POST /api/v1/customers/me/jobs/{job_id}/close` | Integrated by `closeJobRequest` |
 | `POST /api/v1/customers/me/jobs/{job_id}/pay` | Integrated by `markJobRequestPaid` |
 
 ### Missing customer-job integrations
@@ -83,7 +107,10 @@ integrates five of them:
 
 ## 3. Frontend features missing backend integration
 
-### Catalog: nearby services
+### Catalog: nearby services — resolved 29 Dec 2026
+
+`fetchNearestCatalogServices` now calls the route. The notes below record the
+first finding.
 
 Frontend has a `nearby` sort mode in
 [`components/service/service-home-page.tsx`](../components/service/service-home-page.tsx).
@@ -99,7 +126,10 @@ Current frontend behavior:
 
 This is a missing integration, not a route-contract mismatch.
 
-### Notifications: read/unread state
+### Notifications: read/unread state — resolved 29 Dec 2026
+
+`markNotificationsRead` and `/notifications/unread/count` are called. The notes
+below record the first finding.
 
 Frontend has notifications pages and unread-count UI in
 [`app/service/notifications/page.tsx`](../app/service/notifications/page.tsx),
@@ -169,7 +199,10 @@ Current frontend behavior:
 
 ## 4. Frontend features using a different/incorrect integration
 
-### Provider booking rejection and refund
+### Provider booking rejection and refund — resolved 29 Dec 2026
+
+`services/bookings/bookingsApi.ts` calls `/decline` and `/refund-on-decline`.
+The notes below record the first finding.
 
 Frontend has provider reject UI in
 [`app/provider/bookings/[id]/page.tsx`](../app/provider/bookings/[id]/page.tsx).
@@ -188,7 +221,10 @@ Current frontend behavior:
 
 This is incorrect integration for the provider rejection/refund flow.
 
-### Provider booking OTP verification
+### Provider booking OTP verification — resolved 29 Dec 2026
+
+The provider booking page calls `/verify-otp`. The notes below record the first
+finding.
 
 Frontend has a customer OTP input and start-service flow in
 [`app/provider/bookings/[id]/page.tsx`](../app/provider/bookings/[id]/page.tsx).

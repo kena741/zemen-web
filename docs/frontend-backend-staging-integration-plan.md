@@ -8,10 +8,10 @@ the frontend does not use.
 
 ## Contract baseline
 
-- Frontend: `zemen-web` `staging` commit `8669c78`.
+- Frontend: `zemen-web` `staging` commit `7aef91b`.
 - Live contract:
   `https://staging.api.zemenservice.com/openapi.json`.
-- Live contract size: 278 paths / 364 operations.
+- Live contract size (29 Dec 2026): 288 paths / 377 operations.
 - The same OpenAPI document is returned by the Cloud Run staging URL.
 - Current frontend API modules already cover most customer/provider flows.
 - Web integration is scoped to the web app only. `/api/v1/wallet/*` and
@@ -42,11 +42,10 @@ Do not rework these flows:
 
 ## Implementation status
 
-- Frontend source now calls
+- Frontend source calls
   `POST /api/v1/customers/me/jobs/{job_id}/accept-bid`.
-- Backend source branch `feat/customer-job-accept-bid` defines that route.
-- Live staging OpenAPI still does not expose the route, so the contract check
-  correctly fails until the backend is deployed.
+- Live staging OpenAPI exposes the route (checked 29 Dec 2026, 288 paths).
+  The contract check now passes for it.
 - Customer job update/close, provider decline/refund/OTP, notification
   read/unread, chat archive/unread, nearest catalog, and storage delete are
   implemented in frontend source.
@@ -91,8 +90,7 @@ Implementation status:
 - Backend PR
   [kena741/zemen_backend#21](https://github.com/kena741/zemen_backend/pull/21)
   is open and mergeable.
-- Deployment to live staging is still required before the contract check can
-  pass.
+- Deployed: the route is in the live staging OpenAPI on 29 Dec 2026.
 
 ## Priority 1: backend routes with frontend feature gaps
 
