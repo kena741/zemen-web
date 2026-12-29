@@ -17,6 +17,7 @@ import {
 	selectAuthLoginPending,
 	selectAuthMode,
 	selectAuthUser,
+	patchAuthUser,
 	setAppMode,
 	switchAuthMode,
 } from "./authSlice";
@@ -69,11 +70,19 @@ export function useAuth() {
 	const switchAccount = useCallback(
 		async (nextMode: AppMode) => {
 			if (nextMode === mode) return;
+			// Flip the role and navigate at once. The other account profile loads
+			// in the background, so a slow or failed call cannot block the switch
+			// or send the user to the sign-in page.
+			const previousMode = mode;
+			dispatch(setAppMode(nextMode));
+			dispatch(patchAuthUser({ mode: nextMode }));
+			router.replace(homePathForMode(nextMode));
 			const result = await dispatch(switchAuthMode(nextMode));
 			if (!switchAuthMode.fulfilled.match(result)) {
+				dispatch(setAppMode(previousMode));
+				dispatch(patchAuthUser({ mode: previousMode }));
 				throw new Error(result.payload ?? "Account switch failed");
 			}
-			router.replace(homePathForMode(nextMode));
 		},
 		[dispatch, mode, router],
 	);

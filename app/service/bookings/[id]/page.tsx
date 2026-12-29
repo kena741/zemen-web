@@ -7,10 +7,10 @@ import {
 	BanknoteIcon,
 	ImageIcon,
 	MapPinIcon,
-	MessageSquareIcon,
 	ShieldCheckIcon,
 } from "lucide-react";
 
+import { PartyCard } from "@/components/booking/party-card";
 import { RecurringBadge } from "@/components/recurring/recurring-badge";
 import { ProfileBackLink } from "@/components/provider/profile-back-link";
 import {
@@ -877,19 +877,17 @@ export default function CustomerBookingDetailPage() {
 					</Section>
 				) : null}
 
-				{booking.providerId && booking.paymentCompleted ? (
-					<Section title={t("bookingAboutProvider")}>
-						<button
-							type="button"
-							onClick={() => router.push(`/service/inbox/${booking.providerId}`)}
-							className="flex w-full items-center justify-between gap-3 px-3.5 py-3.5 text-left transition-colors hover:bg-muted/40"
-						>
-							<span className="text-[14px] font-semibold">
-								{t("bookingMessageProvider")}
-							</span>
-							<MessageSquareIcon className="size-5 text-primary" />
-						</button>
-					</Section>
+				{booking.providerId ? (
+					<PartyCard
+						title={t("bookingAboutProvider")}
+						name={booking.providerName || t("provider")}
+						messageHref={
+							booking.paymentCompleted
+								? `/service/inbox/${booking.providerId}`
+								: null
+						}
+						messageLabel={t("bookingMessageProvider")}
+					/>
 				) : null}
 
 				{periodEnd ? (

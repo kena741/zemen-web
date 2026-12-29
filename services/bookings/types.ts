@@ -46,6 +46,10 @@ export interface Booking {
 	firstName: string | null;
 	lastName: string | null;
 	phoneNumber: string | null;
+	/** Display names and contact email sent by the backend booking payload. */
+	providerName?: string | null;
+	customerName?: string | null;
+	email?: string | null;
 	bookingDate: string | null;
 	startTime: string | null;
 	endTime: string | null;
@@ -270,6 +274,9 @@ export function mapBookingRow(row: Record<string, unknown>): Booking {
 		firstName: asString(row.firstName),
 		lastName: asString(row.lastName),
 		phoneNumber: asString(row.phoneNumber),
+		providerName: asString(row.providerName ?? row.provider_name),
+		customerName: asString(row.customerName ?? row.customer_name),
+		email: asString(row.email),
 		bookingDate: asString(row.bookingDate),
 		startTime: asString(row.startTime),
 		endTime: asString(row.endTime),
@@ -328,7 +335,7 @@ export function customerDisplayName(booking: Booking): string {
 		.map((p) => p?.trim())
 		.filter(Boolean);
 	if (parts.length) return parts.join(" ");
-	return "Customer";
+	return booking.customerName?.trim() || "Customer";
 }
 
 export function formatAmount(

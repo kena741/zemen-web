@@ -32,6 +32,7 @@ function asRows(payload: unknown): Record<string, unknown>[] {
 
 export async function fetchCatalogServices(params?: {
 	categoryId?: string;
+	subCategoryId?: string;
 	featuredOnly?: boolean;
 	limit?: number;
 	search?: string;
@@ -42,12 +43,17 @@ export async function fetchCatalogServices(params?: {
 			{
 				query: {
 					categoryId: params?.categoryId,
-					limit: params?.limit ?? 40,
+					subCategoryId: params?.subCategoryId,
+					limit: params?.limit ?? (params?.subCategoryId ? 100 : 40),
 					search: params?.search,
 				},
 			},
 		);
 		let services = asRows(page).map((row) => mapServiceRow(row));
+		// Filter here too, in case the server ignores the query parameter.
+		if (params?.subCategoryId) {
+			services = services.filter((s) => s.subCategoryId === params.subCategoryId);
+		}
 		if (params?.featuredOnly) {
 			services = services.filter((s) => s.feature);
 		}

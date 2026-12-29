@@ -283,7 +283,7 @@ export async function restoreSession(
 		const uid = String(me.userId ?? me.user_id ?? "");
 		const built = await buildAuthUser(uid, me.email ?? null, mode);
 		if (!built.user) {
-			clearSession();
+			// Keep the tokens: a missing or slow role profile is not a sign-out.
 			return { user: null, error: built.error };
 		}
 		return built;

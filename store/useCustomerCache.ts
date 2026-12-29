@@ -71,6 +71,7 @@ export function useCachedCategories() {
 
 export function useCachedServiceList(params?: {
 	categoryId?: string;
+	subCategoryId?: string;
 	featuredOnly?: boolean;
 }) {
 	const dispatch = useAppDispatch();
@@ -92,7 +93,7 @@ export function useCachedServiceList(params?: {
 
 	const refresh = useCallback(
 		() => dispatch(loadServiceList({ ...params, force: true })),
-		[dispatch, params?.categoryId, params?.featuredOnly], // eslint-disable-line react-hooks/exhaustive-deps
+		[dispatch, params?.categoryId, params?.subCategoryId, params?.featuredOnly], // eslint-disable-line react-hooks/exhaustive-deps
 	);
 
 	return { ...view, refresh };

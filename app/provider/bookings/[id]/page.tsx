@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeftIcon, MessageSquareIcon } from "lucide-react";
+import { ArrowLeftIcon } from "lucide-react";
 
+import { PartyCard } from "@/components/booking/party-card";
 import { StatusBadge } from "@/components/provider/status-badge";
 import { RecurringBadge } from "@/components/recurring/recurring-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -349,9 +350,22 @@ export default function BookingDetailPage() {
 						</Alert>
 					) : null}
 
-					<dl className="mt-6 rounded-xl border border-border bg-white px-4 shadow-xs">
-						<DetailRow label={t("customer")} value={customerDisplayName(booking)} />
-						<DetailRow label={t("phone")} value={booking.phoneNumber} />
+					<div className="mt-6">
+						<PartyCard
+							title={t("providerAboutCustomer")}
+							name={customerDisplayName(booking)}
+							phone={booking.phoneNumber}
+							email={booking.email}
+							messageHref={
+								booking.customerId && booking.paymentCompleted
+									? `/provider/inbox/${booking.customerId}`
+									: null
+							}
+							messageLabel={t("providerMessageCustomer")}
+						/>
+					</div>
+
+					<dl className="mt-4 rounded-xl border border-border bg-white px-4 shadow-xs">
 						{assigneeLabel ? (
 							<DetailRow label={t("providerAssignedTo")} value={assigneeLabel} />
 						) : null}
@@ -431,15 +445,6 @@ export default function BookingDetailPage() {
 								className="text-brand-ink underline-offset-4 hover:underline"
 							>
 								{t("providerViewService")}
-							</Link>
-						) : null}
-						{booking.customerId && booking.paymentCompleted ? (
-							<Link
-								href={`/provider/inbox/${booking.customerId}`}
-								className="inline-flex items-center gap-1 text-brand-ink underline-offset-4 hover:underline"
-							>
-								<MessageSquareIcon className="size-3.5" />
-								{t("providerMessageCustomer")}
 							</Link>
 						) : null}
 					</div>

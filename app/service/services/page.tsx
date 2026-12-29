@@ -14,9 +14,11 @@ import { ServiceCard } from "@/components/provider/service-card";
 import { AppLoading } from "@/components/ui/app-loading";
 import { useLocale } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/messages/en";
+import { localizeSubCategoryName } from "@/lib/i18n/catalog-names";
 import { isRecurringPricingType } from "@/lib/recurring";
 import { cn } from "@/lib/utils";
-import type { ProviderService } from "@/services/services/types";
+import { fetchSubCategories } from "@/services/catalog/catalogApi";
+import type { ProviderService, ServiceSubCategory } from "@/services/services/types";
 import { useCachedCategories, useCachedServiceList } from "@/store/useCustomerCache";
 
 const PAGE_SIZE = 16;
@@ -80,12 +82,13 @@ function applySort(list: ProviderService[], sort: Sort) {
 }
 
 function ServicesListInner() {
-	const { t } = useLocale();
+	const { t, locale } = useLocale();
 	const router = useRouter();
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
 
 	const categoryId = searchParams.get("category") ?? undefined;
+	const subCategoryId = searchParams.get("subcategory") ?? undefined;
 	const featuredOnly = searchParams.get("featured") === "1";
 	const providerId = searchParams.get("provider");
 	const urlQuery = searchParams.get("q") ?? "";
@@ -106,8 +109,21 @@ function ServicesListInner() {
 	const [filterOpen, setFilterOpen] = useState(false);
 	const [draft, setDraft] = useState<Filters>(filters);
 
-	const { data: services, loading, error, refresh } = useCachedServiceList({ categoryId, featuredOnly });
+	const { data: services, loading, error, refresh } = useCachedServiceList({ categoryId, subCategoryId, featuredOnly });
 	const { data: categories } = useCachedCategories();
+
+	const [subCategories, setSubCategories] = useState<ServiceSubCategory[]>([]);
+	useEffect(() => {
+		setSubCategories([]);
+		if (!categoryId) return;
+		let cancelled = false;
+		void fetchSubCategories(categoryId).then((res) => {
+			if (!cancelled) setSubCategories(res.subCategories);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [categoryId]);
 
 	/** Write params to the URL (replace: filters are part of this screen, not new screens). */
 	function setParams(update: Record<string, string | null>, afterSheet = false) {
@@ -260,13 +276,34 @@ function ServicesListInner() {
 									type="button"
 									role="tab"
 									aria-selected={selected}
-									onClick={() => setParams({ category: category.id || null })}
+									onClick={() => setParams({ category: category.id || null, subcategory: null })}
 									className={cn(
 										"pressable min-h-9 shrink-0 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap",
 										selected ? "bg-primary text-primary-foreground" : "bg-black/[0.05] text-foreground",
 									)}
 								>
 									{category.categoryName}
+								</button>
+							);
+						})}
+					</div>
+				) : null}
+				{!providerId && !featuredOnly && subCategories.length > 0 ? (
+					<div className="flex gap-2 overflow-x-auto px-4 pb-2.5 scrollbar-none md:px-6">
+						{[{ id: "", subCategoryName: t("discoverAll") }, ...subCategories].map((sub) => {
+							const selected = (subCategoryId ?? "") === sub.id;
+							return (
+								<button
+									key={sub.id || "all"}
+									type="button"
+									aria-pressed={selected}
+									onClick={() => setParams({ subcategory: sub.id || null })}
+									className={cn(
+										"pressable min-h-8 shrink-0 rounded-full border px-3 text-[12px] font-medium whitespace-nowrap",
+										selected ? "border-primary bg-primary/10 text-primary" : "border-border bg-white text-muted-foreground",
+									)}
+								>
+									{sub.id ? localizeSubCategoryName(sub.subCategoryName, locale) : sub.subCategoryName}
 								</button>
 							);
 						})}

@@ -182,7 +182,9 @@ export function mapServiceRow(row: Record<string, unknown>): ProviderService {
 		providerId: asString(row.providerId ?? row.provider_id),
 		serviceName: asString(row.serviceName),
 		categoryId: asString(row.categoryId),
-		subCategoryId: asString(row.subCategoryId),
+		subCategoryId: asString(
+			row.subCategoryId ?? row.sub_category_id ?? subCategoryModel?.id,
+		),
 		categoryName: asString(
 			categoryModel?.categoryName ?? row.categoryName,
 		),

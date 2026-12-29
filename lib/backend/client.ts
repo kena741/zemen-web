@@ -1,7 +1,7 @@
 import { assertDataModeConfig, getApiBaseUrl, isBackendMode } from "@/lib/env";
 import { ApiError, formatApiDetail } from "@/lib/backend/errors";
-import { getAccessToken } from "@/lib/auth/tokenStore";
-import { refreshAccessToken } from "@/lib/auth/session";
+import { getAccessToken, getRefreshToken } from "@/lib/auth/tokenStore";
+import { isAccessTokenExpired, refreshAccessToken } from "@/lib/auth/session";
 
 export type ApiFetchOptions = {
 	method?: string;
@@ -50,9 +50,14 @@ export async function apiFetch<T = unknown>(
 	let retried = options._retried === true;
 	if (options.auth) {
 		let token = getAccessToken();
-		if (!token && !retried) {
-			token = await refreshAccessToken();
-			retried = true;
+		// Refresh first when the token is missing or already expired, so the
+		// request does not go out with a token the backend will reject.
+		if (!retried && (!token || isAccessTokenExpired(token))) {
+			const next = await refreshAccessToken();
+			if (next) {
+				token = next;
+				retried = true;
+			}
 		}
 		if (!token) throw new ApiError(401, null, "Session expired. Please sign in again.");
 		headers.Authorization = `Bearer ${token}`;
@@ -72,10 +77,25 @@ export async function apiFetch<T = unknown>(
 		body,
 	});
 
-	if (res.status === 401 && options.auth && !retried) {
-		const next = await refreshAccessToken();
+	// A 401 from login, signup, OTP or password reset means bad input, not an
+	// expired session. Every other endpoint refreshes and retries once.
+	const isCredentialPath = /\/auth\/(login|signup|refresh|otp|password\/reset)/.test(
+		path,
+	);
+	if (
+		res.status === 401 &&
+		!retried &&
+		!isCredentialPath &&
+		(options.auth || getAccessToken())
+	) {
+		// Another request may have refreshed while this one was in flight.
+		const current = getAccessToken();
+		const next =
+			current && headers.Authorization && headers.Authorization !== `Bearer ${current}`
+				? current
+				: await refreshAccessToken();
 		if (next) {
-			return apiFetch<T>(path, { ...options, _retried: true });
+			return apiFetch<T>(path, { ...options, auth: true, _retried: true });
 		}
 		throw new ApiError(401, null, "Session expired. Please sign in again.");
 	}

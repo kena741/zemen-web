@@ -114,9 +114,11 @@ function shouldFetch(entry: CacheEntry<unknown> | undefined, force?: boolean) {
 
 export function servicesListKey(params?: {
 	categoryId?: string;
+	subCategoryId?: string;
 	featuredOnly?: boolean;
 }): string {
 	if (params?.featuredOnly) return "featured";
+	if (params?.subCategoryId) return `sub:${params.subCategoryId}`;
 	if (params?.categoryId) return `cat:${params.categoryId}`;
 	return "all";
 }
@@ -168,11 +170,13 @@ export const loadServiceList = createAsyncThunk(
 	"customerCache/serviceList",
 	async (params: {
 		categoryId?: string;
+		subCategoryId?: string;
 		featuredOnly?: boolean;
 		force?: boolean;
 	}) => {
 		const res = await fetchCatalogServices({
 			categoryId: params.categoryId,
+			subCategoryId: params.subCategoryId,
 			featuredOnly: params.featuredOnly,
 		});
 		if (res.error) throw new Error(res.error);

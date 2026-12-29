@@ -65,6 +65,20 @@ function normalizeSession(raw: Record<string, unknown>): AuthSessionPayload {
 	};
 }
 
+/** True when the access token is missing an expiry or is expired (30s skew). */
+export function isAccessTokenExpired(token: string, skewSeconds = 30): boolean {
+	const part = token.split(".")[1];
+	if (!part) return false;
+	try {
+		const json = atob(part.replace(/-/g, "+").replace(/_/g, "/"));
+		const payload = JSON.parse(json) as { exp?: number };
+		if (typeof payload.exp !== "number") return false;
+		return payload.exp * 1000 <= Date.now() + skewSeconds * 1000;
+	} catch {
+		return false;
+	}
+}
+
 export function applySession(session: AuthSessionPayload): void {
 	setTokens(session.accessToken, session.refreshToken);
 }

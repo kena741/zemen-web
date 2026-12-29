@@ -70,6 +70,7 @@ async function hydrateProviders(
 
 export async function fetchCatalogServices(params?: {
 	categoryId?: string;
+	subCategoryId?: string;
 	featuredOnly?: boolean;
 	limit?: number;
 	search?: string;
@@ -85,6 +86,9 @@ export async function fetchCatalogServices(params?: {
 
 	if (params?.categoryId) {
 		query = query.eq("categoryId", params.categoryId);
+	}
+	if (params?.subCategoryId) {
+		query = query.eq("subCategoryId", params.subCategoryId);
 	}
 	if (params?.featuredOnly) {
 		query = query.eq("feature", true);

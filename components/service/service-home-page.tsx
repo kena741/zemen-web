@@ -646,7 +646,7 @@ function CategoryPills({ categories }: { categories: ServiceCategory[] }) {
 						subCategoriesByCategory[activeCategory.id].map((subCategory) => (
 							<Link
 								key={subCategory.id}
-								href={`/service/services?category=${activeCategory.id}&q=${encodeURIComponent(subCategory.subCategoryName)}`}
+								href={`/service/services?category=${activeCategory.id}&subcategory=${encodeURIComponent(subCategory.id)}`}
 								className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-border bg-white px-3 text-[12px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 							>
 								{localizeSubCategoryName(subCategory.subCategoryName, locale)}

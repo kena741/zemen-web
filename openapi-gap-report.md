@@ -7,7 +7,51 @@
 
 ---
 
-## Re-check 25 Dec 2026 (current state)
+## Re-check 29 Dec 2026 (backend `main` sync + admin cross-check)
+
+### What each app runs
+
+| App | Deployed code | Branch state |
+|---|---|---|
+| Backend staging | `main@310874a` (28 Dec) | Local `staging` branch is 73 commits behind `main`; ignore it |
+| Web staging | `staging@a5f7927` | Naming trap: web `main` (`4dac680`) is the old Supabase-direct code; `staging` holds the backend client and is the deployed branch |
+| Admin staging | `staging@73b77ab` | In sync with its origin |
+
+Live spec grew to 288 paths / 377 operations. New since 25 Dec: `/customers/me/documents`, `/admin/customers/{id}/documents*`, `PATCH /admin/settings/{setting_id}`.
+
+### Breaks found and fixed (uncommitted)
+
+1. **FCM token for customers was 404.** Web called `PUT /customers/me/fcm-token`; that route does not exist (404 on both GET and PUT). `PATCH /customers/me` accepts `fcmToken`. Fixed in `services/auth/verificationApi.ts`. Provider path (`PUT /providers/me` with `fcmToken`) is correct: `ProviderPatch` uses camelCase aliases.
+2. **Admin settings save deleted stored secrets.** `GET /admin/settings` strips keys matching secret/private/password/token/webhook, and `PATCH /admin/settings/{id}` replaced the whole row, so saving the payment section erased the Chapa secret key stored in `app_settings.payment`. Fixed in backend `SettingsAdminService.update_setting`: existing secret keys are kept when the payload omits them. Test added in `test/test_services/test_settings_service.py`.
+
+### Cross-check results (web vs admin)
+
+- Settings: admin writes ids `settings`, `policy`, `payment`, `contact_us`, `admin_commission`, `status`, `constant` through `PATCH /admin/settings/{id}` with `{ data }`. Web reads the same sections through `GET /config/settings/{id}`. Keys match. OK after fix 2.
+- Booking status vocabulary differs: web (`lib/booking-status.ts`) has `cancelled` and no `admin_paid`; admin (`lib/booking-statuses.ts`) has `admin_paid` and no `cancelled`. Backend `admin/bookings.py` `BookingStatus` Literal matches admin. So admin cannot filter cancelled bookings, and a `cancelled` value sent to the admin list returns 422.
+- Provider status changes used by web (`in_progress`, `on_the_way`, `pending_extra_payment`, `pending_approval`) are all allowed by `PROVIDER_BOOKING_TRANSITIONS`.
+- Tax: backend stopped adding country tax to booking pricing (`dece4a0`). Web only reads `/config/taxes` on the provider taxes page. No mismatch.
+
+### Still open (backend must provide)
+
+| Route | Live | Used by |
+|---|---|---|
+| `GET /admin/bookings/cycle-reminders` | missing | admin `CycleRemindersBoard` (marked "API pending" in UI) |
+| `POST /admin/bookings/{id}/cycle-reminders/send` | 404 | admin `CycleRemindersBoard` (marked "API pending" in UI) |
+| `GET/POST/DELETE /admin/bookings/{id}/documents` | 404 | admin `BookingHistoryDocsPanel` (marked "API pending" in UI) |
+| `cancelled` in admin `BookingStatus` Literal | missing | admin booking status filter |
+| Document `GET /bookings/{id}` and `POST /bookings` | hidden, works | web provider booking read, extra charge, recurring advance |
+
+Backend branches not merged into `main`: `feat/cycle-reminders-cron` (the reminder endpoints), `feat/booking-hire-stage-kanban`, `feat/admin-booking-ops-gaps`, `fix/job-request-create-pending`, `sms-on-admin-create`. That is why the three admin routes above are 404 on staging.
+
+### Checks run
+
+- Backend: `uv run pytest test/test_services/test_settings_service.py -q` -> 9 passed.
+- Web: `npx tsc --noEmit` -> exit 0.
+- Signed-in flows were not run (no staging login).
+
+---
+
+## Re-check 25 Dec 2026 (superseded, kept as history)
 
 ### Can I access staging?
 
