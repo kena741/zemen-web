@@ -1,0 +1,359 @@
+From 669d4e4743ca2afb20a0bc3f18e5011cb2ca894e Mon Sep 17 00:00:00 2001
+From: fi-taa <fi27ta@gmail.com>
+Date: Thu, 10 Dec 2026 16:25:45 +0300
+Subject: [PATCH 25/35] fix: remaining-balance pay CTA, time picker, location
+ select, provider button size.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ app/provider/bookings/[id]/page.tsx         | 15 ++++-
+ app/provider/offers/[id]/page.tsx           |  8 ++-
+ app/provider/offers/page.tsx                |  8 +--
+ app/service/addresses/page.tsx              | 66 +++++++++++++++++----
+ app/service/book/[id]/page.tsx              | 38 ++++++------
+ lib/booking-payment-progress.ts             | 19 ++++--
+ tests/unit/booking-payment-progress.test.ts | 15 ++++-
+ 7 files changed, 118 insertions(+), 51 deletions(-)
+
+diff --git a/app/provider/bookings/[id]/page.tsx b/app/provider/bookings/[id]/page.tsx
+index bdb4f43..3c852c3 100644
+--- a/app/provider/bookings/[id]/page.tsx
++++ b/app/provider/bookings/[id]/page.tsx
+@@ -422,18 +422,23 @@ export default function BookingDetailPage() {
+ 						</div>
+ 					) : null}
+ 
+-					<div className="mt-6 flex flex-col gap-2">
++					<div className="mt-6 flex flex-col gap-3">
+ 						{status === BOOKING_STATUS.pending ? (
+ 							<>
+ 								<Link
+ 									href={`/provider/bookings/${booking.id}/assign`}
+-									className={cn(buttonVariants(), "justify-center")}
++									className={cn(
++										buttonVariants({ size: "lg" }),
++										"h-12 min-h-12 justify-center text-base",
++									)}
+ 								>
+ 									{t("providerAssignWorker")}
+ 								</Link>
+ 								{!showReject ? (
+ 									<Button
+ 										variant="outline"
++										size="lg"
++										className="h-12 min-h-12 text-base"
+ 										disabled={busy}
+ 										onClick={() => setShowReject(true)}
+ 									>
+@@ -449,8 +454,10 @@ export default function BookingDetailPage() {
+ 											placeholder={t("providerRejectPlaceholder")}
+ 										/>
+ 										<div className="flex gap-2">
+-					<Button
++											<Button
+ 												variant="destructive"
++												size="lg"
++												className="h-12 min-h-12 flex-1 text-base"
+ 												disabled={busy}
+ 												onClick={() =>
+ 													void setStatus(
+@@ -463,6 +470,8 @@ export default function BookingDetailPage() {
+ 											</Button>
+ 											<Button
+ 												variant="ghost"
++												size="lg"
++												className="h-12 min-h-12"
+ 												onClick={() => setShowReject(false)}
+ 											>
+ 												{t("commonCancel")}
+diff --git a/app/provider/offers/[id]/page.tsx b/app/provider/offers/[id]/page.tsx
+index af8086b..2a98fae 100644
+--- a/app/provider/offers/[id]/page.tsx
++++ b/app/provider/offers/[id]/page.tsx
+@@ -203,17 +203,19 @@ export default function ProviderOfferDetailPage() {
+ 					</div>
+ 
+ 					{offer.status === "pending" ? (
+-						<div className="mt-6 flex flex-col gap-2 sm:flex-row">
++						<div className="mt-6 flex flex-col gap-3 sm:flex-row">
+ 							<Button
+ 								variant="outline"
+-								className="flex-1"
++								size="lg"
++								className="h-12 min-h-12 flex-1 text-base"
+ 								disabled={busy}
+ 								onClick={() => void onRespond(false)}
+ 							>
+ 								{t("commonReject")}
+ 							</Button>
+ 							<Button
+-								className="flex-1"
++								size="lg"
++								className="h-12 min-h-12 flex-1 text-base"
+ 								disabled={busy}
+ 								onClick={() => void onRespond(true)}
+ 							>
+diff --git a/app/provider/offers/page.tsx b/app/provider/offers/page.tsx
+index 86f6252..4c59812 100644
+--- a/app/provider/offers/page.tsx
++++ b/app/provider/offers/page.tsx
+@@ -137,19 +137,17 @@ export default function ProviderOffersPage() {
+ 									</div>
+ 								</Link>
+ 								{offer.status === "pending" ? (
+-									<div className="flex gap-2 border-t border-border/60 px-3 py-2.5">
++									<div className="flex gap-2 border-t border-border/60 px-3 py-3">
+ 										<Button
+-											size="sm"
+ 											variant="outline"
+-											className="flex-1"
++											className="h-11 min-h-11 flex-1"
+ 											disabled={actingId === offer.id}
+ 											onClick={() => onRespond(offer, false)}
+ 										>
+ 											{t("commonReject")}
+ 										</Button>
+ 										<Button
+-											size="sm"
+-											className="flex-1"
++											className="h-11 min-h-11 flex-1"
+ 											disabled={actingId === offer.id}
+ 											onClick={() => onRespond(offer, true)}
+ 										>
+diff --git a/app/service/addresses/page.tsx b/app/service/addresses/page.tsx
+index 7ed0e1d..b887c58 100644
+--- a/app/service/addresses/page.tsx
++++ b/app/service/addresses/page.tsx
+@@ -68,9 +68,37 @@ export default function AddressesPage() {
+ 		refresh();
+ 	}
+ 
++	async function selectDefault(addr: {
++		id: string;
++		label: string;
++		full: string;
++		isDefault: boolean;
++	}) {
++		if (addr.isDefault || busy) return;
++		setBusy(true);
++		setLocalError(null);
++		const res = await upsertCustomerAddress({
++			customerId,
++			authUserId: user?.id,
++			address: {
++				id: addr.id,
++				address: addr.full,
++				addressAs: addr.label,
++				isDefault: true,
++			},
++		});
++		setBusy(false);
++		if (!res.ok) {
++			setLocalError(res.error);
++			return;
++		}
++		dispatch(invalidateAddresses());
++		refresh();
++	}
++
+ 	return (
+ 		<div className="px-4 pt-4 md:px-6 md:pt-8">
+-			<ProfileBackLink href="/service/profile" label={t("profileTitle")} />
++			<ProfileBackLink href="/service" label={t("navHome")} />
+ 			<h1 className="admin-page-title">{t("addressesTitle")}</h1>
+ 			<p className="mt-1 text-sm text-muted-foreground">
+ 				{t("addressesSubtitle")}
+@@ -116,18 +144,30 @@ export default function AddressesPage() {
+ 							key={a.id}
+ 							className="flex items-start gap-3 border-b border-border px-4 py-3.5 last:border-b-0"
+ 						>
+-							<MapPinIcon className="mt-0.5 size-5 shrink-0 text-primary" />
+-							<div className="min-w-0 flex-1">
+-								<p className="text-sm font-semibold">
+-									{a.label}
+-									{a.isDefault ? (
+-										<span className="ml-2 text-[10px] font-medium text-primary">
+-											{t("commonDefault")}
+-										</span>
+-									) : null}
+-								</p>
+-								<p className="mt-0.5 text-xs text-muted-foreground">{a.full}</p>
+-							</div>
++							<button
++								type="button"
++								disabled={busy}
++								onClick={() => void selectDefault(a)}
++								className="flex min-w-0 flex-1 items-start gap-3 rounded-lg text-left active:bg-black/[0.03]"
++								aria-pressed={a.isDefault}
++							>
++								<MapPinIcon className="mt-0.5 size-5 shrink-0 text-primary" />
++								<div className="min-w-0 flex-1">
++									<p className="text-sm font-semibold">
++										{a.label}
++										{a.isDefault ? (
++											<span className="ml-2 text-[10px] font-medium text-primary">
++												{t("commonDefault")}
++											</span>
++										) : (
++											<span className="ml-2 text-[10px] font-medium text-muted-foreground">
++												{t("addressesSetDefault")}
++											</span>
++										)}
++									</p>
++									<p className="mt-0.5 text-xs text-muted-foreground">{a.full}</p>
++								</div>
++							</button>
+ 							<div className="flex shrink-0 gap-1">
+ 								<button
+ 									type="button"
+diff --git a/app/service/book/[id]/page.tsx b/app/service/book/[id]/page.tsx
+index f77a4ca..5b4dcd4 100644
+--- a/app/service/book/[id]/page.tsx
++++ b/app/service/book/[id]/page.tsx
+@@ -8,7 +8,6 @@ import {
+ 	CalendarIcon,
+ 	CheckIcon,
+ 	ChevronRightIcon,
+-	ClockIcon,
+ 	InfoIcon,
+ 	MapPinIcon,
+ 	MinusIcon,
+@@ -747,24 +746,25 @@ function BookServiceForm() {
+ 							<span className="text-[13px] font-semibold text-foreground">
+ 								{t("bookServiceTime")}
+ 							</span>
+-							<div className="relative">
+-								<ClockIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+-								<Input
+-									type="time"
+-									required
+-									value={startTime}
+-									onChange={(e) => {
+-										const next = e.target.value;
+-										if (isPastTimeOnDate(bookingDate, next)) {
+-											setError(t("bookServicePastTime"));
+-											return;
+-										}
+-										setError(null);
+-										setStartTime(next);
+-									}}
+-									className={fieldClass}
+-								/>
+-							</div>
++							{/* ponytail: no left icon — mobile Safari time segments need the full hit area */}
++							<Input
++								type="time"
++								required
++								value={startTime}
++								onChange={(e) => {
++									const next = e.target.value;
++									if (isPastTimeOnDate(bookingDate, next)) {
++										setError(t("bookServicePastTime"));
++										return;
++									}
++									setError(null);
++									setStartTime(next);
++								}}
++								className={cn(
++									fieldClass,
++									"pl-3 pr-3 [&::-webkit-calendar-picker-indicator]:ml-auto [&::-webkit-calendar-picker-indicator]:cursor-pointer",
++								)}
++							/>
+ 						</label>
+ 					</div>
+ 				</section>
+diff --git a/lib/booking-payment-progress.ts b/lib/booking-payment-progress.ts
+index ef4342b..f3e35f2 100644
+--- a/lib/booking-payment-progress.ts
++++ b/lib/booking-payment-progress.ts
+@@ -84,7 +84,6 @@ export function customerPaidAmount(input: BookingPaymentAmounts): number {
+ 
+ export function remainingServiceBalance(input: BookingPaymentAmounts): number {
+ 	if (isRecurringBooking(input)) return 0;
+-	if (input.paymentCompleted !== true) return 0;
+ 	const status = String(input.status ?? "")
+ 		.trim()
+ 		.toLowerCase();
+@@ -93,7 +92,11 @@ export function remainingServiceBalance(input: BookingPaymentAmounts): number {
+ 	const paid = customerPaidAmount(input);
+ 	if (full <= 0) return 0;
+ 	const remaining = full - paid;
+-	return remaining < 0.01 ? 0 : remaining;
++	if (remaining < 0.01) return 0;
++	// Match complete API: leftover prepaid is due even if paymentCompleted flag is wrong.
++	// Truly unpaid (no money recorded) is Initial Payment, not remaining.
++	if (input.paymentCompleted !== true && paid < 0.01) return 0;
++	return remaining;
+ }
+ 
+ export function isAwaitingInitialPayment(input: BookingPaymentAmounts): boolean {
+@@ -105,13 +108,14 @@ export function isAwaitingInitialPayment(input: BookingPaymentAmounts): boolean
+ 	return true;
+ }
+ 
+-/** 0 when unpaid flag; else totalAmount ÷ obligation. */
++/** 0 when no money recorded; else totalAmount ÷ obligation. */
+ export function paidPercentage(input: BookingPaymentAmounts): number {
+-	if (input.paymentCompleted !== true) return 0;
++	const paidRaw = customerPaidAmount(input);
++	if (input.paymentCompleted !== true && paidRaw < 0.01) return 0;
+ 	const full = customerObligationAmount(input);
+ 	if (full <= 0) return 100;
+ 	if (!isRecurringBooking(input) && remainingServiceBalance(input) <= 0) return 100;
+-	const paid = Math.min(Math.max(customerPaidAmount(input), 0), full);
++	const paid = Math.min(Math.max(paidRaw, 0), full);
+ 	return Math.min(100, Math.max(0, Math.round((paid / full) * 100)));
+ }
+ 
+@@ -121,8 +125,11 @@ export function resolveBookingPaymentSettlement(
+ 	const status = String(input.payment_status ?? "")
+ 		.trim()
+ 		.toLowerCase();
++	const paid = customerPaidAmount(input);
+ 	const flagged =
+-		input.paymentCompleted === true || status === "payment_completed";
++		input.paymentCompleted === true ||
++		status === "payment_completed" ||
++		paid >= 0.01;
+ 	if (!flagged) return "unpaid";
+ 	if (remainingServiceBalance(input) > 0) return "partial";
+ 	return "paid";
+diff --git a/tests/unit/booking-payment-progress.test.ts b/tests/unit/booking-payment-progress.test.ts
+index 8fac02d..2ba8939 100644
+--- a/tests/unit/booking-payment-progress.test.ts
++++ b/tests/unit/booking-payment-progress.test.ts
+@@ -7,11 +7,11 @@ import {
+ } from "@/lib/booking-payment-progress";
+ 
+ describe("booking payment progress", () => {
+-	it("shows 0% until paymentCompleted is set", () => {
++	it("shows 0% until money is recorded", () => {
+ 		expect(
+ 			paidPercentage({
+ 				paymentCompleted: false,
+-				totalAmount: "500",
++				totalAmount: "0",
+ 				subTotal: "1000",
+ 				status: "accepted",
+ 			}),
+@@ -24,6 +24,17 @@ describe("booking payment progress", () => {
+ 		).toBe(true);
+ 	});
+ 
++	it("derives remaining when amount paid but paymentCompleted flag is false", () => {
++		const row = {
++			paymentCompleted: false,
++			totalAmount: "1",
++			subTotal: "10",
++			status: "pending_approval",
++		};
++		expect(remainingServiceBalance(row)).toBe(9);
++		expect(paidPercentage(row)).toBe(10);
++	});
++
+ 	it("derives partial % and remaining from amounts", () => {
+ 		const row = {
+ 			paymentCompleted: true,
+-- 
+2.51.0
+

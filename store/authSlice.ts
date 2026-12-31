@@ -9,6 +9,7 @@ import {
 	type AppMode,
 } from "@/lib/brand";
 import {
+	buildAuthUser,
 	loginWithEmailOrPhone,
 	restoreSession,
 	signOut,
@@ -16,9 +17,9 @@ import {
 import type { AuthUser } from "@/services/auth/types";
 
 function readStoredMode(): AppMode {
-	if (typeof window === "undefined") return "provider";
+	if (typeof window === "undefined") return "service";
 	const raw = window.localStorage.getItem(APP_MODE_STORAGE_KEY);
-	return raw === "service" ? "service" : "provider";
+	return raw === "provider" ? "provider" : "service";
 }
 
 function persistMode(mode: AppMode) {
@@ -36,7 +37,7 @@ export interface AuthState {
 
 const initialState: AuthState = {
 	user: null,
-	mode: "provider",
+	mode: "service",
 	error: null,
 	sessionPending: true,
 	loginPending: false,
@@ -70,9 +71,25 @@ export const loginWithCredentials = createAsyncThunk<
 		mode: appMode,
 	});
 	if (!result.user) {
-		return rejectWithValue(result.error ?? "Login failed");
+		return rejectWithValue(result.error ?? "authErrorLoginFailed");
 	}
 	persistMode(appMode);
+	return result.user;
+});
+
+/** Switch role on the current session, without signing out. */
+export const switchAuthMode = createAsyncThunk<
+	AuthUser,
+	AppMode,
+	{ state: { auth: AuthState }; rejectValue: string }
+>("auth/switchMode", async (mode, { getState, rejectWithValue }) => {
+	const current = getState().auth.user;
+	if (!current) return rejectWithValue("authErrorLoginFailed");
+	const result = await buildAuthUser(current.id, current.email, mode);
+	if (!result.user) {
+		return rejectWithValue(result.error ?? "authErrorLoginFailed");
+	}
+	persistMode(mode);
 	return result.user;
 });
 
@@ -140,7 +157,12 @@ const authSlice = createSlice({
 				state.error =
 					typeof action.payload === "string"
 						? action.payload
-						: "Login failed";
+						: "authErrorLoginFailed";
+			})
+			.addCase(switchAuthMode.fulfilled, (state, action) => {
+				state.user = action.payload;
+				state.mode = action.payload.mode;
+				state.error = null;
 			})
 			.addCase(logoutUser.fulfilled, (state) => {
 				state.user = null;

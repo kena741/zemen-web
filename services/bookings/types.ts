@@ -1,3 +1,5 @@
+import { effectiveBillingPeriodEnd } from "@/lib/recurring";
+
 export interface BookingAddress {
 	locality?: string | null;
 	address?: string | null;
@@ -44,6 +46,10 @@ export interface Booking {
 	firstName: string | null;
 	lastName: string | null;
 	phoneNumber: string | null;
+	/** Display names and contact email sent by the backend booking payload. */
+	providerName?: string | null;
+	customerName?: string | null;
+	email?: string | null;
 	bookingDate: string | null;
 	startTime: string | null;
 	endTime: string | null;
@@ -58,6 +64,8 @@ export interface Booking {
 	status: string | null;
 	paymentType: string | null;
 	paymentCompleted: boolean;
+	/** Raw payment_status column: payment_completed, payment_cancelled, ... */
+	paymentStatus: string | null;
 	providerMySelf: boolean;
 	extraChargeAmount: string | null;
 	extraCharge: ExtraCharge | null;
@@ -81,6 +89,21 @@ function asBool(value: unknown, fallback = false): boolean {
 	return Boolean(value);
 }
 
+/** Images arrive as `string[]` (legacy) or `[{ url }]` (staging). */
+function parseImages(raw: unknown): string[] {
+	const list = Array.isArray(raw) ? raw : raw != null ? [raw] : [];
+	return list
+		.map((img) => {
+			if (typeof img === "string") return img.trim();
+			if (img && typeof img === "object") {
+				const map = img as Record<string, unknown>;
+				return asString(map.url ?? map.publicUrl ?? map.public_url) ?? "";
+			}
+			return "";
+		})
+		.filter(Boolean);
+}
+
 function parseAddress(raw: unknown): BookingAddress | null {
 	if (raw == null) return null;
 	let map: Record<string, unknown> | null = null;
@@ -99,37 +122,38 @@ function parseAddress(raw: unknown): BookingAddress | null {
 		}
 	}
 	if (!map) return null;
+	const location =
+		map.location && typeof map.location === "object" && !Array.isArray(map.location)
+			? (map.location as Record<string, unknown>)
+			: null;
+	const latRaw = map.latitude ?? map.lat ?? location?.latitude ?? location?.lat;
+	const lngRaw =
+		map.longitude ?? map.lng ?? location?.longitude ?? location?.lng;
 	return {
 		locality: asString(map.locality ?? map.Locality),
 		address: asString(map.address ?? map.Address),
 		landmark: asString(map.landmark ?? map.Landmark),
-		latitude:
-			map.latitude != null
-				? Number(map.latitude)
-				: map.lat != null
-					? Number(map.lat)
-					: null,
-		longitude:
-			map.longitude != null
-				? Number(map.longitude)
-				: map.lng != null
-					? Number(map.lng)
-					: null,
+		latitude: latRaw != null ? Number(latRaw) : null,
+		longitude: lngRaw != null ? Number(lngRaw) : null,
 	};
 }
 
-function parseService(
+export function parseService(
 	raw: unknown,
 	fallbackId: string | null,
+	fallback?: { serviceName?: string | null; serviceImage?: string[] },
 ): BookingServiceSummary | null {
+	const fallbackName = fallback?.serviceName ?? null;
+	const fallbackImages = fallback?.serviceImage ?? [];
+
 	if (raw == null) {
-		return fallbackId
+		return fallbackId || fallbackName || fallbackImages.length
 			? {
-					id: fallbackId,
-					serviceName: null,
+					id: fallbackId ?? "",
+					serviceName: fallbackName,
 					price: null,
 					duration: null,
-					serviceImage: [],
+					serviceImage: fallbackImages,
 				}
 			: null;
 	}
@@ -151,9 +175,9 @@ function parseService(
 	}
 	if (!map) return null;
 
-	const images = Array.isArray(map.serviceImage)
-		? map.serviceImage.map(String).filter(Boolean)
-		: [];
+	const images = parseImages(
+		map.serviceImage ?? map.service_image ?? map.service_images,
+	);
 
 	const categoryRaw = map.categoryModel ?? map.category_model ?? map.category;
 	const categoryMap =
@@ -174,10 +198,10 @@ function parseService(
 
 	return {
 		id: asString(map.id) ?? fallbackId ?? "",
-		serviceName: asString(map.serviceName),
+		serviceName: asString(map.serviceName ?? map.service_name) ?? fallbackName,
 		price: asString(map.price),
 		duration: asString(map.duration),
-		serviceImage: images,
+		serviceImage: images.length ? images : fallbackImages,
 		pricingType: asString(map.pricing_type ?? map.pricingType),
 		billingInterval: asString(map.billing_interval ?? map.billingInterval),
 		billingIntervalCount:
@@ -250,6 +274,9 @@ export function mapBookingRow(row: Record<string, unknown>): Booking {
 		firstName: asString(row.firstName),
 		lastName: asString(row.lastName),
 		phoneNumber: asString(row.phoneNumber),
+		providerName: asString(row.providerName ?? row.provider_name),
+		customerName: asString(row.customerName ?? row.customer_name),
+		email: asString(row.email),
 		bookingDate: asString(row.bookingDate),
 		startTime: asString(row.startTime),
 		endTime: asString(row.endTime),
@@ -263,14 +290,22 @@ export function mapBookingRow(row: Record<string, unknown>): Booking {
 		status: asString(row.status),
 		paymentType: asString(row.paymentType),
 		paymentCompleted: asBool(row.paymentCompleted),
+		paymentStatus: asString(row.payment_status ?? row.paymentStatus),
 		providerMySelf: asBool(row.providerMySelf),
 		extraChargeAmount: asString(row.extraChargeAmount),
-		extraCharge: parseExtraCharge(row.extraChargeModel),
+		extraCharge: parseExtraCharge(row.extraChargeModel ?? row.extraCharge),
 		serviceProof: parseServiceProof(
-			row.service_proof ?? row.serviceProofModel,
+			row.serviceProof ?? row.service_proof ?? row.serviceProofModel,
 		),
 		bookingAddress: parseAddress(row.bookingAddress),
-		service: parseService(row.serviceDetails, serviceId),
+		service: parseService(
+			row.serviceDetails ?? row.service_details ?? row.service,
+			serviceId,
+			{
+				serviceName: asString(row.serviceName ?? row.service_name),
+				serviceImage: parseImages(row.serviceImage ?? row.service_image),
+			},
+		),
 		createdAt: asString(row.createdAt),
 		currentPeriodStart: asString(
 			row.currentPeriodStart ?? row.current_period_start,
@@ -280,12 +315,27 @@ export function mapBookingRow(row: Record<string, unknown>): Booking {
 	};
 }
 
+export function bookingCurrentPeriodEnd(
+	booking: Pick<
+		Booking,
+		"currentPeriodStart" | "currentPeriodEnd" | "createdAt" | "service"
+	>,
+): string | null {
+	return effectiveBillingPeriodEnd({
+		currentPeriodStart: booking.currentPeriodStart,
+		createdAt: booking.createdAt,
+		currentPeriodEnd: booking.currentPeriodEnd,
+		billingInterval: booking.service?.billingInterval,
+		billingIntervalCount: booking.service?.billingIntervalCount,
+	});
+}
+
 export function customerDisplayName(booking: Booking): string {
 	const parts = [booking.firstName, booking.lastName]
 		.map((p) => p?.trim())
 		.filter(Boolean);
 	if (parts.length) return parts.join(" ");
-	return "Customer";
+	return booking.customerName?.trim() || "Customer";
 }
 
 export function formatAmount(

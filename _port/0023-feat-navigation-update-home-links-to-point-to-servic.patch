@@ -1,0 +1,281 @@
+From 97d910334fbd1d32de4c9f888008bfe4d84317ba Mon Sep 17 00:00:00 2001
+From: Admas Terefe Girma <admasterefe00@gmail.com>
+Date: Tue, 8 Dec 2026 22:13:55 +0300
+Subject: [PATCH 23/35] feat(navigation): update home links to point to
+ /service instead of /
+
+---
+ app/login/page.tsx                          | 19 +++++++++++++++----
+ app/service/book/[id]/page.tsx              |  2 +-
+ app/service/categories/page.tsx             |  2 +-
+ app/service/inbox/page.tsx                  |  2 +-
+ app/service/notifications/page.tsx          |  2 +-
+ app/service/page.tsx                        |  8 ++++----
+ app/service/services/[id]/page.tsx          |  2 +-
+ components/marketing/become-provider.tsx    |  2 +-
+ components/marketing/service-seo-pages.tsx  |  8 ++++----
+ components/marketing/video-watch.tsx        |  2 +-
+ components/provider/provider-app-layout.tsx |  2 +-
+ components/service/service-app-layout.tsx   |  2 +-
+ lib/brand.ts                                |  2 +-
+ lib/i18n/nav.ts                             |  2 +-
+ 14 files changed, 34 insertions(+), 23 deletions(-)
+
+diff --git a/app/login/page.tsx b/app/login/page.tsx
+index 27fb652..711c24f 100644
+--- a/app/login/page.tsx
++++ b/app/login/page.tsx
+@@ -35,9 +35,16 @@ function LoginForm() {
+ 		loginPending,
+ 		error: authError,
+ 		user,
+-		mode,
++		mode: storedMode,
+ 		setMode,
+ 	} = useAuth();
++	const requestedMode = searchParams.get("mode");
++	const [selectedMode, setLocalMode] = useState<AppMode | null>(null);
++	const mode =
++		selectedMode ??
++		(requestedMode === "provider" || requestedMode === "service"
++			? requestedMode
++			: storedMode);
+ 	const [emailOrPhone, setEmailOrPhone] = useState("");
+ 	const [password, setPassword] = useState("");
+ 	const [showPassword, setShowPassword] = useState(false);
+@@ -69,7 +76,7 @@ function LoginForm() {
+ 		if (!user) return;
+ 		clearGuestBrowse();
+ 		const dest =
+-			nextPath && nextPath.startsWith("/")
++			nextPath && nextPath.startsWith("/") && nextPath !== "/"
+ 				? nextPath
+ 				: homePathForMode(user.mode);
+ 		router.replace(dest);
+@@ -113,13 +120,17 @@ function LoginForm() {
+ 		}
+ 		clearGuestBrowse();
+ 		const dest =
+-			nextPath && nextPath.startsWith("/") && mode === "service"
++			nextPath &&
++			nextPath.startsWith("/") &&
++			nextPath !== "/" &&
++			mode === "service"
+ 				? nextPath
+ 				: homePathForMode(mode);
+ 		router.push(dest);
+ 	}
+ 
+ 	function selectMode(next: AppMode) {
++		setLocalMode(next);
+ 		setMode(next);
+ 		setError("");
+ 	}
+@@ -127,7 +138,7 @@ function LoginForm() {
+ 	function continueAsGuest() {
+ 		enableGuestBrowse();
+ 		setMode("service");
+-		router.push("/");
++		router.push("/service");
+ 	}
+ 
+ 	return (
+diff --git a/app/service/book/[id]/page.tsx b/app/service/book/[id]/page.tsx
+index ce7ee7c..afb2ed5 100644
+--- a/app/service/book/[id]/page.tsx
++++ b/app/service/book/[id]/page.tsx
+@@ -609,7 +609,7 @@ function BookServiceForm() {
+ 	if (!service) {
+ 		return (
+ 			<div className="px-4 pt-4">
+-				<ProfileBackLink href="/" label={t("navHome")} />
++				<ProfileBackLink href="/service" label={t("navHome")} />
+ 				<p className="text-sm text-destructive">
+ 					{error || loadError || t("commonNotFound")}
+ 				</p>
+diff --git a/app/service/categories/page.tsx b/app/service/categories/page.tsx
+index 88b15ac..96e4b0c 100644
+--- a/app/service/categories/page.tsx
++++ b/app/service/categories/page.tsx
+@@ -15,7 +15,7 @@ export default function CategoriesPage() {
+ 
+ 	return (
+ 		<div className="px-4 pt-4 md:px-6 md:pt-8">
+-			<ProfileBackLink href="/" label={t("navHome")} />
++			<ProfileBackLink href="/service" label={t("navHome")} />
+ 			<h1 className="admin-page-title">{t("categoriesTitle")}</h1>
+ 			<p className="mt-1 text-sm text-muted-foreground">
+ 				{t("categoriesSubtitle")}
+diff --git a/app/service/inbox/page.tsx b/app/service/inbox/page.tsx
+index 81becc8..3513df4 100644
+--- a/app/service/inbox/page.tsx
++++ b/app/service/inbox/page.tsx
+@@ -29,7 +29,7 @@ export default function CustomerInboxPage() {
+ 			emptyTitle={t("inboxEmpty")}
+ 			emptyHint={t("inboxEmptyHint")}
+ 			mediaLabel={t("inboxMedia")}
+-			backSlot={<ProfileBackLink href="/" label={t("navHome")} />}
++			backSlot={<ProfileBackLink href="/service" label={t("navHome")} />}
+ 		/>
+ 	);
+ }
+diff --git a/app/service/notifications/page.tsx b/app/service/notifications/page.tsx
+index 2105c43..bcd9bfb 100644
+--- a/app/service/notifications/page.tsx
++++ b/app/service/notifications/page.tsx
+@@ -21,7 +21,7 @@ export default function CustomerNotificationsPage() {
+ 
+ 	return (
+ 		<div className="px-4 pt-4 md:px-6 md:pt-8">
+-			<ProfileBackLink href="/" label={t("navHome")} />
++			<ProfileBackLink href="/service" label={t("navHome")} />
+ 			<h1 className="admin-page-title">{t("notificationsTitle")}</h1>
+ 			<p className="mt-1 text-sm text-muted-foreground">
+ 				{loading ? t("commonLoading") : countLabel}
+diff --git a/app/service/page.tsx b/app/service/page.tsx
+index 2b89e45..02265bf 100644
+--- a/app/service/page.tsx
++++ b/app/service/page.tsx
+@@ -1,6 +1,6 @@
+-import { redirect } from "next/navigation";
++import { ServiceHomePage } from "@/components/service/service-home-page";
+ 
+-/** Customer home lives at `/`; keep `/service` as an alias. */
+-export default function ServiceHomeRedirect() {
+-	redirect("/");
++/** Customer app home; `/` remains marketing outside the Telebirr mini-app. */
++export default function ServiceHomePageRoute() {
++	return <ServiceHomePage />;
+ }
+diff --git a/app/service/services/[id]/page.tsx b/app/service/services/[id]/page.tsx
+index 1aaec5f..b1f0f4c 100644
+--- a/app/service/services/[id]/page.tsx
++++ b/app/service/services/[id]/page.tsx
+@@ -181,7 +181,7 @@ export default function ServiceDetailPage() {
+ 			<div className="px-4 pt-4 md:px-6 md:pt-8">
+ 				<button
+ 					type="button"
+-					onClick={() => router.push("/")}
++					onClick={() => router.push("/service")}
+ 					className="mb-3 text-sm text-primary"
+ 				>
+ 					← {t("navHome")}
+diff --git a/components/marketing/become-provider.tsx b/components/marketing/become-provider.tsx
+index 5b64eee..8a27cee 100644
+--- a/components/marketing/become-provider.tsx
++++ b/components/marketing/become-provider.tsx
+@@ -84,7 +84,7 @@ export function BecomeProviderView() {
+ 			<section className="bg-[#eef5ea] py-12 sm:py-16">
+ 				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<MarketingBreadcrumbs
+-						items={[{ label: "Home", href: "/" }, { label: "Become a provider" }]}
++						items={[{ label: "Home", href: "/home" }, { label: "Become a provider" }]}
+ 					/>
+ 					<h1 className="mt-4 max-w-3xl text-[clamp(2rem,4.4vw,3.25rem)] font-bold leading-[1.05] tracking-[-0.03em] text-[#0f1a0c] text-balance">
+ 						Become a service provider in Addis Ababa
+diff --git a/components/marketing/service-seo-pages.tsx b/components/marketing/service-seo-pages.tsx
+index 3bdaf4f..650ccf0 100644
+--- a/components/marketing/service-seo-pages.tsx
++++ b/components/marketing/service-seo-pages.tsx
+@@ -132,7 +132,7 @@ export function ServicesHubView({
+ 	categories: PublicCategory[];
+ }) {
+ 	const crumbs = [
+-		{ label: "Home", href: "/" },
++		{ label: "Home", href: "/home" },
+ 		{ label: "Services" },
+ 	];
+ 
+@@ -250,7 +250,7 @@ export function ServiceCategoryView({
+ }) {
+ 	const path = `/services/${category.slug}`;
+ 	const crumbs = [
+-		{ label: "Home", href: "/" },
++		{ label: "Home", href: "/home" },
+ 		{ label: "Services", href: "/services" },
+ 		{ label: category.categoryName },
+ 	];
+@@ -528,7 +528,7 @@ export function ServiceSubCategoryView({
+ }) {
+ 	const path = `/services/${category.slug}/${subcategory.slug}`;
+ 	const crumbs = [
+-		{ label: "Home", href: "/" },
++		{ label: "Home", href: "/home" },
+ 		{ label: "Services", href: "/services" },
+ 		{ label: category.categoryName, href: `/services/${category.slug}` },
+ 		{ label: subcategory.subCategoryName },
+@@ -901,7 +901,7 @@ export function LocationAddisView({
+ 				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<MarketingBreadcrumbs
+ 						items={[
+-							{ label: "Home", href: "/" },
++							{ label: "Home", href: "/home" },
+ 							{ label: "Addis Ababa" },
+ 						]}
+ 					/>
+diff --git a/components/marketing/video-watch.tsx b/components/marketing/video-watch.tsx
+index 25f0425..ff88866 100644
+--- a/components/marketing/video-watch.tsx
++++ b/components/marketing/video-watch.tsx
+@@ -41,7 +41,7 @@ export function VideoWatchView({ video }: { video: ServiceVideo }) {
+ 				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<MarketingBreadcrumbs
+ 						items={[
+-							{ label: "Home", href: "/" },
++							{ label: "Home", href: "/home" },
+ 							{ label: video.serviceLabel, href: video.servicePath },
+ 							{ label: "Video" },
+ 						]}
+diff --git a/components/provider/provider-app-layout.tsx b/components/provider/provider-app-layout.tsx
+index 41ff26c..19dfba9 100644
+--- a/components/provider/provider-app-layout.tsx
++++ b/components/provider/provider-app-layout.tsx
+@@ -51,7 +51,7 @@ export function ProviderAppLayout({
+ 			return;
+ 		}
+ 		if (user.mode !== "provider") {
+-			router.replace("/");
++			router.replace("/service");
+ 		}
+ 	}, [user, router, sessionPending]);
+ 
+diff --git a/components/service/service-app-layout.tsx b/components/service/service-app-layout.tsx
+index 6d8500d..503e79c 100644
+--- a/components/service/service-app-layout.tsx
++++ b/components/service/service-app-layout.tsx
+@@ -85,7 +85,7 @@ export function ServiceAppLayout({
+ 		<div className="min-h-app bg-app-bg">
+ 			<header className="sticky top-0 z-30 hidden border-b border-border/60 bg-white/90 backdrop-blur-md md:block">
+ 				<div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3">
+-					<Link href="/" className="flex items-center gap-2.5">
++					<Link href="/service" className="flex items-center gap-2.5">
+ 						<Image
+ 							src={appIcon}
+ 							alt=""
+diff --git a/lib/brand.ts b/lib/brand.ts
+index 8cd586f..4870a03 100644
+--- a/lib/brand.ts
++++ b/lib/brand.ts
+@@ -13,5 +13,5 @@ export const APP_MODE_LABEL: Record<AppMode, string> = {
+ export const APP_MODE_STORAGE_KEY = "zemen.appMode";
+ 
+ export function homePathForMode(mode: AppMode): string {
+-	return mode === "provider" ? "/provider" : "/";
++	return mode === "provider" ? "/provider" : "/service";
+ }
+diff --git a/lib/i18n/nav.ts b/lib/i18n/nav.ts
+index cd78fdb..d230882 100644
+--- a/lib/i18n/nav.ts
++++ b/lib/i18n/nav.ts
+@@ -49,7 +49,7 @@ export interface ServiceTabItem extends NavItemWithLabel {
+ export function useServiceTabNavItems(guest = false): ServiceTabItem[] {
+ 	const { t } = useLocale();
+ 	const items: Omit<ServiceTabItem, "label">[] = [
+-		{ key: "home", href: "/", labelKey: "navHome", icon: HomeIcon, match: ["/service"] },
++		{ key: "home", href: "/service", labelKey: "navHome", icon: HomeIcon, match: ["/"] },
+ 		{
+ 			key: "services",
+ 			href: "/service/services",
+-- 
+2.51.0
+

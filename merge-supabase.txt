@@ -1,0 +1,474 @@
+app/api/blog/[slug]/comments/route.ts:8:import { getPublicSupabase } from "@/lib/supabase/public";
+app/api/blog/[slug]/comments/route.ts:85:	const supabase = getPublicSupabase();
+app/api/blog/[slug]/comments/route.ts:86:	const { data, error } = await supabase.rpc("add_blog_comment", {
+app/api/blog/[slug]/engage/route.ts:4:import { getPublicSupabase } from "@/lib/supabase/public";
+app/api/blog/[slug]/engage/route.ts:37:	const supabase = getPublicSupabase();
+app/api/blog/[slug]/engage/route.ts:40:		const { data, error } = await supabase.rpc("increment_blog_view", {
+app/api/blog/[slug]/engage/route.ts:65:		const { data, error } = await supabase.rpc("toggle_blog_like", {
+app/api/bookings/cancel/route.ts:6:	getSupabaseAdmin,
+app/api/bookings/cancel/route.ts:7:} from "@/lib/supabase/admin";
+app/api/bookings/cancel/route.ts:41:		const admin = getSupabaseAdmin();
+app/api/bookings/complete/route.ts:6:	getSupabaseAdmin,
+app/api/bookings/complete/route.ts:7:} from "@/lib/supabase/admin";
+app/api/bookings/complete/route.ts:55:		const admin = getSupabaseAdmin();
+app/api/bookings/provider-reject/route.ts:6:	getSupabaseAdmin,
+app/api/bookings/provider-reject/route.ts:8:} from "@/lib/supabase/admin";
+app/api/bookings/provider-reject/route.ts:39:		const admin = getSupabaseAdmin();
+app/api/edge/[name]/route.ts:32:		process.env.SUPABASE_ANON_KEY?.trim() ||
+app/api/edge/[name]/route.ts:33:		process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+app/api/indexnow/route.ts:12:import { getPublicSupabase } from "@/lib/supabase/public";
+app/api/indexnow/route.ts:20: * - a Supabase database webhook payload for blog_post, category,
+app/api/indexnow/route.ts:41:		const { data } = await getPublicSupabase()
+app/api/indexnow/route.ts:56:		const { data } = await getPublicSupabase()
+app/api/indexnow/route.ts:110:			{ error: `Send a Supabase webhook payload or { "urls": [...] } (1-${INDEXNOW_MAX_URLS_PER_REQUEST} strings)` },
+app/api/pay/chapa/route.ts:6:import { getSupabaseAdmin } from "@/lib/supabase/admin";
+app/api/pay/chapa/route.ts:182:			const admin = getSupabaseAdmin();
+app/api/pay/chapa/route.ts:235:			const admin = getSupabaseAdmin();
+app/api/pay/telebirr/notify/route.ts:10:import { getSupabaseAdmin } from "@/lib/supabase/admin";
+app/api/pay/telebirr/notify/route.ts:54:		const admin = getSupabaseAdmin();
+app/api/pay/telebirr/route.ts:2:import type { SupabaseClient } from "@supabase/supabase-js";
+app/api/pay/telebirr/route.ts:14:	getSupabaseAdmin,
+app/api/pay/telebirr/route.ts:15:} from "@/lib/supabase/admin";
+app/api/pay/telebirr/route.ts:52:function tryGetAdmin(): SupabaseClient | null {
+app/api/pay/telebirr/route.ts:54:		return getSupabaseAdmin();
+app/api/pay/telebirr/route.ts:65:async function loadServiceTiers(admin: SupabaseClient): Promise<TierOption[]> {
+app/api/pay/telebirr/route.ts:125:		// Backend mode: load from TELEBIRR_* env (no Supabase payment settings).
+app/api/pay/telebirr/route.ts:164:					{ error: "SUPABASE_SERVICE_ROLE_KEY is required for plan payments" },
+app/api/pay/telebirr/route.ts:298:							"SUPABASE_SERVICE_ROLE_KEY is required for activation payments",
+app/api/pay/verify/route.ts:25:	getSupabaseAdmin,
+app/api/pay/verify/route.ts:27:} from "@/lib/supabase/admin";
+app/api/pay/verify/route.ts:306:		// ponytail: getSupabaseAdmin() is a stub in backend mode — never finalize via Supabase.
+app/api/pay/verify/route.ts:634:		const admin = getSupabaseAdmin();
+app/api/provider/handymen/[id]/route.ts:5:	getSupabaseAdmin,
+app/api/provider/handymen/[id]/route.ts:7:} from "@/lib/supabase/admin";
+app/api/provider/handymen/[id]/route.ts:50:		const admin = getSupabaseAdmin();
+app/api/provider/handymen/[id]/route.ts:149:		const admin = getSupabaseAdmin();
+app/api/provider/handymen/route.ts:5:	getSupabaseAdmin,
+app/api/provider/handymen/route.ts:7:} from "@/lib/supabase/admin";
+app/api/provider/handymen/route.ts:41:		const admin = getSupabaseAdmin();
+app/api/wallet/provider-withdraw-telebirr/route.ts:12:	getSupabaseAdmin,
+app/api/wallet/provider-withdraw-telebirr/route.ts:14:} from "@/lib/supabase/admin";
+app/api/wallet/provider-withdraw-telebirr/route.ts:59:		admin = getSupabaseAdmin();
+app/api/wallet/refund-rejected/route.ts:5:	getSupabaseAdmin,
+app/api/wallet/refund-rejected/route.ts:7:} from "@/lib/supabase/admin";
+app/api/wallet/refund-rejected/route.ts:37:		admin = getSupabaseAdmin();
+app/legal/[slug]/page.tsx:4:import { getPublicSupabase } from "@/lib/supabase/public";
+app/legal/[slug]/page.tsx:25:	const policy = await fetchPolicyHtml(policySlug, getPublicSupabase()).catch((error) => {
+app/manifest.ts:6:// callbacks and Supabase calls must always hit the network.
+app/pay/done/page.tsx:19:import { getSupabase } from "@/lib/supabase/client";
+app/pay/done/page.tsx:151:			const session = await getSupabase().auth.getSession();
+app/provider/wallet/page.tsx:15:import { getSupabase } from "@/lib/supabase/client";
+app/provider/wallet/page.tsx:160:		// ponytail: backend withdrawal is JWT-gated; skip supabase re-auth
+app/provider/wallet/page.tsx:171:		const { error } = await getSupabase().auth.signInWithPassword({
+app/provider/wallet/page.tsx:200:		// ponytail: backend withdrawal is JWT-gated; skip supabase re-auth
+app/reset-password/page.tsx:14:import { getSupabase } from "@/lib/supabase/client";
+app/reset-password/page.tsx:27:		const supabase = getSupabase();
+app/reset-password/page.tsx:31:			const { data } = await supabase.auth.getSession();
+app/reset-password/page.tsx:40:			const again = await supabase.auth.getSession();
+app/reset-password/page.tsx:50:		} = supabase.auth.onAuthStateChange((event, session) => {
+app/reset-password/page.tsx:81:		await getSupabase().auth.signOut();
+components/payments/telebirr-checkout.tsx:8:import { getSupabase } from "@/lib/supabase/client";
+lib/analytics.ts:24: * Supabase user id. Pass `null` on sign-out. The id is an opaque UUID, never
+lib/chapa.ts:1:import type { SupabaseClient } from "@supabase/supabase-js";
+lib/chapa.ts:38:export async function loadChapaSecretKey(admin: SupabaseClient): Promise<string> {
+lib/edge-functions.ts:12:		process.env.SUPABASE_ANON_KEY?.trim() ||
+lib/edge-functions.ts:13:		process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+lib/env.ts:1:export type DataMode = "supabase" | "backend";
+lib/env.ts:8: * Resolve data mode. Unset defaults to supabase when a Supabase URL exists
+lib/env.ts:13:	if (raw === "backend" || raw === "supabase") return raw;
+lib/env.ts:16:			`Invalid NEXT_PUBLIC_DATA_MODE="${raw}". Use "supabase" or "backend".`,
+lib/env.ts:19:	if (process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()) return "supabase";
+lib/env.ts:21:	return "supabase";
+lib/env.ts:28:export function isSupabaseMode(): boolean {
+lib/env.ts:29:	return getDataMode() === "supabase";
+lib/env.ts:40:/** Throws if env combo is illegal for the active mode. Call from apiFetch / getSupabase. */
+lib/env.ts:49:		// ponytail: ignore leftover NEXT_PUBLIC_SUPABASE_* — Turbopack can keep
+lib/env.ts:50:		// stale inlined values after .env.local swaps; backend already stubs Supabase.
+lib/env.ts:53:			!process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
+lib/env.ts:54:			!process.env.SUPABASE_URL?.trim()
+lib/env.ts:57:				"NEXT_PUBLIC_DATA_MODE=supabase requires NEXT_PUBLIC_SUPABASE_URL",
+lib/env.ts:85:	// Browser → same-origin proxy (Supabase edge CORS blocks web origins)
+lib/indexnow-changes.ts:2: * Maps a Supabase database webhook payload (blog_post, category, sub_category,
+lib/supabase/admin.ts:1:import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+lib/supabase/admin.ts:3:import { createSupabaseBackendStub } from "@/lib/supabase/backend-stub";
+lib/supabase/admin.ts:5:function assertSupabaseAdminAllowed(): void {
+lib/supabase/admin.ts:9:function supabaseUrl(): string {
+lib/supabase/admin.ts:11:		process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+lib/supabase/admin.ts:12:		process.env.SUPABASE_URL?.trim();
+lib/supabase/admin.ts:13:	if (!url) throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL / SUPABASE_URL");
+lib/supabase/admin.ts:19:		process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+lib/supabase/admin.ts:20:		process.env.SUPABASE_ANON_KEY?.trim();
+lib/supabase/admin.ts:22:		throw new Error("Missing NEXT_PUBLIC_SUPABASE_ANON_KEY / SUPABASE_ANON_KEY");
+lib/supabase/admin.ts:28:	const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+lib/supabase/admin.ts:31:			"Missing SUPABASE_SERVICE_ROLE_KEY. Add it to .env.local for handyman create/delete.",
+lib/supabase/admin.ts:38:export function getSupabaseAdmin(): SupabaseClient {
+lib/supabase/admin.ts:39:	// ponytail: stub leftover callers until supabase paths are deleted
+lib/supabase/admin.ts:40:	if (isBackendMode()) return createSupabaseBackendStub();
+lib/supabase/admin.ts:41:	assertSupabaseAdminAllowed();
+lib/supabase/admin.ts:42:	return createClient(supabaseUrl(), serviceRoleKey(), {
+lib/supabase/admin.ts:48:export function getSupabaseForToken(accessToken: string): SupabaseClient {
+lib/supabase/admin.ts:49:	if (isBackendMode()) return createSupabaseBackendStub();
+lib/supabase/admin.ts:50:	assertSupabaseAdminAllowed();
+lib/supabase/admin.ts:51:	return createClient(supabaseUrl(), anonKey(), {
+lib/supabase/admin.ts:60:	admin: SupabaseClient,
+lib/supabase/admin.ts:95:	const client = getSupabaseForToken(accessToken);
+lib/supabase/backend-stub.ts:1:import type { SupabaseClient } from "@supabase/supabase-js";
+lib/supabase/backend-stub.ts:3:// ponytail: silent empty — no UI "Supabase unavailable" while call sites migrate
+lib/supabase/backend-stub.ts:21: * Chainable thenable stand-in for leftover Supabase calls in backend mode.
+lib/supabase/backend-stub.ts:23: * ponytail: delete this file when no getSupabase() callers remain.
+lib/supabase/backend-stub.ts:25:export function createSupabaseBackendStub(): SupabaseClient {
+lib/supabase/backend-stub.ts:89:	) as SupabaseClient;
+lib/supabase/client.ts:1:import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+lib/supabase/client.ts:3:import { createSupabaseBackendStub } from "@/lib/supabase/backend-stub";
+lib/supabase/client.ts:5:let client: SupabaseClient | null = null;
+lib/supabase/client.ts:6:let backendStub: SupabaseClient | null = null;
+lib/supabase/client.ts:9: * Browser/user Supabase client.
+lib/supabase/client.ts:10: * Backend data mode never opens a Supabase connection (stub only).
+lib/supabase/client.ts:12:export function getSupabase(): SupabaseClient {
+lib/supabase/client.ts:14:		backendStub ??= createSupabaseBackendStub();
+lib/supabase/client.ts:21:	const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+lib/supabase/client.ts:22:	const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+lib/supabase/client.ts:26:			"Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY",
+lib/supabase/public.ts:1:import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+lib/supabase/public.ts:3:import { createSupabaseBackendStub } from "@/lib/supabase/backend-stub";
+lib/supabase/public.ts:5:function supabaseUrl(): string {
+lib/supabase/public.ts:7:		process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+lib/supabase/public.ts:8:		process.env.SUPABASE_URL?.trim();
+lib/supabase/public.ts:9:	if (!url) throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL / SUPABASE_URL");
+lib/supabase/public.ts:15:		process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+lib/supabase/public.ts:16:		process.env.SUPABASE_ANON_KEY?.trim();
+lib/supabase/public.ts:18:		throw new Error("Missing NEXT_PUBLIC_SUPABASE_ANON_KEY / SUPABASE_ANON_KEY");
+lib/supabase/public.ts:24:export function getPublicSupabase(): SupabaseClient {
+lib/supabase/public.ts:25:	if (isBackendMode()) return createSupabaseBackendStub();
+lib/supabase/public.ts:27:	return createClient(supabaseUrl(), anonKey(), {
+lib/telebirr.ts:8:import type { SupabaseClient } from "@supabase/supabase-js";
+lib/telebirr.ts:153:	admin?: SupabaseClient,
+services/auth/backend.ts:25:export { friendlyLoginError } from "./supabase";
+services/auth/backend.ts:203:		const { friendlyLoginError } = await import("./supabase");
+services/auth/backend.ts:244:			const { friendlyLoginError } = await import("./supabase");
+services/auth/backend.ts:249:		const { friendlyLoginError } = await import("./supabase");
+services/auth/backend.ts:294:		const { friendlyLoginError } = await import("./supabase");
+services/auth/changePasswordApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/auth/changePasswordApi.ts:7:	/** Only needed in supabase mode; backend mode uses the access token. */
+services/auth/changePasswordApi.ts:11:	/** Optional profile table sync (supabase mode only). */
+services/auth/changePasswordApi.ts:35:	const supabase = getSupabase();
+services/auth/changePasswordApi.ts:36:	const verify = await supabase.auth.signInWithPassword({
+services/auth/changePasswordApi.ts:42:	const { error: updateError } = await supabase.auth.updateUser({
+services/auth/changePasswordApi.ts:48:		await supabase
+services/auth/index.ts:3:import * as supabase from "./supabase";
+services/auth/index.ts:6:	return isBackendMode() ? backend : supabase;
+services/auth/index.ts:9:export const friendlyLoginError = supabase.friendlyLoginError;
+services/auth/passwordRecoveryApi.ts:9:import { getSupabase } from "@/lib/supabase/client";
+services/auth/passwordRecoveryApi.ts:64:	const { data, error } = await getSupabase()
+services/auth/passwordRecoveryApi.ts:84:/** Sends Supabase recovery email (OTP + link). Link must land on this web app. */
+services/auth/passwordRecoveryApi.ts:96:	const { error } = await getSupabase().auth.resetPasswordForEmail(normalized, {
+services/auth/passwordRecoveryApi.ts:122:	const supabase = getSupabase();
+services/auth/passwordRecoveryApi.ts:123:	const { error: verifyErr } = await supabase.auth.verifyOtp({
+services/auth/passwordRecoveryApi.ts:130:	const { error: updateErr } = await supabase.auth.updateUser({
+services/auth/passwordRecoveryApi.ts:135:	await supabase.auth.signOut();
+services/auth/passwordRecoveryApi.ts:203:	const { error } = await getSupabase().auth.updateUser({
+services/auth/signupApi.ts:12:import { getSupabase } from "@/lib/supabase/client";
+services/auth/signupApi.ts:202:	const supabase = getSupabase();
+services/auth/signupApi.ts:206:	const { data, error } = await supabase.auth.signUp({
+services/auth/signupApi.ts:233:	const { data: existing } = await supabase
+services/auth/signupApi.ts:254:		let { error: upsertErr } = await supabase.from("provider").upsert({
+services/auth/signupApi.ts:259:			({ error: upsertErr } = await supabase.from("provider").upsert(base));
+services/auth/signupApi.ts:285:	const { error } = await getSupabase().auth.signInWithPassword({
+services/auth/signupApi.ts:303:	await getSupabase()
+services/auth/supabase.ts:9:import { getSupabase } from "@/lib/supabase/client";
+services/auth/supabase.ts:30:	const { data, error } = await getSupabase()
+services/auth/supabase.ts:50:	const { data, error } = await getSupabase()
+services/auth/supabase.ts:85:		const { data, error } = await getSupabase()
+services/auth/supabase.ts:97:	const { data, error } = await getSupabase()
+services/auth/supabase.ts:172:	const supabase = getSupabase();
+services/auth/supabase.ts:174:	let { data, error } = await supabase
+services/auth/supabase.ts:181:		({ data, error } = await supabase
+services/auth/supabase.ts:199:	const supabase = getSupabase();
+services/auth/supabase.ts:201:	let { data, error } = await supabase
+services/auth/supabase.ts:208:		({ data, error } = await supabase
+services/auth/supabase.ts:310:	const { data, error } = await getSupabase().auth.signInWithPassword({
+services/auth/supabase.ts:321:					await getSupabase().auth.setSession({
+services/auth/supabase.ts:351:		await getSupabase().auth.signOut();
+services/auth/supabase.ts:361:	const supabase = getSupabase();
+services/auth/supabase.ts:362:	const { data, error } = await supabase.auth.getSession();
+services/auth/supabase.ts:376:		await supabase.auth.signOut();
+services/auth/supabase.ts:384:	await getSupabase().auth.signOut();
+services/auth/verificationApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/auth/verificationApi.ts:9:	const { error } = await getSupabase().auth.resend({
+services/auth/verificationApi.ts:21:	const { error } = await getSupabase().auth.verifyOtp({
+services/auth/verificationApi.ts:31:	const { data } = getSupabase().storage.from(VERIFY_STORAGE_BUCKET).getPublicUrl(path);
+services/auth/verificationApi.ts:42:	await getSupabase().storage.from(VERIFY_STORAGE_BUCKET).remove([path]);
+services/auth/verificationApi.ts:90:	const supabase = getSupabase();
+services/auth/verificationApi.ts:93:	} = await supabase.auth.getUser();
+services/auth/verificationApi.ts:104:	const { error: uploadErr } = await supabase.storage
+services/auth/verificationApi.ts:114:	await supabase
+services/auth/verificationApi.ts:120:	const { error: rowErr } = await supabase.from("verify_documents").upsert({
+services/auth/verificationApi.ts:159:	const supabase = getSupabase();
+services/auth/verificationApi.ts:161:	await supabase
+services/bank/bankApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/bank/bankApi.ts:50:	const { data, error } = await getSupabase()
+services/bank/bankApi.ts:130:	const supabase = getSupabase();
+services/bank/bankApi.ts:133:		await supabase
+services/bank/bankApi.ts:156:		const { error } = await supabase
+services/bank/bankApi.ts:164:	const { data: existing } = await supabase
+services/bank/bankApi.ts:173:		const { error } = await supabase
+services/bank/bankApi.ts:181:	const { error } = await supabase
+services/bank/bankApi.ts:220:	const supabase = getSupabase();
+services/bank/bankApi.ts:221:	await supabase
+services/bank/bankApi.ts:226:	const { error } = await supabase
+services/bank/bankApi.ts:253:	const { error } = await getSupabase()
+services/blog/publicBlog.ts:2:import { getPublicSupabase } from "@/lib/supabase/public";
+services/blog/publicBlog.ts:67:	// No public blog API on zemen_backend yet — empty in backend mode (no Supabase fallback).
+services/blog/publicBlog.ts:70:	const { data, error } = await getPublicSupabase()
+services/blog/publicBlog.ts:90:	const { data, error } = await getPublicSupabase()
+services/blog/publicBlog.ts:111:	const { data, error } = await getPublicSupabase()
+services/blog/publicBlog.ts:133:	const { data, error } = await getPublicSupabase()
+services/bookings/bookingsApi.ts:4:import { getSupabase } from "@/lib/supabase/client";
+services/bookings/bookingsApi.ts:19:	const { data, error } = await getSupabase()
+services/bookings/bookingsApi.ts:102:	const { data, error } = await getSupabase()
+services/bookings/bookingsApi.ts:144:	const { data, error } = await getSupabase()
+services/bookings/bookingsApi.ts:188:	const { data, error } = await getSupabase()
+services/bookings/bookingsApi.ts:230:	const { data } = await getSupabase().auth.getSession();
+services/bookings/bookingsApi.ts:295:	const { data, error } = await getSupabase()
+services/bookings/bookingsApi.ts:345:	const { data, error } = await getSupabase()
+services/bookings/bookingsApi.ts:469:	const supabase = getSupabase();
+services/bookings/bookingsApi.ts:475:		const { error } = await supabase.storage
+services/bookings/bookingsApi.ts:486:		const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+services/bookings/bookingsApi.ts:560:		getSupabase()
+services/bookings/bookingsApi.ts:566:		getSupabase()
+services/bookings/bookingsApi.ts:571:		getSupabase()
+services/bookings/bookingsApi.ts:575:		getSupabase()
+services/bookings/bookingsApi.ts:706:	const { data, error } = await getSupabase()
+services/bookings/bookingsApi.ts:732:		const { data: txs } = await getSupabase()
+services/bookings/bookingsApi.ts:835:	const { data, error } = await getSupabase()
+services/catalog/catalogApi.ts:2:import { getSupabase } from "@/lib/supabase/client";
+services/catalog/catalogApi.ts:5:	fetchCategories as fetchCategoriesSupabase,
+services/catalog/catalogApi.ts:6:	fetchSubCategories as fetchSubCategoriesSupabase,
+services/catalog/catalogApi.ts:15:	return fetchCategoriesSupabase();
+services/catalog/catalogApi.ts:21:	return fetchSubCategoriesSupabase(categoryId);
+services/catalog/catalogApi.ts:46:	const { data } = await getSupabase()
+services/catalog/catalogApi.ts:79:	let query = getSupabase()
+services/catalog/catalogApi.ts:126:	const { data, error } = await getSupabase()
+services/catalog/catalogApi.ts:149:	const { data, error } = await getSupabase()
+services/catalog/catalogApi.ts:173:	const { data, error } = await getSupabase()
+services/catalog/catalogApi.ts:204:	const { error } = await getSupabase()
+services/catalog/publicCatalog.ts:2:import { getPublicSupabase } from "@/lib/supabase/public";
+services/catalog/publicCatalog.ts:74:	const { data, error } = await getPublicSupabase()
+services/catalog/publicCatalog.ts:142:	const { data, error } = await getPublicSupabase()
+services/catalog/publicCatalog.ts:241:		const { data, error } = await getPublicSupabase()
+services/catalog/publicCatalog.ts:280:	const { data, error } = await getPublicSupabase()
+services/catalog/publicCatalog.ts:325:	const { data, error } = await getPublicSupabase()
+services/catalog/publicCatalog.ts:353:	const { data, error } = await getPublicSupabase()
+services/catalog/publicCatalog.ts:382:		const { data, error } = await getPublicSupabase()
+services/chat/chatApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/chat/chatApi.ts:73:	const supabase = getSupabase();
+services/chat/chatApi.ts:113:			const { data } = await supabase
+services/chat/chatApi.ts:165:	const { data, error } = await getSupabase()
+services/chat/chatApi.ts:220:	const { data, error } = await getSupabase()
+services/chat/chatApi.ts:276:	const supabase = getSupabase();
+services/chat/chatApi.ts:280:	const { error } = await supabase.from("chat").insert({
+services/chat/chatApi.ts:294:	await supabase.from("chat_inbox").upsert({
+services/chat/chatApi.ts:365:	await getSupabase()
+services/chat/chatApi.ts:397:	const { data, error } = await getSupabase()
+services/chat/chatApi.ts:443:	const { data, error } = await getSupabase()
+services/chat/chatApi.ts:466:	const { count, error } = await getSupabase()
+services/chat/chatApi.ts:483:	const { count, error } = await getSupabase()
+services/config/appConfigApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/config/appConfigApi.ts:30:		const { data, error } = await getSupabase()
+services/config/contactApi.ts:4:import { getSupabase } from "@/lib/supabase/client";
+services/config/contactApi.ts:51:	const { data } = await getSupabase()
+services/config/paymentConfigApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/config/paymentConfigApi.ts:66:		const { data } = await getSupabase()
+services/config/policyApi.ts:1:import type { SupabaseClient } from "@supabase/supabase-js";
+services/config/policyApi.ts:6:import { getSupabase } from "@/lib/supabase/client";
+services/config/policyApi.ts:74:	supabase: SupabaseClient = getSupabase(),
+services/config/policyApi.ts:84:	const { data: constantRow } = await supabase
+services/config/policyApi.ts:96:		const { data: settingsRow } = await supabase
+services/config/recurringSettingsApi.ts:8:import { getSupabase } from "@/lib/supabase/client";
+services/config/recurringSettingsApi.ts:34:			const { data, error } = await getSupabase()
+services/config/taxesApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/config/taxesApi.ts:45:	const { data, error } = await getSupabase()
+services/customer/addressesApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/customer/addressesApi.ts:103:	const { data, error } = await getSupabase()
+services/customer/addressesApi.ts:161:	const { error } = await getSupabase()
+services/customer/bookingsApi.ts:7:import { getSupabase } from "@/lib/supabase/client";
+services/customer/bookingsApi.ts:24:	const { data } = await getSupabase()
+services/customer/bookingsApi.ts:58:	const { data, error } = await getSupabase()
+services/customer/bookingsApi.ts:80:	const { data, error } = await getSupabase()
+services/customer/bookingsApi.ts:140:	// Supabase: create paid only after debit succeeds — never leave unpaid Booking.
+services/customer/bookingsApi.ts:169:	const supabase = getSupabase();
+services/customer/bookingsApi.ts:170:	const { data: customer, error: custErr } = await supabase
+services/customer/bookingsApi.ts:194:	const { error: txErr } = await supabase.from("wallet_transaction").insert({
+services/customer/bookingsApi.ts:208:	const { error: balErr } = await supabase
+services/customer/bookingsApi.ts:222:		await supabase.from("wallet_transaction").insert({
+services/customer/bookingsApi.ts:233:		await supabase
+services/customer/bookingsApi.ts:244:	await supabase
+services/customer/bookingsApi.ts:327:	const { error } = await getSupabase().from("booked_service").insert(payload);
+services/customer/bookingsApi.ts:364:	const supabase = getSupabase();
+services/customer/bookingsApi.ts:366:	let { data: customer, error: custErr } = await supabase
+services/customer/bookingsApi.ts:373:		const byUser = await supabase
+services/customer/bookingsApi.ts:403:	const { error: txErr } = await supabase.from("wallet_transaction").insert({
+services/customer/bookingsApi.ts:420:	const { error: walletErr } = await supabase
+services/customer/bookingsApi.ts:448:		await supabase
+services/customer/bookingsApi.ts:470:		const { error: bookErr } = await supabase
+services/customer/bookingsApi.ts:512:	const { error } = await getSupabase()
+services/customer/bookingsApi.ts:539:	const { data, error: sessionError } = await getSupabase().auth.getSession();
+services/customer/bookingsApi.ts:594:	const { data } = await getSupabase().auth.getSession();
+services/customer/bookingsApi.ts:618:	const supabase = getSupabase();
+services/customer/bookingsApi.ts:620:	const primary = await supabase
+services/customer/bookingsApi.ts:630:	const retry = await supabase
+services/customer/bookingsApi.ts:648:	const { data, error } = await getSupabase()
+services/customer/bookingsApi.ts:710:	const { error } = await getSupabase().from("job_request").insert(payload);
+services/customer/bookingsApi.ts:723:	const { error } = await getSupabase().from("job_request").delete().eq("id", id);
+services/customer/couponsApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/customer/couponsApi.ts:75:	const { data, error } = await getSupabase().from("coupon").select("*");
+services/customer/couponsApi.ts:107:	const { data, error } = await getSupabase()
+services/customer/customerServicesApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/customer/customerServicesApi.ts:52:	const { data: existing } = await getSupabase()
+services/customer/customerServicesApi.ts:61:	const { data: inserted, error } = await getSupabase()
+services/customer/customerServicesApi.ts:103:	const { data, error } = await getSupabase()
+services/customer/customerServicesApi.ts:197:	const { error } = await getSupabase()
+services/customer/customerServicesApi.ts:223:	const { error } = await getSupabase()
+services/customer/customerServicesApi.ts:261:	const { error } = await getSupabase()
+services/customer/customerServicesApi.ts:269:	const { data } = getSupabase().storage.from("betegnabucket").getPublicUrl(path);
+services/customer/offersApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/customer/offersApi.ts:21:	const { data: services } = await getSupabase()
+services/customer/offersApi.ts:63:	const { data, error } = await getSupabase()
+services/customer/offersApi.ts:125:	const supabase = getSupabase();
+services/customer/offersApi.ts:127:		const { data: serviceRow, error: serviceErr } = await supabase
+services/customer/offersApi.ts:148:	const { data: existing } = await supabase
+services/customer/offersApi.ts:181:	const { data, error } = await supabase
+services/customer/offersApi.ts:218:	const supabase = getSupabase();
+services/customer/offersApi.ts:219:	const rpc = await supabase.rpc("attach_service_offer_booking", {
+services/customer/offersApi.ts:225:	const { error } = await supabase
+services/customer/offersApi.ts:259:	const { error } = await getSupabase()
+services/customer/offersApi.ts:296:	const { data, error } = await getSupabase()
+services/customer/recurringBookingsApi.ts:4:import { getSupabase } from "@/lib/supabase/client";
+services/customer/recurringBookingsApi.ts:5:import type { SupabaseClient } from "@supabase/supabase-js";
+services/customer/recurringBookingsApi.ts:8:	client: SupabaseClient,
+services/customer/recurringBookingsApi.ts:54:	admin: SupabaseClient;
+services/customer/recurringBookingsApi.ts:105:	return advanceWithClient(getSupabase(), params);
+services/customer/reviewsApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/customer/reviewsApi.ts:69:	const { data, error } = await getSupabase()
+services/customer/reviewsApi.ts:78:		const retry = await getSupabase()
+services/customer/reviewsApi.ts:134:		const byId = await getSupabase().from("customer").select("*").in("id", ids);
+services/customer/reviewsApi.ts:141:			const byUser = await getSupabase()
+services/customer/reviewsApi.ts:157:		const { data: bookings } = await getSupabase()
+services/customer/reviewsApi.ts:208:	const { data, error } = await getSupabase()
+services/customer/reviewsApi.ts:215:		const retry = await getSupabase()
+services/customer/reviewsApi.ts:278:	const supabase = getSupabase();
+services/customer/reviewsApi.ts:281:		const { error } = await supabase
+services/customer/reviewsApi.ts:300:	const { error } = await supabase.from("review_customer").insert(payload);
+services/customer/reviewsApi.ts:319:	const { data } = await getSupabase()
+services/customer/reviewsApi.ts:328:	await getSupabase()
+services/handymen/handymenApi.ts:4:import { getSupabase } from "@/lib/supabase/client";
+services/handymen/handymenApi.ts:16:	const { data } = await getSupabase().auth.getSession();
+services/handymen/handymenApi.ts:48:	const { data, error } = await getSupabase()
+services/handymen/handymenApi.ts:85:	const { data, error } = await getSupabase()
+services/handymen/handymenApi.ts:122:	const { data, error } = await getSupabase()
+services/jobs/jobsApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/jobs/jobsApi.ts:191:	const { data: byPk } = await getSupabase()
+services/jobs/jobsApi.ts:208:		const { data: byUser } = await getSupabase()
+services/jobs/jobsApi.ts:351:	const { data: byPk } = await getSupabase()
+services/jobs/jobsApi.ts:355:	const { data: byUser } = await getSupabase()
+services/jobs/jobsApi.ts:388:	const { data, error } = await getSupabase()
+services/jobs/jobsApi.ts:441:	let { data, error } = await getSupabase()
+services/jobs/jobsApi.ts:447:		({ data, error } = await getSupabase()
+services/jobs/jobsApi.ts:512:	const { data, error } = await getSupabase()
+services/jobs/jobsApi.ts:566:	const { data, error } = await getSupabase()
+services/jobs/jobsApi.ts:646:		const { data, error } = await getSupabase()
+services/jobs/jobsApi.ts:714:	const { error } = await getSupabase()
+services/jobs/jobsApi.ts:748:	const { data, error } = await getSupabase()
+services/jobs/jobsApi.ts:818:	const { error } = await getSupabase()
+services/notifications/serverNotify.ts:1:import type { SupabaseClient } from "@supabase/supabase-js";
+services/notifications/serverNotify.ts:8:	admin: SupabaseClient;
+services/offers/offersApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/offers/offersApi.ts:137:	const { data, error } = await getSupabase()
+services/offers/offersApi.ts:145:		const retry = await getSupabase()
+services/offers/offersApi.ts:171:		const { data: services } = await getSupabase()
+services/offers/offersApi.ts:214:	const { data, error } = await getSupabase()
+services/offers/offersApi.ts:228:		const { data: service } = await getSupabase()
+services/offers/offersApi.ts:249:		const byId = await getSupabase()
+services/offers/offersApi.ts:257:			const byUser = await getSupabase()
+services/offers/offersApi.ts:306:	const { error } = await getSupabase()
+services/payments/bookingRefundServer.ts:3:import type { SupabaseClient } from "@supabase/supabase-js";
+services/payments/bookingRefundServer.ts:39:	admin: SupabaseClient;
+services/payments/bookingRefundServer.ts:109:	admin: SupabaseClient;
+services/payments/chapaServer.ts:1:import type { SupabaseClient } from "@supabase/supabase-js";
+services/payments/chapaServer.ts:11:	admin: SupabaseClient,
+services/payments/chapaServer.ts:23:	admin: SupabaseClient;
+services/payments/chapaServer.ts:75:	admin: SupabaseClient;
+services/payments/chapaServer.ts:151:	admin: SupabaseClient;
+services/payments/createBookingFromInitialPayment.ts:1:import type { SupabaseClient } from "@supabase/supabase-js";
+services/payments/createBookingFromInitialPayment.ts:14:	admin: SupabaseClient;
+services/payments/telebirrServer.ts:1:import type { SupabaseClient } from "@supabase/supabase-js";
+services/payments/telebirrServer.ts:10:	admin: SupabaseClient,
+services/payments/telebirrServer.ts:22:	admin: SupabaseClient;
+services/payments/telebirrServer.ts:73:	admin: SupabaseClient;
+services/payments/telebirrServer.ts:120:	admin: SupabaseClient;
+services/payments/telebirrServer.ts:145:	admin: SupabaseClient;
+services/payments/telebirrServer.ts:207:	admin: SupabaseClient,
+services/payments/telebirrServer.ts:232:	admin: SupabaseClient,
+services/payments/telebirrServer.ts:257:	admin: SupabaseClient;
+services/payments/telebirrServer.ts:405:	admin: SupabaseClient;
+services/payments/telebirrServer.ts:466:	admin: SupabaseClient;
+services/payments/telebirrServer.ts:505:	admin: SupabaseClient;
+services/payments/telebirrServer.ts:620:	admin: SupabaseClient;
+services/provider/companyApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/provider/companyApi.ts:155:	const supabase = getSupabase();
+services/provider/companyApi.ts:156:	await supabase.from("company").upsert({
+services/provider/companyApi.ts:161:	await supabase
+services/provider/documentsApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/provider/documentsApi.ts:105:	const { data, error } = await getSupabase()
+services/provider/documentsApi.ts:144:	const { data } = await getSupabase()
+services/provider/documentsApi.ts:191:	const { data: linkRows, error: linkErr } = await getSupabase()
+services/provider/documentsApi.ts:210:	const { data, error } = await getSupabase()
+services/provider/documentsApi.ts:280:	const { data, error } = await getSupabase()
+services/provider/profileApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/provider/profileApi.ts:62:	const { data, error } = await getSupabase()
+services/provider/profileExtrasApi.ts:4:import { getSupabase } from "@/lib/supabase/client";
+services/provider/profileExtrasApi.ts:62:	const supabase = getSupabase();
+services/provider/profileExtrasApi.ts:64:	const { data: appRow } = await supabase
+services/provider/profileExtrasApi.ts:74:	const { data: settingsRow } = await supabase
+services/provider/tiersApi.ts:4:import { getSupabase } from "@/lib/supabase/client";
+services/provider/tiersApi.ts:115:	const { data, error } = await getSupabase()
+services/provider/tiersApi.ts:156:	const { data, error } = await getSupabase()
+services/provider/tiersApi.ts:191:	const { data } = await getSupabase()
+services/provider/tiersApi.ts:295:	const { data, error } = await getSupabase()
+services/services/servicesApi.ts:4:import { getSupabase } from "@/lib/supabase/client";
+services/services/servicesApi.ts:62:	let { data, error } = await getSupabase()
+services/services/servicesApi.ts:70:		({ data, error } = await getSupabase()
+services/services/servicesApi.ts:110:	const { data, error } = await getSupabase()
+services/services/servicesApi.ts:154:	let { data, error } = await getSupabase()
+services/services/servicesApi.ts:162:		const fallback = await getSupabase()
+services/services/servicesApi.ts:196:	const { data, error } = await getSupabase()
+services/services/servicesApi.ts:233:	const { data, error } = await getSupabase()
+services/services/servicesApi.ts:292:	const supabase = getSupabase();
+services/services/servicesApi.ts:297:		const { error } = await supabase.storage
+services/services/servicesApi.ts:310:		const { data } = supabase.storage
+services/services/servicesApi.ts:557:	const { error } = await getSupabase().from("service").upsert(payload);
+services/services/servicesApi.ts:573:	const { data, error } = await getSupabase()
+services/services/servicesApi.ts:581:		const fallback = await getSupabase()
+services/services/servicesApi.ts:633:	const supabase = getSupabase();
+services/services/servicesApi.ts:634:	let { count, error } = await supabase
+services/services/servicesApi.ts:641:		({ count, error } = await supabase
+services/services/servicesApi.ts:694:	const { data, error } = await getSupabase()
+services/services/servicesApi.ts:746:	const { data, error } = await getSupabase()
+services/services/servicesApi.ts:793:	const { data, error } = await getSupabase()
+services/wallet/walletAdjustServer.ts:1:import type { SupabaseClient } from "@supabase/supabase-js";
+services/wallet/walletAdjustServer.ts:23:	admin: SupabaseClient,
+services/wallet/walletApi.ts:3:import { getSupabase } from "@/lib/supabase/client";
+services/wallet/walletApi.ts:39:	const { data, error } = await getSupabase()
+services/wallet/walletApi.ts:81:	const { data, error } = await getSupabase()
+services/wallet/walletApi.ts:126:	const { data, error } = await getSupabase()
+services/wallet/walletApi.ts:184:	const supabase = getSupabase();
+services/wallet/walletApi.ts:185:	const { data: provider, error: balErr } = await supabase
+services/wallet/walletApi.ts:194:	const { data: recentRows, error: pendingErr } = await supabase
+services/wallet/walletApi.ts:240:		const { error } = await supabase
+services/wallet/walletApi.ts:254:	const { error } = await supabase.from("withdrawal_history").insert({
+services/wallet/walletApi.ts:283:	const supabase = getSupabase();
+services/wallet/walletApi.ts:284:	const { data: customer, error: balErr } = await supabase
+services/wallet/walletApi.ts:292:	const { data: recentRows, error: pendingErr } = await supabase
+services/wallet/walletApi.ts:312:	const { error } = await supabase.from("withdrawal_history").insert({
+services/wallet/walletApi.ts:362:		const { data } = await getSupabase().auth.getSession();
+services/wallet/walletApi.ts:408:		const { data } = await getSupabase().auth.getSession();

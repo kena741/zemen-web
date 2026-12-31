@@ -1,5 +1,8 @@
+import { apiFetch } from "@/lib/backend/client";
+import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import { sanitizeImageUrl } from "@/lib/media";
+import type { AuthUser } from "@/services/auth/types";
 import {
 	mapChatRow,
 	mapInboxRow,
@@ -9,9 +12,64 @@ import {
 	type InboxThread,
 } from "./types";
 
+/** BE chat rows use customer/provider ids, not auth user ids. */
+export function chatActorId(user: AuthUser | null | undefined): string {
+	if (!user) return "";
+	if (user.mode === "provider") return user.provider?.id || user.id;
+	return user.customer?.id || user.id;
+}
+
+async function resolvePeerFromInbox(
+	peerId: string,
+): Promise<{ name: string; image: string | null } | null> {
+	try {
+		const page = await apiFetch<
+			{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
+		>("/chats/inbox", { auth: true });
+		const rows = Array.isArray(page) ? page : (page.items ?? []);
+		for (const row of rows) {
+			const senderId = String(row.senderId ?? row.sender_id ?? "");
+			const receiverId = String(row.receiverId ?? row.receiver_id ?? "");
+			const peer =
+				row.peerId != null
+					? String(row.peerId)
+					: senderId === peerId
+						? senderId
+						: receiverId === peerId
+							? receiverId
+							: "";
+			if (peer !== peerId && senderId !== peerId && receiverId !== peerId) {
+				continue;
+			}
+			const name =
+				row.peerName != null
+					? String(row.peerName)
+					: row.peer_name != null
+						? String(row.peer_name)
+						: null;
+			const image =
+				row.peerImage != null
+					? String(row.peerImage)
+					: row.peer_image != null
+						? String(row.peer_image)
+						: null;
+			if (name) return { name, image };
+		}
+	} catch {
+		// fall through
+	}
+	return null;
+}
+
 async function resolvePeer(
 	peerId: string,
 ): Promise<{ name: string; image: string | null }> {
+	if (isBackendMode()) {
+		const fromInbox = await resolvePeerFromInbox(peerId);
+		if (fromInbox) return fromInbox;
+		return { name: "User", image: null };
+	}
+
 	const supabase = getSupabase();
 
 	const tryTables: Array<{
@@ -71,6 +129,45 @@ export async function fetchInbox(
 ): Promise<{ threads: InboxThread[]; error: string | null }> {
 	if (!currentUserId) return { threads: [], error: "Missing user id" };
 
+	if (isBackendMode()) {
+		try {
+			const page = await apiFetch<
+				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
+			>("/chats/inbox", { auth: true });
+			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			const threads = rows.map((row) => {
+				const base = mapInboxRow(row, currentUserId);
+				return {
+					...base,
+					peerName:
+						row.peerName != null
+							? String(row.peerName)
+							: row.peer_name != null
+								? String(row.peer_name)
+								: "User",
+					peerImage:
+						row.peerImage != null
+							? String(row.peerImage)
+							: row.peer_image != null
+								? String(row.peer_image)
+								: null,
+				};
+			});
+			return {
+				threads: threads.filter(
+					(thread) =>
+						Boolean(thread.peerId) && thread.peerId !== currentUserId,
+				),
+				error: null,
+			};
+		} catch (e) {
+			return {
+				threads: [],
+				error: e instanceof Error ? e.message : "Failed to load inbox",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("chat_inbox")
 		.select("*")
@@ -84,7 +181,7 @@ export async function fetchInbox(
 
 	const base = (data ?? []).map((row) =>
 		mapInboxRow(row as Record<string, unknown>, currentUserId),
-	);
+	).filter((thread) => Boolean(thread.peerId) && thread.peerId !== currentUserId);
 
 	const peers = await Promise.all(
 		base.map(async (t) => {
@@ -107,6 +204,25 @@ export async function fetchChatMessages(params: {
 	peerId: string;
 }): Promise<{ messages: ChatMessage[]; error: string | null }> {
 	const { currentUserId, peerId } = params;
+
+	if (isBackendMode()) {
+		try {
+			const page = await apiFetch<
+				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
+			>(`/chats/${peerId}/messages`, { auth: true, query: { limit: 100 } });
+			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			return {
+				messages: rows.map((row) => mapChatRow(row)),
+				error: null,
+			};
+		} catch (e) {
+			return {
+				messages: [],
+				error: e instanceof Error ? e.message : "Failed to load messages",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("chat")
 		.select("*")
@@ -142,6 +258,29 @@ export async function sendChatMessage(params: {
 }): Promise<{ ok: boolean; error: string | null }> {
 	const text = params.message.trim();
 	if (!text) return { ok: false, error: "Message is empty" };
+	if (params.senderId && params.senderId === params.receiverId) {
+		return { ok: false, error: "Cannot send a message to yourself." };
+	}
+
+	if (isBackendMode()) {
+		try {
+			// peer in path — matches OpenAPI chats_send_message
+			await apiFetch(`/chats/${params.receiverId}/messages`, {
+				method: "POST",
+				auth: true,
+				body: {
+					message: text,
+					type: "text",
+				},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Send failed",
+			};
+		}
+	}
 
 	const supabase = getSupabase();
 	const now = new Date().toISOString();
@@ -176,10 +315,105 @@ export async function sendChatMessage(params: {
 	return { ok: true, error: null };
 }
 
+/** Delete one message sent by the caller (backend mode only). */
+export async function deleteChatMessage(params: {
+	peerId: string;
+	chatId: string;
+}): Promise<{ ok: boolean; error: string | null }> {
+	if (!isBackendMode()) {
+		return { ok: false, error: "Deleting messages is not supported here" };
+	}
+	try {
+		await apiFetch(
+			`/chats/${params.peerId}/messages/${params.chatId}`,
+			{ method: "DELETE", auth: true },
+		);
+		return { ok: true, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Could not delete message",
+		};
+	}
+}
+
+/** Clear conversation history for the caller only (backend mode only). */
+export async function clearChatConversation(
+	peerId: string,
+): Promise<{ ok: boolean; error: string | null }> {
+	if (!isBackendMode()) {
+		return { ok: false, error: "Clearing chats is not supported here" };
+	}
+
+	try {
+		await apiFetch(`/chats/${peerId}`, { method: "DELETE", auth: true });
+		return { ok: true, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Could not clear conversation",
+		};
+	}
+}
+
+export async function archiveChatConversation(
+	peerId: string,
+	archive = true,
+): Promise<{ ok: boolean; error: string | null }> {
+	if (!isBackendMode()) return { ok: true, error: null };
+	try {
+		await apiFetch(`/chats/${peerId}/archive`, {
+			method: "POST",
+			auth: true,
+			body: { archive },
+		});
+		return { ok: true, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Could not archive conversation",
+		};
+	}
+}
+
+export async function fetchChatUnreadCount(): Promise<{
+	count: number;
+	error: string | null;
+}> {
+	if (!isBackendMode()) return { count: 0, error: null };
+	try {
+		const row = await apiFetch<{ unreadCount?: number }>(
+			"/chats/unread/count",
+			{ auth: true },
+		);
+		return {
+			count: Number(row.unreadCount ?? 0) || 0,
+			error: null,
+		};
+	} catch (e) {
+		return {
+			count: 0,
+			error: e instanceof Error ? e.message : "Could not load unread count",
+		};
+	}
+}
+
 export async function markChatSeen(params: {
 	currentUserId: string;
 	peerId: string;
 }): Promise<void> {
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/chats/${params.peerId}/seen`, {
+				method: "POST",
+				auth: true,
+			});
+		} catch (e) {
+			console.error("markChatSeen backend", e);
+		}
+		return;
+	}
+
 	await getSupabase()
 		.from("chat")
 		.update({ seen: true })
@@ -192,6 +426,25 @@ export async function fetchNotifications(
 	providerId: string,
 ): Promise<{ notifications: AppNotification[]; error: string | null }> {
 	if (!providerId) return { notifications: [], error: "Missing provider id" };
+
+	if (isBackendMode()) {
+		try {
+			const page = await apiFetch<
+				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
+			>("/notifications", { auth: true });
+			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			return {
+				notifications: rows.map((row) => mapNotificationRow(row)),
+				error: null,
+			};
+		} catch (e) {
+			return {
+				notifications: [],
+				error:
+					e instanceof Error ? e.message : "Failed to load notifications",
+			};
+		}
+	}
 
 	const { data, error } = await getSupabase()
 		.from("notification")
@@ -220,6 +473,26 @@ export async function fetchCustomerNotifications(
 		return { notifications: [], error: "Missing customer id" };
 	}
 
+	if (isBackendMode()) {
+		try {
+			const page = await apiFetch<
+				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
+			>("/notifications", { auth: true });
+			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			return {
+				notifications: rows.map((row) => mapNotificationRow(row)),
+				error: null,
+			};
+		} catch (e) {
+			return {
+				notifications: [],
+				error:
+					e instanceof Error ? e.message : "Failed to load notifications",
+			};
+		}
+
+	}
+
 	const { data, error } = await getSupabase()
 		.from("notification")
 		.select("*")
@@ -238,4 +511,90 @@ export async function fetchCustomerNotifications(
 		),
 		error: null,
 	};
+}
+
+export async function markNotificationsRead(
+	ids?: string[],
+): Promise<{ count: number; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<{ count?: number }>("/notifications/read", {
+				method: "POST",
+				auth: true,
+				body: { ids: ids?.length ? ids : null },
+			});
+			return {
+				count: Number(row.count ?? 0) || 0,
+				error: null,
+			};
+		} catch (e) {
+			return {
+				count: 0,
+				error: e instanceof Error ? e.message : "Could not mark notifications read",
+			};
+		}
+	}
+
+	if (!ids?.length) return { count: 0, error: null };
+	const { error } = await getSupabase()
+		.from("notification")
+		.update({ isRead: true })
+		.in("id", ids);
+	return {
+		count: error ? 0 : ids.length,
+		error: error?.message ?? null,
+	};
+}
+
+export async function fetchUnreadNotificationCount(
+	role: "customer" | "provider",
+): Promise<{ count: number; error: string | null }> {
+	if (!isBackendMode()) return { count: 0, error: null };
+	try {
+		const row = await apiFetch<{ unreadCount?: number }>(
+			"/notifications/unread/count",
+			{ auth: true, query: { role } },
+		);
+		return {
+			count: Number(row.unreadCount ?? 0) || 0,
+			error: null,
+		};
+	} catch (e) {
+		return {
+			count: 0,
+			error: e instanceof Error ? e.message : "Could not load unread count",
+		};
+	}
+}
+
+/** Unread chat messages addressed to this user (head count, no rows). */
+export async function fetchUnreadChatCount(currentUserId: string): Promise<number> {
+	if (!currentUserId) return 0;
+	const { count, error } = await getSupabase()
+		.from("chat")
+		.select("chatID", { count: "exact", head: true })
+		.eq("receiverId", currentUserId)
+		.eq("seen", false);
+	if (error) {
+		console.error("fetchUnreadChatCount", error);
+		return 0;
+	}
+	return count ?? 0;
+}
+
+/** Unread notifications for a customer (head count, no rows). */
+export async function fetchUnreadCustomerNotificationCount(
+	customerId: string,
+): Promise<number> {
+	if (!customerId) return 0;
+	const { count, error } = await getSupabase()
+		.from("notification")
+		.select("id", { count: "exact", head: true })
+		.eq("customer_id", customerId)
+		.eq("is_read", false);
+	if (error) {
+		console.error("fetchUnreadCustomerNotificationCount", error);
+		return 0;
+	}
+	return count ?? 0;
 }

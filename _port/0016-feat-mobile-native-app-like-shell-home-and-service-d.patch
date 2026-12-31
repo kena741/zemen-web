@@ -1,0 +1,4189 @@
+From 21b402d1bb025a8932abbb68f44228541a9ec59b Mon Sep 17 00:00:00 2001
+From: Ketema Girma <ketemagirma15@gmail.com>
+Date: Sat, 5 Dec 2026 18:38:28 +0300
+Subject: [PATCH 16/35] feat(mobile): native app-like shell, home and service
+ discovery
+
+- App shell: safe-area tokens, 5-tab bottom nav with unread message
+  badge, per-route scroll memory, app top bar, haptics
+- Mobile primitives: bottom/action sheets with history-aware close,
+  toasts, skeletons, segmented control, pull-to-refresh, search overlay
+- Home: location header, search overlay, upcoming bookings, popular,
+  recommended, featured and top-provider rows, persisted infinite list
+- Services tab: sticky search, category chips, sort and filter sheets
+  kept in URL params, per-URL list length restore, empty state
+- PWA manifest and app icons
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/globals.css                           | 178 +++++
+ app/layout.tsx                            |  13 +-
+ app/manifest.ts                           |  44 ++
+ app/service/profile/page.tsx              |   9 +-
+ app/service/services/page.tsx             | 472 ++++++++++--
+ components/chat/chat-thread.tsx           |   2 +
+ components/mobile/app-top-bar.tsx         | 110 +++
+ components/mobile/bottom-sheet.tsx        | 235 ++++++
+ components/mobile/bottom-tab-bar.tsx      | 117 +++
+ components/mobile/primitives.tsx          | 185 +++++
+ components/mobile/pull-to-refresh.tsx     | 139 ++++
+ components/mobile/scroll-memory.tsx       | 109 +++
+ components/mobile/search-overlay.tsx      | 274 +++++++
+ components/mobile/toast.tsx               | 115 +++
+ components/mobile/use-overlay.ts          |  96 +++
+ components/providers/app-providers.tsx    |   2 +
+ components/service/service-app-layout.tsx | 106 +--
+ components/service/service-home-page.tsx  | 875 ++++++++++++----------
+ lib/app-history.ts                        |  17 +
+ lib/haptics.ts                            |  23 +
+ lib/i18n/messages/am.ts                   |  39 +
+ lib/i18n/messages/en.ts                   |  39 +
+ lib/i18n/nav.ts                           |  58 +-
+ lib/use-unread-counts.ts                  | 100 +++
+ public/icons/icon-192.png                 | Bin 0 -> 1613 bytes
+ public/icons/icon-512.png                 | Bin 0 -> 9760 bytes
+ services/chat/chatApi.ts                  |  32 +
+ store/useCustomerCache.ts                 |  16 +-
+ 28 files changed, 2870 insertions(+), 535 deletions(-)
+ create mode 100644 app/manifest.ts
+ create mode 100644 components/mobile/app-top-bar.tsx
+ create mode 100644 components/mobile/bottom-sheet.tsx
+ create mode 100644 components/mobile/bottom-tab-bar.tsx
+ create mode 100644 components/mobile/primitives.tsx
+ create mode 100644 components/mobile/pull-to-refresh.tsx
+ create mode 100644 components/mobile/scroll-memory.tsx
+ create mode 100644 components/mobile/search-overlay.tsx
+ create mode 100644 components/mobile/toast.tsx
+ create mode 100644 components/mobile/use-overlay.ts
+ create mode 100644 lib/app-history.ts
+ create mode 100644 lib/haptics.ts
+ create mode 100644 lib/use-unread-counts.ts
+ create mode 100644 public/icons/icon-192.png
+ create mode 100644 public/icons/icon-512.png
+
+diff --git a/app/globals.css b/app/globals.css
+index f63206a..ffdf3cf 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -52,6 +52,33 @@
+   --shadow-lg: 0 10px 15px -3px hsl(110 30% 10% / 0.08), 0 4px 6px -4px hsl(110 30% 10% / 0.05);
+   --shadow-xl: 0 20px 25px -5px hsl(110 30% 10% / 0.08), 0 8px 10px -6px hsl(110 30% 10% / 0.04);
+   --shadow-2xl: 0 25px 50px -12px hsl(110 30% 10% / 0.18);
++
++  /* App shell design tokens (mobile app experience). */
++  --app-bg: #f6faf4;
++  --app-surface: #ffffff;
++  --app-header-h: 3.5rem;
++  --app-nav-h: 3.75rem;
++  --app-cta-h: 4.5rem;
++  --safe-top: env(safe-area-inset-top, 0px);
++  --safe-bottom: env(safe-area-inset-bottom, 0px);
++  --safe-left: env(safe-area-inset-left, 0px);
++  --safe-right: env(safe-area-inset-right, 0px);
++  --touch-min: 44px;
++  --control-h: 2.75rem;
++  --control-h-lg: 3rem;
++  --icon-sm: 1rem;
++  --icon-md: 1.25rem;
++  --icon-lg: 1.5rem;
++  --dur-press: 90ms;
++  --dur-fast: 150ms;
++  --dur-base: 220ms;
++  --dur-slow: 320ms;
++  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
++  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
++  --z-header: 30;
++  --z-nav: 40;
++  --z-sheet: 60;
++  --z-toast: 70;
+ }
+ 
+ .dark {
+@@ -129,16 +156,95 @@
+   --shadow-lg: var(--shadow-lg);
+   --shadow-xl: var(--shadow-xl);
+   --shadow-2xl: var(--shadow-2xl);
++
++  --color-app-bg: var(--app-bg);
++  --color-app-surface: var(--app-surface);
++  --ease-sheet: var(--ease-sheet);
++}
++
++/* Space for the fixed bottom tab bar, including the home indicator. */
++@utility pb-app-nav {
++  padding-bottom: calc(var(--app-nav-h) + var(--safe-bottom) + 1rem);
++}
++
++/* Space for a fixed bottom call-to-action bar. */
++@utility pb-app-cta {
++  padding-bottom: calc(var(--app-cta-h) + var(--safe-bottom) + 1rem);
++}
++
++@utility pt-safe {
++  padding-top: var(--safe-top);
++}
++
++@utility pb-safe {
++  padding-bottom: var(--safe-bottom);
++}
++
++@utility min-h-app {
++  min-height: 100svh;
++  min-height: 100dvh;
++}
++
++/* Native-style press feedback: immediate, small, no layout change. */
++@utility pressable {
++  -webkit-tap-highlight-color: transparent;
++  touch-action: manipulation;
++  transition:
++    transform var(--dur-press) var(--ease-out),
++    opacity var(--dur-press) var(--ease-out),
++    background-color var(--dur-fast) var(--ease-out);
++  &:active {
++    transform: scale(0.97);
++  }
++  @media (prefers-reduced-motion: reduce) {
++    &:active {
++      transform: none;
++      opacity: 0.75;
++    }
++  }
++}
++
++@utility touch-target {
++  min-width: var(--touch-min);
++  min-height: var(--touch-min);
+ }
+ 
+ @layer base {
+   * {
+     @apply border-border outline-ring/50;
+   }
++  html {
++    -webkit-text-size-adjust: 100%;
++    text-size-adjust: 100%;
++  }
+   body {
+     @apply bg-background text-foreground;
+     -webkit-font-smoothing: antialiased;
+     -moz-osx-font-smoothing: grayscale;
++    /* Clip (not hide) so position: sticky keeps working. */
++    overflow-x: clip;
++  }
++  a,
++  button,
++  [role="button"],
++  label,
++  summary {
++    -webkit-tap-highlight-color: transparent;
++  }
++  /* iOS Safari zooms into inputs with text under 16px; keep them at 16px on phones. */
++  @media (max-width: 767px) {
++    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
++    select,
++    textarea {
++      font-size: max(16px, 1em);
++    }
++  }
++  /* Keep focused fields clear of the sticky header and fixed bottom bars. */
++  input,
++  select,
++  textarea {
++    scroll-margin-top: calc(var(--app-header-h) + var(--safe-top) + 0.75rem);
++    scroll-margin-bottom: calc(var(--app-cta-h) + var(--safe-bottom) + 0.75rem);
+   }
+   h1,
+   h2,
+@@ -560,3 +666,75 @@
+     }
+   }
+ }
++
++/* App shell motion (sheets, toasts, skeletons). */
++@keyframes app-sheet-in {
++  from {
++    transform: translateY(100%);
++  }
++  to {
++    transform: translateY(0);
++  }
++}
++
++@keyframes app-fade-in {
++  from {
++    opacity: 0;
++  }
++  to {
++    opacity: 1;
++  }
++}
++
++@keyframes app-toast-in {
++  from {
++    opacity: 0;
++    transform: translateY(8px) scale(0.98);
++  }
++  to {
++    opacity: 1;
++    transform: none;
++  }
++}
++
++@keyframes app-shimmer {
++  from {
++    background-position: 150% 0;
++  }
++  to {
++    background-position: -50% 0;
++  }
++}
++
++@keyframes app-pop {
++  0% {
++    transform: scale(0.6);
++    opacity: 0;
++  }
++  60% {
++    transform: scale(1.08);
++    opacity: 1;
++  }
++  100% {
++    transform: scale(1);
++  }
++}
++
++@keyframes app-check-draw {
++  to {
++    stroke-dashoffset: 0;
++  }
++}
++
++.app-skeleton {
++  background: linear-gradient(90deg, #edf2ea 0%, #f6f9f4 50%, #edf2ea 100%);
++  background-size: 200% 100%;
++  animation: app-shimmer 1.4s ease-in-out infinite;
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .app-skeleton {
++    animation: none;
++  }
++}
++
+diff --git a/app/layout.tsx b/app/layout.tsx
+index 47dba5c..12a48da 100644
+--- a/app/layout.tsx
++++ b/app/layout.tsx
+@@ -1,4 +1,4 @@
+-import type { Metadata } from "next";
++import type { Metadata, Viewport } from "next";
+ import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
+ 
+ import { Clarity } from "@/components/analytics/clarity";
+@@ -33,6 +33,17 @@ const geistMono = Geist_Mono({
+ 	subsets: ["latin"],
+ });
+ 
++export const viewport: Viewport = {
++	width: "device-width",
++	initialScale: 1,
++	// Draw under the notch/home indicator; layouts pad with env(safe-area-inset-*).
++	viewportFit: "cover",
++	// Android Chrome: the keyboard shrinks the layout, so fixed bottom bars sit above it.
++	interactiveWidget: "resizes-content",
++	themeColor: "#ffffff",
++	colorScheme: "light",
++};
++
+ export const metadata: Metadata = {
+ 	metadataBase: getMetadataBaseUrl(),
+ 	title: {
+diff --git a/app/manifest.ts b/app/manifest.ts
+new file mode 100644
+index 0000000..6d2be48
+--- /dev/null
++++ b/app/manifest.ts
+@@ -0,0 +1,44 @@
++import type { MetadataRoute } from "next";
++
++import { BRAND_NAME } from "@/lib/brand";
++
++// Installable app shell. No service worker here on purpose: auth, payment
++// callbacks and Supabase calls must always hit the network.
++export default function manifest(): MetadataRoute.Manifest {
++	return {
++		id: "/",
++		name: BRAND_NAME,
++		short_name: "Zemen",
++		description: "Book trusted home services in Addis Ababa.",
++		start_url: "/",
++		scope: "/",
++		display: "standalone",
++		background_color: "#ffffff",
++		theme_color: "#174309",
++		categories: ["lifestyle", "business"],
++		icons: [
++			{
++				src: "/icons/icon-192.png",
++				sizes: "192x192",
++				type: "image/png",
++				purpose: "any",
++			},
++			{
++				src: "/icons/icon-512.png",
++				sizes: "512x512",
++				type: "image/png",
++				purpose: "any",
++			},
++			{
++				src: "/icons/icon-512.png",
++				sizes: "512x512",
++				type: "image/png",
++				purpose: "maskable",
++			},
++		],
++		shortcuts: [
++			{ name: "My bookings", url: "/service/bookings" },
++			{ name: "Provider dashboard", url: "/provider" },
++		],
++	};
++}
+diff --git a/app/service/profile/page.tsx b/app/service/profile/page.tsx
+index 5465f96..5cd6ff7 100644
+--- a/app/service/profile/page.tsx
++++ b/app/service/profile/page.tsx
+@@ -4,6 +4,7 @@ import Link from "next/link";
+ import {
+ 	BellIcon,
+ 	ChevronRightIcon,
++	ClipboardListIcon,
+ 	HeartIcon,
+ 	HistoryIcon,
+ 	KeyRoundIcon,
+@@ -40,7 +41,7 @@ function MenuLink({
+ 	return (
+ 		<Link
+ 			href={href}
+-			className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/40"
++			className="flex min-h-12 items-center gap-3 px-4 py-3.5 transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-muted/40 active:bg-muted/70"
+ 		>
+ 			<Icon className="size-[22px] shrink-0 text-foreground" />
+ 			<span className="min-w-0 flex-1 text-sm">{label}</span>
+@@ -140,6 +141,12 @@ export default function CustomerProfilePage() {
+ 						label={t("profileWalletHistory")}
+ 					/>
+ 					<div className="mx-4 border-t border-border/60" />
++					<MenuLink
++						href="/service/requests"
++						icon={ClipboardListIcon}
++						label={t("requestsTitle")}
++					/>
++					<div className="mx-4 border-t border-border/60" />
+ 					<MenuLink
+ 						href="/service/addresses"
+ 						icon={MapPinIcon}
+diff --git a/app/service/services/page.tsx b/app/service/services/page.tsx
+index 7ff96b0..fdb6acf 100644
+--- a/app/service/services/page.tsx
++++ b/app/service/services/page.tsx
+@@ -1,94 +1,430 @@
+ "use client";
+ 
+-import { useSearchParams } from "next/navigation";
+-import { Suspense, useState } from "react";
+-import { SearchIcon } from "lucide-react";
++import { usePathname, useRouter, useSearchParams } from "next/navigation";
++import { Suspense, useEffect, useMemo, useRef, useState } from "react";
++import { ArrowUpDownIcon, CheckIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+ 
++import { AppTopBar } from "@/components/mobile/app-top-bar";
++import { BottomSheet } from "@/components/mobile/bottom-sheet";
++import { SegmentedControl, ServiceGridSkeleton } from "@/components/mobile/primitives";
++import { PullToRefresh } from "@/components/mobile/pull-to-refresh";
++import { matchesServiceQuery } from "@/components/mobile/search-overlay";
++import { runAfterOverlayClose } from "@/components/mobile/use-overlay";
+ import { ServiceCard } from "@/components/provider/service-card";
+-import { ProfileBackLink } from "@/components/provider/profile-back-link";
+-import { ServiceLoading } from "@/components/service/service-loading";
+-import { Input } from "@/components/ui/input";
++import { AppLoading } from "@/components/ui/app-loading";
+ import { useLocale } from "@/lib/i18n";
+-import { useCachedServiceList } from "@/store/useCustomerCache";
++import type { MessageKey } from "@/lib/i18n/messages/en";
++import { isRecurringPricingType } from "@/lib/recurring";
++import { cn } from "@/lib/utils";
++import type { ProviderService } from "@/services/services/types";
++import { useCachedCategories, useCachedServiceList } from "@/store/useCustomerCache";
++
++const PAGE_SIZE = 16;
++
++const SORTS = ["popular", "rating", "newest", "price-asc", "price-desc"] as const;
++type Sort = (typeof SORTS)[number];
++const SORT_LABEL: Record<Sort, MessageKey> = {
++	popular: "discoverSortPopular",
++	rating: "discoverSortRating",
++	newest: "discoverSortNewest",
++	"price-asc": "discoverSortPriceLow",
++	"price-desc": "discoverSortPriceHigh",
++};
++
++type Pricing = "all" | "one-time" | "recurring";
++
++type Filters = { minRating: number; pricing: Pricing; discounted: boolean };
++
++function rating(s: ProviderService): number {
++	const count = Number(s.reviewCount ?? 0) || 0;
++	return count > 0 ? (Number(s.reviewSum ?? 0) || 0) / count : 0;
++}
++
++function price(s: ProviderService): number {
++	const n = Number(s.price);
++	return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
++}
++
++function applyFilters(list: ProviderService[], filters: Filters, query: string, providerId: string | null) {
++	return list.filter((s) => {
++		if (providerId && s.providerId !== providerId) return false;
++		if (query && !matchesServiceQuery(s, query)) return false;
++		if (filters.minRating > 0 && rating(s) < filters.minRating) return false;
++		if (filters.pricing !== "all") {
++			const recurring = isRecurringPricingType(s.pricingType);
++			if (filters.pricing === "recurring" ? !recurring : recurring) return false;
++		}
++		if (filters.discounted && !(Number(s.discount) > 0)) return false;
++		return true;
++	});
++}
++
++function applySort(list: ProviderService[], sort: Sort) {
++	const sorted = [...list];
++	switch (sort) {
++		case "rating":
++			return sorted.sort((a, b) => rating(b) - rating(a) || Number(b.reviewCount ?? 0) - Number(a.reviewCount ?? 0));
++		case "newest":
++			return sorted.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
++		case "price-asc":
++			return sorted.sort((a, b) => price(a) - price(b));
++		case "price-desc":
++			return sorted.sort((a, b) => {
++				const pa = price(a);
++				const pb = price(b);
++				return (Number.isFinite(pb) ? pb : -1) - (Number.isFinite(pa) ? pa : -1);
++			});
++		default:
++			return sorted.sort((a, b) => Number(b.reviewCount ?? 0) - Number(a.reviewCount ?? 0));
++	}
++}
+ 
+ function ServicesListInner() {
+ 	const { t } = useLocale();
++	const router = useRouter();
++	const pathname = usePathname();
+ 	const searchParams = useSearchParams();
++
+ 	const categoryId = searchParams.get("category") ?? undefined;
+ 	const featuredOnly = searchParams.get("featured") === "1";
+-	const [query, setQuery] = useState("");
+-	const { data: services, loading, error } =
+-		useCachedServiceList({ categoryId, featuredOnly });
+-
+-	const filtered = query.trim()
+-		? services.filter((s) => {
+-				const q = query.trim().toLowerCase();
+-				return (
+-					s.serviceName?.toLowerCase().includes(q) ||
+-					s.subCategoryName?.toLowerCase().includes(q)
+-				);
+-			})
+-		: services;
+-
+-	const title = featuredOnly
+-		? t("homeFeatured")
+-		: categoryId
+-			? t("servicesCategoryTitle")
+-			: t("servicesAllTitle");
+-
+-	const countLabel =
+-		filtered.length === 1
+-			? t("servicesCountOne")
+-			: t("servicesCount", { count: filtered.length });
++	const providerId = searchParams.get("provider");
++	const urlQuery = searchParams.get("q") ?? "";
++	const sortParam = searchParams.get("sort");
++	const sort: Sort = SORTS.includes(sortParam as Sort) ? (sortParam as Sort) : "popular";
++	const filters: Filters = {
++		minRating: Number(searchParams.get("rating")) || 0,
++		pricing: (["one-time", "recurring"].includes(searchParams.get("pricing") ?? "")
++			? searchParams.get("pricing")
++			: "all") as Pricing,
++		discounted: searchParams.get("discount") === "1",
++	};
++	const activeFilterCount =
++		(filters.minRating > 0 ? 1 : 0) + (filters.pricing !== "all" ? 1 : 0) + (filters.discounted ? 1 : 0);
++
++	const [query, setQuery] = useState(urlQuery);
++	const [sortOpen, setSortOpen] = useState(false);
++	const [filterOpen, setFilterOpen] = useState(false);
++	const [draft, setDraft] = useState<Filters>(filters);
++
++	const { data: services, loading, error, refresh } = useCachedServiceList({ categoryId, featuredOnly });
++	const { data: categories } = useCachedCategories();
++
++	/** Write params to the URL (replace: filters are part of this screen, not new screens). */
++	function setParams(update: Record<string, string | null>, afterSheet = false) {
++		const next = new URLSearchParams(searchParams.toString());
++		for (const [key, value] of Object.entries(update)) {
++			if (value == null || value === "") next.delete(key);
++			else next.set(key, value);
++		}
++		const href = next.toString() ? `${pathname}?${next}` : pathname;
++		const go = () => router.replace(href, { scroll: false });
++		if (afterSheet) runAfterOverlayClose(go);
++		else go();
++	}
++
++	// Debounce typing into the URL so back/refresh keep the search.
++	const queryTimer = useRef<number | undefined>(undefined);
++	function onQueryChange(value: string) {
++		setQuery(value);
++		window.clearTimeout(queryTimer.current);
++		queryTimer.current = window.setTimeout(() => setParams({ q: value.trim() || null }), 350);
++	}
++
++	const results = useMemo(
++		() => applySort(applyFilters(services, filters, urlQuery, providerId), sort),
++		// eslint-disable-next-line react-hooks/exhaustive-deps
++		[services, urlQuery, providerId, sort, filters.minRating, filters.pricing, filters.discounted],
++	);
++	const draftCount = useMemo(
++		() => applyFilters(services, draft, urlQuery, providerId).length,
++		[services, draft, urlQuery, providerId],
++	);
++
++	// Keep loaded pages per URL so returning from a service restores the same list length.
++	const listKey = `zemen.list:${searchParams.toString()}`;
++	const [visibleCount, setVisibleCount] = useState(() => {
++		if (typeof window === "undefined") return PAGE_SIZE;
++		try {
++			return Math.max(PAGE_SIZE, Number(sessionStorage.getItem(listKey)) || PAGE_SIZE);
++		} catch {
++			return PAGE_SIZE;
++		}
++	});
++	useEffect(() => {
++		try {
++			sessionStorage.setItem(listKey, String(visibleCount));
++		} catch {
++			// ignore
++		}
++	}, [listKey, visibleCount]);
++
++	const sentinelRef = useRef<HTMLDivElement>(null);
++	const hasMore = visibleCount < results.length;
++	useEffect(() => {
++		const el = sentinelRef.current;
++		if (!el || !hasMore) return;
++		const obs = new IntersectionObserver(
++			(entries) => {
++				if (entries[0]?.isIntersecting) setVisibleCount((c) => Math.min(c + PAGE_SIZE, results.length));
++			},
++			{ rootMargin: "600px 0px" },
++		);
++		obs.observe(el);
++		return () => obs.disconnect();
++	}, [hasMore, results.length]);
++
++	const providerName = providerId ? services.find((s) => s.providerId === providerId)?.providerName : null;
++	const categoryName = categoryId ? categories.find((c) => c.id === categoryId)?.categoryName : null;
++	const title = providerName
++		? t("discoverProviderTitle", { name: providerName })
++		: featuredOnly
++			? t("homeFeatured")
++			: (categoryName ?? (categoryId ? t("servicesCategoryTitle") : t("servicesAllTitle")));
++	const countLabel = results.length === 1 ? t("servicesCountOne") : t("servicesCount", { count: results.length });
++	const isSubScreen = Boolean(categoryId || featuredOnly || providerId);
+ 
+ 	return (
+-		<div className="px-4 pt-4 md:px-6 md:pt-8">
+-			<ProfileBackLink href="/" label={t("navHome")} />
+-			<h1 className="admin-page-title">{title}</h1>
+-			<p className="mt-1 text-sm text-muted-foreground">
+-				{loading ? t("commonLoading") : countLabel}
+-			</p>
+-
+-			<div className="relative mt-4">
+-				<SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+-				<Input
+-					value={query}
+-					onChange={(e) => setQuery(e.target.value)}
+-					placeholder={t("commonSearch")}
+-					className="h-10 rounded-lg bg-white pl-9"
+-				/>
++		<div>
++			<AppTopBar
++				title={title}
++				subtitle={loading ? t("commonLoading") : countLabel}
++				backHref={isSubScreen ? "/service/services" : undefined}
++				desktop
++				className="border-b-0 md:static md:bg-transparent md:pt-6 md:backdrop-blur-none"
++			/>
++
++			{/* Sticky search, categories and sort/filter controls. */}
++			<div
++				className="sticky z-20 border-b border-black/[0.05] bg-white/95 backdrop-blur-md supports-[backdrop-filter]:bg-white/85 md:static md:border-0 md:bg-transparent md:backdrop-blur-none"
++				style={{ top: "calc(var(--app-header-h) + var(--safe-top))" }}
++			>
++				<div className="flex items-center gap-2 px-4 pb-2 md:px-6">
++					<label className="relative flex-1">
++						<span className="sr-only">{t("commonSearch")}</span>
++						<SearchIcon
++							aria-hidden
++							className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
++						/>
++						<input
++							type="search"
++							enterKeyHint="search"
++							autoComplete="off"
++							value={query}
++							onChange={(event) => onQueryChange(event.target.value)}
++							placeholder={t("homeSearchServices")}
++							className="h-11 w-full rounded-xl bg-black/[0.05] pr-9 pl-9 text-[15px] outline-none placeholder:text-muted-foreground/80 focus:bg-black/[0.07] md:border md:border-input md:bg-white [&::-webkit-search-cancel-button]:hidden"
++						/>
++						{query ? (
++							<button
++								type="button"
++								aria-label={t("commonClear")}
++								onClick={() => onQueryChange("")}
++								className="absolute top-1/2 right-1 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground"
++							>
++								<XIcon className="size-4" />
++							</button>
++						) : null}
++					</label>
++					<button
++						type="button"
++						onClick={() => setSortOpen(true)}
++						aria-label={`${t("discoverSort")}: ${t(SORT_LABEL[sort])}`}
++						className="pressable touch-target inline-flex shrink-0 items-center justify-center rounded-xl bg-black/[0.05] md:border md:border-input md:bg-white"
++					>
++						<ArrowUpDownIcon className="size-[18px]" />
++					</button>
++					<button
++						type="button"
++						onClick={() => {
++							setDraft(filters);
++							setFilterOpen(true);
++						}}
++						aria-label={t("discoverFilter")}
++						className="pressable touch-target relative inline-flex shrink-0 items-center justify-center rounded-xl bg-black/[0.05] md:border md:border-input md:bg-white"
++					>
++						<SlidersHorizontalIcon className="size-[18px]" />
++						{activeFilterCount > 0 ? (
++							<span className="absolute -top-1 -right-1 flex size-[18px] items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground ring-2 ring-white">
++								{activeFilterCount}
++							</span>
++						) : null}
++					</button>
++				</div>
++				{!providerId && !featuredOnly ? (
++					<div className="flex gap-2 overflow-x-auto px-4 pb-2.5 scrollbar-none md:px-6" role="tablist" aria-label={t("homeCategories")}>
++						{[{ id: "", categoryName: t("discoverAll") }, ...categories].map((category) => {
++							const selected = (categoryId ?? "") === category.id;
++							return (
++								<button
++									key={category.id || "all"}
++									type="button"
++									role="tab"
++									aria-selected={selected}
++									onClick={() => setParams({ category: category.id || null })}
++									className={cn(
++										"pressable min-h-9 shrink-0 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap",
++										selected ? "bg-primary text-primary-foreground" : "bg-black/[0.05] text-foreground",
++									)}
++								>
++									{category.categoryName}
++								</button>
++							);
++						})}
++					</div>
++				) : null}
+ 			</div>
+ 
+-			{error ? (
+-				<p className="mt-4 text-sm text-destructive">{error}</p>
+-			) : null}
+-
+-			{loading ? (
+-				<ServiceLoading compact />
+-			) : filtered.length === 0 ? (
+-				<p className="mt-10 text-center text-sm text-muted-foreground">
+-					{t("homeNoServices")}
+-				</p>
+-			) : (
+-				<div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+-					{filtered.map((s) => (
+-						<ServiceCard
+-							key={s.id}
+-							service={s}
+-							compact
+-							href={`/service/services/${s.id}`}
+-							showFeaturedPending={false}
++			<PullToRefresh onRefresh={() => refresh()} label={t("commonLoading")}>
++				<div className="px-4 pt-3 md:px-6">
++					{error ? <p className="mb-3 text-sm text-destructive">{error}</p> : null}
++
++					{loading ? (
++						<ServiceGridSkeleton count={8} />
++					) : results.length === 0 ? (
++						<div className="mt-8 flex flex-col items-center text-center">
++							<p className="text-sm text-muted-foreground">
++								{activeFilterCount || urlQuery ? t("discoverNoResults") : t("homeNoServices")}
++							</p>
++							{activeFilterCount || urlQuery ? (
++								<button
++									type="button"
++									onClick={() => {
++										setQuery("");
++										setParams({ q: null, rating: null, pricing: null, discount: null });
++									}}
++									className="pressable mt-4 min-h-11 rounded-xl bg-primary/10 px-5 text-sm font-semibold text-primary"
++								>
++									{t("discoverClearFilters")}
++								</button>
++							) : null}
++						</div>
++					) : (
++						<>
++							<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
++								{results.slice(0, visibleCount).map((s) => (
++									<ServiceCard
++										key={s.id}
++										service={s}
++										compact
++										href={`/service/services/${s.id}`}
++										showFeaturedPending={false}
++									/>
++								))}
++							</div>
++							{hasMore ? (
++								<div ref={sentinelRef} className="py-4">
++									<AppLoading compact label={t("homeLoadingMore")} className="py-2" />
++								</div>
++							) : null}
++						</>
++					)}
++				</div>
++			</PullToRefresh>
++
++			<BottomSheet open={sortOpen} onClose={() => setSortOpen(false)} title={t("discoverSort")}>
++				<ul className="-mx-2" role="radiogroup" aria-label={t("discoverSort")}>
++					{SORTS.map((option) => {
++						const selected = option === sort;
++						return (
++							<li key={option}>
++								<button
++									type="button"
++									role="radio"
++									aria-checked={selected}
++									onClick={() => {
++										setSortOpen(false);
++										setParams({ sort: option === "popular" ? null : option }, true);
++									}}
++									className="flex min-h-12 w-full items-center justify-between rounded-xl px-3 text-left text-[15px] hover:bg-muted active:bg-muted"
++								>
++									<span className={cn(selected && "font-semibold text-primary")}>{t(SORT_LABEL[option])}</span>
++									{selected ? <CheckIcon className="size-5 text-primary" aria-hidden /> : null}
++								</button>
++							</li>
++						);
++					})}
++				</ul>
++			</BottomSheet>
++
++			<BottomSheet
++				open={filterOpen}
++				onClose={() => setFilterOpen(false)}
++				title={t("discoverFilter")}
++				footer={
++					<div className="flex gap-3">
++						<button
++							type="button"
++							onClick={() => setDraft({ minRating: 0, pricing: "all", discounted: false })}
++							className="pressable h-[var(--control-h-lg)] flex-1 rounded-xl bg-muted text-sm font-semibold"
++						>
++							{t("discoverReset")}
++						</button>
++						<button
++							type="button"
++							onClick={() => {
++								setFilterOpen(false);
++								setParams(
++									{
++										rating: draft.minRating ? String(draft.minRating) : null,
++										pricing: draft.pricing === "all" ? null : draft.pricing,
++										discount: draft.discounted ? "1" : null,
++									},
++									true,
++								);
++							}}
++							className="pressable h-[var(--control-h-lg)] flex-[2] rounded-xl bg-primary text-sm font-semibold text-primary-foreground"
++						>
++							{t("discoverShowResults", { count: draftCount })}
++						</button>
++					</div>
++				}
++			>
++				<div className="space-y-6 pt-1">
++					<fieldset>
++						<legend className="mb-2 text-sm font-semibold">{t("discoverMinRating")}</legend>
++						<SegmentedControl
++							label={t("discoverMinRating")}
++							value={String(draft.minRating)}
++							onChange={(value) => setDraft((d) => ({ ...d, minRating: Number(value) }))}
++							options={[
++								{ value: "0", label: t("discoverAnyRating") },
++								{ value: "3", label: "3+ ★" },
++								{ value: "4", label: "4+ ★" },
++								{ value: "4.5", label: "4.5+ ★" },
++							]}
++						/>
++					</fieldset>
++					<fieldset>
++						<legend className="mb-2 text-sm font-semibold">{t("discoverPricing")}</legend>
++						<SegmentedControl
++							label={t("discoverPricing")}
++							value={draft.pricing}
++							onChange={(value) => setDraft((d) => ({ ...d, pricing: value }))}
++							options={[
++								{ value: "all", label: t("discoverAll") },
++								{ value: "one-time", label: t("discoverOneTime") },
++								{ value: "recurring", label: t("discoverRecurring") },
++							]}
++						/>
++					</fieldset>
++					<label className="flex min-h-12 items-center justify-between gap-3 text-[15px]">
++						{t("discoverDiscounted")}
++						<input
++							type="checkbox"
++							checked={draft.discounted}
++							onChange={(event) => setDraft((d) => ({ ...d, discounted: event.target.checked }))}
++							className="size-5 accent-[var(--primary)]"
+ 						/>
+-					))}
++					</label>
+ 				</div>
+-			)}
++			</BottomSheet>
+ 		</div>
+ 	);
+ }
+ 
+ export default function ServicesListPage() {
+ 	return (
+-		<Suspense fallback={<ServiceLoading />}>
++		<Suspense fallback={<ServiceGridSkeleton count={8} className="px-4 pt-20" />}>
+ 			<ServicesListInner />
+ 		</Suspense>
+ 	);
+diff --git a/components/chat/chat-thread.tsx b/components/chat/chat-thread.tsx
+index c5efa67..2162460 100644
+--- a/components/chat/chat-thread.tsx
++++ b/components/chat/chat-thread.tsx
+@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
+ import { ArrowLeftIcon, SendIcon } from "lucide-react";
+ 
+ import { UserAvatar } from "@/components/ui/user-avatar";
++import { refreshUnreadCounts } from "@/lib/use-unread-counts";
+ import { cn } from "@/lib/utils";
+ import {
+ 	fetchChatMessages,
+@@ -70,6 +71,7 @@ export function ChatThread({
+ 			else if (!opts?.quiet) setError(null);
+ 			setLoading(false);
+ 			await markChatSeen({ currentUserId: userId, peerId });
++			refreshUnreadCounts();
+ 		},
+ 		[userId, peerId, defaultPeerName],
+ 	);
+diff --git a/components/mobile/app-top-bar.tsx b/components/mobile/app-top-bar.tsx
+new file mode 100644
+index 0000000..4ae32b1
+--- /dev/null
++++ b/components/mobile/app-top-bar.tsx
+@@ -0,0 +1,110 @@
++"use client";
++
++import { useRouter } from "next/navigation";
++import { ChevronLeftIcon } from "lucide-react";
++import type { ReactNode } from "react";
++
++import { hasInAppHistory } from "@/lib/app-history";
++import { useLocale } from "@/lib/i18n";
++import { cn } from "@/lib/utils";
++
++/**
++ * Compact native-style header for phone screens: back button, title and up to
++ * a couple of actions. Sticky under the status bar (safe area aware). Hidden
++ * on desktop unless `desktop` is set, so desktop layouts stay as they are.
++ */
++export function AppTopBar({
++	title,
++	subtitle,
++	backHref,
++	onBack,
++	actions,
++	className,
++	desktop = false,
++	transparent = false,
++}: {
++	title?: ReactNode;
++	subtitle?: ReactNode;
++	/** Where back goes when there is no in-app history (deep links). Omit for no back button. */
++	backHref?: string;
++	onBack?: () => void;
++	actions?: ReactNode;
++	className?: string;
++	desktop?: boolean;
++	transparent?: boolean;
++}) {
++	const router = useRouter();
++	const { t } = useLocale();
++	const showBack = Boolean(backHref || onBack);
++
++	function goBack() {
++		if (onBack) return onBack();
++		if (hasInAppHistory()) router.back();
++		else router.replace(backHref ?? "/");
++	}
++
++	return (
++		<header
++			className={cn(
++				"sticky top-0 z-[var(--z-header)] w-full",
++				transparent
++					? "bg-transparent"
++					: "border-b border-black/[0.05] bg-white/95 backdrop-blur-md supports-[backdrop-filter]:bg-white/85",
++				!desktop && "md:hidden",
++				className,
++			)}
++			style={{ paddingTop: "var(--safe-top)" }}
++		>
++			<div className="flex h-[var(--app-header-h)] items-center gap-1 px-1.5">
++				{showBack ? (
++					<button
++						type="button"
++						onClick={goBack}
++						aria-label={t("commonBack")}
++						className="pressable touch-target inline-flex shrink-0 items-center justify-center rounded-full text-foreground hover:bg-black/5"
++					>
++						<ChevronLeftIcon className="size-6" strokeWidth={2.2} />
++					</button>
++				) : (
++					<span className="w-2.5 shrink-0" />
++				)}
++				<div className="min-w-0 flex-1">
++					{title ? (
++						<h1 className="truncate text-[17px] leading-tight font-semibold tracking-tight">{title}</h1>
++					) : null}
++					{subtitle ? (
++						<p className="truncate text-xs text-muted-foreground">{subtitle}</p>
++					) : null}
++				</div>
++				{actions ? <div className="flex shrink-0 items-center">{actions}</div> : null}
++			</div>
++		</header>
++	);
++}
++
++/** Round 44×44 icon button for top bars. */
++export function TopBarIconButton({
++	label,
++	children,
++	onClick,
++	className,
++}: {
++	label: string;
++	children: ReactNode;
++	onClick?: () => void;
++	className?: string;
++}) {
++	return (
++		<button
++			type="button"
++			onClick={onClick}
++			aria-label={label}
++			className={cn(
++				"pressable touch-target relative inline-flex items-center justify-center rounded-full text-foreground hover:bg-black/5",
++				className,
++			)}
++		>
++			{children}
++		</button>
++	);
++}
+diff --git a/components/mobile/bottom-sheet.tsx b/components/mobile/bottom-sheet.tsx
+new file mode 100644
+index 0000000..0e7433a
+--- /dev/null
++++ b/components/mobile/bottom-sheet.tsx
+@@ -0,0 +1,235 @@
++"use client";
++
++import { XIcon } from "lucide-react";
++import { useRef, useState, type ReactNode } from "react";
++import { createPortal } from "react-dom";
++
++import { runAfterOverlayClose, useOverlay } from "@/components/mobile/use-overlay";
++import { useLocale } from "@/lib/i18n";
++import { cn } from "@/lib/utils";
++
++/**
++ * Draggable bottom sheet. Drag the handle/header down (or flick) to dismiss;
++ * tap the backdrop, press Escape or the back button to close. On desktop it
++ * shows as a centered dialog. Content scrolls inside the sheet; `footer`
++ * stays pinned above the home indicator.
++ */
++export function BottomSheet({
++	open,
++	onClose,
++	title,
++	description,
++	children,
++	footer,
++	className,
++	dismissible = true,
++}: {
++	open: boolean;
++	onClose: () => void;
++	title?: ReactNode;
++	description?: ReactNode;
++	children: ReactNode;
++	footer?: ReactNode;
++	className?: string;
++	dismissible?: boolean;
++}) {
++	if (typeof document === "undefined" || !open) return null;
++	return createPortal(
++		<SheetPanel
++			onClose={dismissible ? onClose : () => {}}
++			title={title}
++			description={description}
++			footer={footer}
++			className={className}
++			dismissible={dismissible}
++		>
++			{children}
++		</SheetPanel>,
++		document.body,
++	);
++}
++
++function SheetPanel({
++	onClose,
++	title,
++	description,
++	children,
++	footer,
++	className,
++	dismissible,
++}: {
++	onClose: () => void;
++	title?: ReactNode;
++	description?: ReactNode;
++	children: ReactNode;
++	footer?: ReactNode;
++	className?: string;
++	dismissible: boolean;
++}) {
++	const { t } = useLocale();
++	const panelRef = useRef<HTMLDivElement>(null);
++	const [dragY, setDragY] = useState(0);
++	const [dragging, setDragging] = useState(false);
++	const drag = useRef<{ startY: number; lastY: number; lastT: number; velocity: number } | null>(null);
++
++	useOverlay({ open: true, onClose, panelRef });
++
++	function onPointerDown(event: React.PointerEvent) {
++		if (!dismissible || event.button !== 0) return;
++		drag.current = { startY: event.clientY, lastY: event.clientY, lastT: event.timeStamp, velocity: 0 };
++		setDragging(true);
++		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
++	}
++
++	function onPointerMove(event: React.PointerEvent) {
++		const state = drag.current;
++		if (!state) return;
++		const dt = Math.max(1, event.timeStamp - state.lastT);
++		state.velocity = (event.clientY - state.lastY) / dt;
++		state.lastY = event.clientY;
++		state.lastT = event.timeStamp;
++		const delta = event.clientY - state.startY;
++		// Resist upward drags; follow downward ones.
++		setDragY(delta > 0 ? delta : delta / 6);
++	}
++
++	function onPointerUp() {
++		const state = drag.current;
++		drag.current = null;
++		setDragging(false);
++		if (!state) return;
++		const height = panelRef.current?.offsetHeight ?? 400;
++		const distance = state.lastY - state.startY;
++		if (distance > Math.min(140, height * 0.3) || state.velocity > 0.6) {
++			onClose();
++			return;
++		}
++		setDragY(0);
++	}
++
++	const dragHandlers = dismissible
++		? {
++				onPointerDown,
++				onPointerMove,
++				onPointerUp,
++				onPointerCancel: onPointerUp,
++			}
++		: {};
++
++	return (
++		<div className="fixed inset-0 z-[var(--z-sheet)] flex items-end justify-center md:items-center md:p-6">
++			<div
++				aria-hidden
++				onClick={onClose}
++				className="absolute inset-0 bg-black/40 animate-[app-fade-in_var(--dur-base)_ease-out]"
++				style={{ opacity: dragY > 0 ? Math.max(0.2, 1 - dragY / 500) : undefined }}
++			/>
++			<div
++				ref={panelRef}
++				role="dialog"
++				aria-modal="true"
++				aria-label={typeof title === "string" ? title : undefined}
++				tabIndex={-1}
++				className={cn(
++					"relative flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-white shadow-2xl outline-none md:max-w-lg md:rounded-2xl",
++					"animate-[app-sheet-in_var(--dur-slow)_var(--ease-sheet)] md:animate-[app-fade-in_var(--dur-base)_ease-out]",
++					className,
++				)}
++				style={{
++					transform: dragY ? `translateY(${dragY}px)` : undefined,
++					transition: dragging ? "none" : "transform var(--dur-base) var(--ease-sheet)",
++				}}
++			>
++				<div className="shrink-0 touch-none select-none" {...dragHandlers}>
++					<div className="flex justify-center pt-2 pb-1 md:hidden">
++						<span className="h-1.5 w-10 rounded-full bg-black/15" aria-hidden />
++					</div>
++					{title || description ? (
++						<div className="flex items-start gap-2 px-5 pt-2 pb-3">
++							<div className="min-w-0 flex-1">
++								{title ? <h2 className="text-[17px] font-semibold tracking-tight">{title}</h2> : null}
++								{description ? (
++									<p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
++								) : null}
++							</div>
++							{dismissible ? (
++								<button
++									type="button"
++									onClick={onClose}
++									onPointerDown={(event) => event.stopPropagation()}
++									aria-label={t("commonClose")}
++									className="pressable touch-target -mt-2 -mr-2 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-black/5"
++								>
++									<XIcon className="size-5" />
++								</button>
++							) : null}
++						</div>
++					) : null}
++				</div>
++				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4">{children}</div>
++				{footer ? (
++					<div
++						className="shrink-0 border-t border-black/[0.06] bg-white px-5 pt-3"
++						style={{ paddingBottom: "max(0.75rem, var(--safe-bottom))" }}
++					>
++						{footer}
++					</div>
++				) : (
++					<div className="shrink-0" style={{ height: "var(--safe-bottom)" }} />
++				)}
++			</div>
++		</div>
++	);
++}
++
++/** Native-style action sheet: a list of actions plus Cancel. */
++export function ActionSheet({
++	open,
++	onClose,
++	title,
++	actions,
++}: {
++	open: boolean;
++	onClose: () => void;
++	title?: ReactNode;
++	actions: { label: string; onSelect: () => void; destructive?: boolean; icon?: ReactNode }[];
++}) {
++	const { t } = useLocale();
++	return (
++		<BottomSheet
++			open={open}
++			onClose={onClose}
++			title={title}
++			footer={
++				<button
++					type="button"
++					onClick={onClose}
++					className="pressable h-[var(--control-h-lg)] w-full rounded-xl bg-muted text-sm font-semibold"
++				>
++					{t("commonCancel")}
++				</button>
++			}
++		>
++			<ul className="-mx-2">
++				{actions.map((action) => (
++					<li key={action.label}>
++						<button
++							type="button"
++							onClick={() => {
++								onClose();
++								runAfterOverlayClose(action.onSelect);
++							}}
++							className={cn(
++								"flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] font-medium hover:bg-muted active:bg-muted",
++								action.destructive && "text-destructive",
++							)}
++						>
++							{action.icon}
++							{action.label}
++						</button>
++					</li>
++				))}
++			</ul>
++		</BottomSheet>
++	);
++}
+diff --git a/components/mobile/bottom-tab-bar.tsx b/components/mobile/bottom-tab-bar.tsx
+new file mode 100644
+index 0000000..9d76629
+--- /dev/null
++++ b/components/mobile/bottom-tab-bar.tsx
+@@ -0,0 +1,117 @@
++"use client";
++
++import Link from "next/link";
++
++import { markTabRestore } from "@/components/mobile/scroll-memory";
++import { useLocale } from "@/lib/i18n";
++import type { ServiceTabItem, ServiceTabKey } from "@/lib/i18n/nav";
++import { haptic } from "@/lib/haptics";
++import { cn } from "@/lib/utils";
++
++export function isServiceTabActive(pathname: string | null, item: ServiceTabItem): boolean {
++	if (!pathname) return false;
++	if (item.href === "/") return pathname === "/" || item.match.includes(pathname);
++	return (
++		pathname === item.href ||
++		pathname.startsWith(`${item.href}/`) ||
++		item.match.some((path) => pathname === path || pathname.startsWith(`${path}/`))
++	);
++}
++
++function Badge({ count, label }: { count: number; label: string }) {
++	if (count <= 0) return null;
++	return (
++		<span
++			className="absolute -top-1 left-[calc(50%+6px)] flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#d93025] px-1 text-[10px] leading-none font-semibold text-white ring-2 ring-white"
++			aria-label={label}
++		>
++			{count > 99 ? "99+" : count}
++		</span>
++	);
++}
++
++/**
++ * Fixed bottom tab bar for phones. Re-tapping the active tab scrolls to the
++ * top; switching tabs returns to where that tab was left.
++ */
++export function BottomTabBar({
++	items,
++	pathname,
++	hrefFor,
++	badges,
++}: {
++	items: ServiceTabItem[];
++	pathname: string | null;
++	hrefFor: (item: ServiceTabItem) => string;
++	badges?: Partial<Record<ServiceTabKey, number>>;
++}) {
++	const { t } = useLocale();
++
++	return (
++		<nav
++			aria-label={t("navTabsLabel")}
++			className="fixed inset-x-0 bottom-0 z-[var(--z-nav)] border-t border-black/[0.06] bg-white/95 backdrop-blur-md supports-[backdrop-filter]:bg-white/85 md:hidden"
++			style={{
++				paddingBottom: "var(--safe-bottom)",
++				paddingLeft: "var(--safe-left)",
++				paddingRight: "var(--safe-right)",
++			}}
++		>
++			<ul className="flex h-[var(--app-nav-h)] items-stretch">
++				{items.map((item) => {
++					const active = isServiceTabActive(pathname, item);
++					const Icon = item.icon;
++					const href = hrefFor(item);
++					const count = badges?.[item.key] ?? 0;
++					return (
++						<li key={item.key} className="flex-1">
++							<Link
++								href={href}
++								scroll={false}
++								prefetch
++								aria-current={active ? "page" : undefined}
++								onClick={(event) => {
++									haptic("selection");
++									if (active && pathname === item.href) {
++										event.preventDefault();
++										window.scrollTo({ top: 0, behavior: "smooth" });
++										return;
++									}
++									markTabRestore(href);
++								}}
++								className="pressable flex h-full flex-col items-center justify-center gap-0.5 outline-none focus-visible:bg-primary/5"
++							>
++								<span className="relative flex h-7 w-14 items-center justify-center">
++									<span
++										aria-hidden
++										className={cn(
++											"absolute inset-0 rounded-full bg-primary/10 transition-[opacity,transform] duration-[var(--dur-base)] ease-[var(--ease-out)]",
++											active ? "scale-100 opacity-100" : "scale-75 opacity-0",
++										)}
++									/>
++									<Icon
++										aria-hidden
++										className={cn(
++											"relative size-[22px] transition-colors duration-[var(--dur-fast)]",
++											active ? "text-primary" : "text-[#7a8577]",
++										)}
++										strokeWidth={active ? 2.2 : 1.8}
++									/>
++									<Badge count={count} label={t("unreadBadge", { count })} />
++								</span>
++								<span
++									className={cn(
++										"text-[11px] leading-tight transition-colors duration-[var(--dur-fast)]",
++										active ? "font-semibold text-primary" : "font-medium text-[#6b7668]",
++									)}
++								>
++									{item.label}
++								</span>
++							</Link>
++						</li>
++					);
++				})}
++			</ul>
++		</nav>
++	);
++}
+diff --git a/components/mobile/primitives.tsx b/components/mobile/primitives.tsx
+new file mode 100644
+index 0000000..6cafd51
+--- /dev/null
++++ b/components/mobile/primitives.tsx
+@@ -0,0 +1,185 @@
++"use client";
++
++import { ChevronDownIcon } from "lucide-react";
++import { useId, useState, type ReactNode } from "react";
++
++import { haptic } from "@/lib/haptics";
++import { cn } from "@/lib/utils";
++
++/** Shimmer block; size it with classes so it matches the real content. */
++export function Skeleton({ className }: { className?: string }) {
++	return <span aria-hidden className={cn("app-skeleton block rounded-lg", className)} />;
++}
++
++/** Placeholder for a compact service card (same footprint as ServiceCard compact). */
++export function ServiceCardSkeleton({ className }: { className?: string }) {
++	return (
++		<div className={cn("overflow-hidden rounded-xl bg-white ring-1 ring-black/5", className)} aria-hidden>
++			<Skeleton className="aspect-[4/3] w-full rounded-none" />
++			<div className="space-y-2 p-3">
++				<Skeleton className="h-3.5 w-4/5" />
++				<Skeleton className="h-3 w-1/2" />
++				<Skeleton className="h-4 w-1/3" />
++			</div>
++		</div>
++	);
++}
++
++export function ServiceGridSkeleton({ count = 6, className }: { count?: number; className?: string }) {
++	return (
++		<div
++			role="status"
++			aria-label="Loading"
++			className={cn("grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4", className)}
++		>
++			{Array.from({ length: count }, (_, i) => (
++				<ServiceCardSkeleton key={i} />
++			))}
++		</div>
++	);
++}
++
++/** iOS-style segmented control (radio group semantics). */
++export function SegmentedControl<T extends string>({
++	value,
++	onChange,
++	options,
++	label,
++	className,
++}: {
++	value: T;
++	onChange: (value: T) => void;
++	options: { value: T; label: string }[];
++	label: string;
++	className?: string;
++}) {
++	const index = Math.max(
++		0,
++		options.findIndex((option) => option.value === value),
++	);
++	return (
++		<div
++			role="radiogroup"
++			aria-label={label}
++			className={cn("relative grid rounded-xl bg-black/[0.05] p-1", className)}
++			style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
++		>
++			<span
++				aria-hidden
++				className="absolute top-1 bottom-1 left-1 rounded-[10px] bg-white shadow-sm transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]"
++				style={{
++					width: `calc((100% - 0.5rem) / ${options.length})`,
++					transform: `translateX(${index * 100}%)`,
++				}}
++			/>
++			{options.map((option) => {
++				const selected = option.value === value;
++				return (
++					<button
++						key={option.value}
++						type="button"
++						role="radio"
++						aria-checked={selected}
++						onClick={() => {
++							if (!selected) haptic("selection");
++							onChange(option.value);
++						}}
++						className={cn(
++							"relative z-10 min-h-9 rounded-[10px] px-2 text-[13px] font-medium transition-colors",
++							selected ? "text-foreground" : "text-muted-foreground",
++						)}
++					>
++						{option.label}
++					</button>
++				);
++			})}
++		</div>
++	);
++}
++
++/** Expandable section with a smooth height transition (no JS measuring). */
++export function Expandable({
++	title,
++	children,
++	defaultOpen = false,
++	className,
++}: {
++	title: ReactNode;
++	children: ReactNode;
++	defaultOpen?: boolean;
++	className?: string;
++}) {
++	const [open, setOpen] = useState(defaultOpen);
++	const id = useId();
++	return (
++		<div className={cn("border-b border-black/[0.06] last:border-b-0", className)}>
++			<button
++				type="button"
++				aria-expanded={open}
++				aria-controls={id}
++				onClick={() => setOpen((value) => !value)}
++				className="flex min-h-12 w-full items-center justify-between gap-3 py-3 text-left text-sm font-medium"
++			>
++				<span>{title}</span>
++				<ChevronDownIcon
++					aria-hidden
++					className={cn(
++						"size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--dur-base)]",
++						open && "rotate-180",
++					)}
++				/>
++			</button>
++			<div
++				id={id}
++				className="grid transition-[grid-template-rows] duration-[var(--dur-base)] ease-[var(--ease-out)]"
++				style={{ gridTemplateRows: open ? "1fr" : "0fr" }}
++			>
++				<div className="overflow-hidden" inert={!open}>
++					<div className="pb-4 text-sm leading-relaxed text-muted-foreground">{children}</div>
++				</div>
++			</div>
++		</div>
++	);
++}
++
++/** Horizontally swipeable row with scroll snapping and edge padding. */
++export function SwipeRow({
++	children,
++	className,
++	label,
++}: {
++	children: ReactNode;
++	className?: string;
++	label?: string;
++}) {
++	return (
++		<div
++			role={label ? "region" : undefined}
++			aria-label={label}
++			className={cn(
++				"-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto overscroll-x-contain px-4 pb-1 scrollbar-none md:-mx-6 md:scroll-px-6 md:px-6",
++				className,
++			)}
++		>
++			{children}
++		</div>
++	);
++}
++
++/** Section heading row with an optional "See all" action. */
++export function SectionHeader({
++	title,
++	action,
++	className,
++}: {
++	title: ReactNode;
++	action?: ReactNode;
++	className?: string;
++}) {
++	return (
++		<div className={cn("mb-2.5 flex min-h-9 items-center justify-between gap-3", className)}>
++			<h2 className="text-[17px] font-semibold tracking-tight">{title}</h2>
++			{action}
++		</div>
++	);
++}
+diff --git a/components/mobile/pull-to-refresh.tsx b/components/mobile/pull-to-refresh.tsx
+new file mode 100644
+index 0000000..c3678c5
+--- /dev/null
++++ b/components/mobile/pull-to-refresh.tsx
+@@ -0,0 +1,139 @@
++"use client";
++
++import { ArrowDownIcon } from "lucide-react";
++import { useEffect, useRef, useState, type ReactNode } from "react";
++
++import { haptic } from "@/lib/haptics";
++import { cn } from "@/lib/utils";
++
++const THRESHOLD = 72;
++const MAX_PULL = 110;
++
++/**
++ * Pull-to-refresh for touch screens, only when the page is scrolled to the
++ * top. Uses passive listeners except while actually pulling, so normal
++ * scrolling is untouched. `onRefresh` should resolve when data is back.
++ */
++export function PullToRefresh({
++	onRefresh,
++	children,
++	label = "Refreshing",
++	disabled = false,
++}: {
++	onRefresh: () => Promise<unknown> | void;
++	children: ReactNode;
++	label?: string;
++	disabled?: boolean;
++}) {
++	const [pull, setPull] = useState(0);
++	const [refreshing, setRefreshing] = useState(false);
++	const [dragging, setDragging] = useState(false);
++	const start = useRef<{ x: number; y: number } | null>(null);
++	const pulling = useRef(false);
++	const armed = useRef(false);
++	const refreshRef = useRef(onRefresh);
++	useEffect(() => {
++		refreshRef.current = onRefresh;
++	}, [onRefresh]);
++
++	useEffect(() => {
++		if (disabled || !("ontouchstart" in window)) return;
++
++		const onStart = (event: TouchEvent) => {
++			if (window.scrollY > 0 || event.touches.length !== 1 || document.documentElement.style.overflow === "hidden") {
++				start.current = null;
++				return;
++			}
++			start.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
++			pulling.current = false;
++		};
++		const onMove = (event: TouchEvent) => {
++			const origin = start.current;
++			if (!origin) return;
++			const dy = event.touches[0].clientY - origin.y;
++			const dx = Math.abs(event.touches[0].clientX - origin.x);
++			if (!pulling.current) {
++				if (dy < 8 || dx > dy || window.scrollY > 0) {
++					if (dy < 0 || dx > dy) start.current = null;
++					return;
++				}
++				pulling.current = true;
++				setDragging(true);
++			}
++			event.preventDefault();
++			const distance = Math.min(MAX_PULL, dy * 0.5);
++			if (distance >= THRESHOLD && !armed.current) {
++				armed.current = true;
++				haptic("light");
++			} else if (distance < THRESHOLD) {
++				armed.current = false;
++			}
++			setPull(distance);
++		};
++		const onEnd = async () => {
++			if (!pulling.current) {
++				start.current = null;
++				return;
++			}
++			pulling.current = false;
++			setDragging(false);
++			start.current = null;
++			const shouldRefresh = armed.current;
++			armed.current = false;
++			if (!shouldRefresh) {
++				setPull(0);
++				return;
++			}
++			setRefreshing(true);
++			setPull(THRESHOLD * 0.7);
++			try {
++				await refreshRef.current();
++			} finally {
++				setRefreshing(false);
++				setPull(0);
++			}
++		};
++
++		window.addEventListener("touchstart", onStart, { passive: true });
++		window.addEventListener("touchmove", onMove, { passive: false });
++		window.addEventListener("touchend", onEnd);
++		window.addEventListener("touchcancel", onEnd);
++		return () => {
++			window.removeEventListener("touchstart", onStart);
++			window.removeEventListener("touchmove", onMove);
++			window.removeEventListener("touchend", onEnd);
++			window.removeEventListener("touchcancel", onEnd);
++		};
++	}, [disabled]);
++
++	const progress = Math.min(1, pull / THRESHOLD);
++
++	return (
++		<div className="relative">
++			<div
++				aria-hidden={!refreshing}
++				role="status"
++				className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center"
++				style={{ transform: `translateY(${pull - 40}px)`, opacity: pull > 4 || refreshing ? 1 : 0 }}
++			>
++				<span className="flex size-9 items-center justify-center rounded-full bg-white shadow-md ring-1 ring-black/5">
++					{refreshing ? (
++						<span className="service-spinner" />
++					) : (
++						<ArrowDownIcon
++							className="size-4 text-primary transition-transform"
++							style={{ transform: `rotate(${progress >= 1 ? 180 : 0}deg)` }}
++						/>
++					)}
++					<span className="sr-only">{refreshing ? label : ""}</span>
++				</span>
++			</div>
++			<div
++				className={cn(!dragging && "transition-transform duration-[var(--dur-base)]")}
++				style={{ transform: pull ? `translateY(${pull}px)` : undefined }}
++			>
++				{children}
++			</div>
++		</div>
++	);
++}
+diff --git a/components/mobile/scroll-memory.tsx b/components/mobile/scroll-memory.tsx
+new file mode 100644
+index 0000000..e1d6616
+--- /dev/null
++++ b/components/mobile/scroll-memory.tsx
+@@ -0,0 +1,109 @@
++"use client";
++
++import { usePathname, useSearchParams } from "next/navigation";
++import { Suspense, useEffect } from "react";
++
++import { noteAppNavigation } from "@/lib/app-history";
++
++/**
++ * Remembers the scroll position of every app screen (path + query) for this
++ * tab session. Tab-bar taps call `markTabRestore()` before navigating, so
++ * switching back to a tab lands where the user left it, like a native tab
++ * bar. Tab links pass `scroll={false}`, so this component owns their scroll
++ * (saved position, or the top on a first visit). Browser back/forward is left
++ * to Next.js, which restores on its own.
++ */
++const KEY_PREFIX = "zemen.scroll:";
++const RESTORE_FLAG = "zemen.scroll-restore";
++
++function storageKey(path: string) {
++	return `${KEY_PREFIX}${path}`;
++}
++
++export function markTabRestore(target: string) {
++	try {
++		// Read the position now: once the URL changes, a clamped scroll could overwrite it.
++		const y = readSavedScroll(target) ?? 0;
++		sessionStorage.setItem(RESTORE_FLAG, JSON.stringify({ target, y }));
++	} catch {
++		// Private mode: no memory, plain navigation.
++	}
++}
++
++export function readSavedScroll(path: string): number | null {
++	try {
++		const raw = sessionStorage.getItem(storageKey(path));
++		return raw == null ? null : Number(raw) || 0;
++	} catch {
++		return null;
++	}
++}
++
++function ScrollMemoryInner() {
++	const pathname = usePathname();
++	const searchParams = useSearchParams();
++	const query = searchParams.toString();
++	const current = query ? `${pathname}?${query}` : pathname;
++
++	// Save continuously (throttled to one write per frame).
++	useEffect(() => {
++		let frame = 0;
++		const onScroll = () => {
++			if (frame) return;
++			frame = requestAnimationFrame(() => {
++				frame = 0;
++				try {
++					// The URL is already updated when a navigation scrolls, so key by it.
++					const path = window.location.pathname + window.location.search;
++					sessionStorage.setItem(storageKey(path), String(Math.round(window.scrollY)));
++				} catch {
++					// ignore
++				}
++			});
++		};
++		window.addEventListener("scroll", onScroll, { passive: true });
++		return () => {
++			window.removeEventListener("scroll", onScroll);
++			if (frame) cancelAnimationFrame(frame);
++		};
++	}, []);
++
++	useEffect(() => {
++		noteAppNavigation();
++	}, [current]);
++
++	useEffect(() => {
++		let pending: { target: string; y: number } | null = null;
++		try {
++			const raw = sessionStorage.getItem(RESTORE_FLAG);
++			if (raw) {
++				sessionStorage.removeItem(RESTORE_FLAG);
++				pending = JSON.parse(raw) as { target: string; y: number };
++			}
++		} catch {
++			return;
++		}
++		if (!pending || pending.target !== current) return;
++		const saved = Number(pending.y) || 0;
++		// Cached screens render at once; give lazily sized content a moment too.
++		const attempts = [0, 120, 360];
++		const timers = attempts.map((delay) =>
++			window.setTimeout(() => {
++				if (Math.abs(window.scrollY - saved) > 4) {
++					window.scrollTo({ top: saved, behavior: "instant" as ScrollBehavior });
++				}
++			}, delay),
++		);
++		return () => timers.forEach((timer) => window.clearTimeout(timer));
++	}, [current]);
++
++	return null;
++}
++
++export function ScrollMemory() {
++	return (
++		<Suspense fallback={null}>
++			<ScrollMemoryInner />
++		</Suspense>
++	);
++}
+diff --git a/components/mobile/search-overlay.tsx b/components/mobile/search-overlay.tsx
+new file mode 100644
+index 0000000..c305782
+--- /dev/null
++++ b/components/mobile/search-overlay.tsx
+@@ -0,0 +1,274 @@
++"use client";
++
++import { useRouter } from "next/navigation";
++import { ChevronLeftIcon, ClockIcon, SearchIcon, XIcon } from "lucide-react";
++import { useMemo, useRef, useState } from "react";
++import { createPortal } from "react-dom";
++
++import { runAfterOverlayClose, useOverlay } from "@/components/mobile/use-overlay";
++import { useLocale } from "@/lib/i18n";
++import type { ServiceCategory, ProviderService } from "@/services/services/types";
++
++const RECENT_KEY = "zemen.recent-searches";
++
++function readRecent(): string[] {
++	try {
++		const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
++		return Array.isArray(raw) ? raw.filter((item) => typeof item === "string").slice(0, 6) : [];
++	} catch {
++		return [];
++	}
++}
++
++function saveRecent(query: string) {
++	try {
++		const next = [query, ...readRecent().filter((item) => item.toLowerCase() !== query.toLowerCase())].slice(0, 6);
++		localStorage.setItem(RECENT_KEY, JSON.stringify(next));
++	} catch {
++		// ignore
++	}
++}
++
++export function matchesServiceQuery(service: ProviderService, query: string) {
++	const q = query.trim().toLowerCase();
++	if (!q) return true;
++	return [service.serviceName, service.categoryName, service.subCategoryName, service.providerName]
++		.filter(Boolean)
++		.some((text) => text!.toLowerCase().includes(q));
++}
++
++/**
++ * Full-screen search: recent searches, matching categories and live service
++ * suggestions from data already loaded. Enter shows all results in the
++ * Services tab (`/service/services?q=`), so the search is shareable and
++ * survives back navigation.
++ */
++export function SearchOverlay({
++	open,
++	onClose,
++	services,
++	categories,
++}: {
++	open: boolean;
++	onClose: () => void;
++	services: ProviderService[];
++	categories: ServiceCategory[];
++}) {
++	if (!open || typeof document === "undefined") return null;
++	return createPortal(
++		<SearchPanel onClose={onClose} services={services} categories={categories} />,
++		document.body,
++	);
++}
++
++function SearchPanel({
++	onClose,
++	services,
++	categories,
++}: {
++	onClose: () => void;
++	services: ProviderService[];
++	categories: ServiceCategory[];
++}) {
++	const { t } = useLocale();
++	const router = useRouter();
++	const panelRef = useRef<HTMLDivElement>(null);
++	const [query, setQuery] = useState("");
++	const [recent, setRecent] = useState<string[]>(() => readRecent());
++	useOverlay({ open: true, onClose, panelRef });
++
++	const q = query.trim();
++	const matchedCategories = useMemo(
++		() =>
++			q
++				? categories.filter((c) => c.categoryName.toLowerCase().includes(q.toLowerCase())).slice(0, 4)
++				: [],
++		[categories, q],
++	);
++	const matchedServices = useMemo(
++		() => (q ? services.filter((s) => matchesServiceQuery(s, q)).slice(0, 8) : []),
++		[services, q],
++	);
++
++	function go(href: string, remember?: string) {
++		if (remember) saveRecent(remember);
++		onClose();
++		runAfterOverlayClose(() => router.push(href));
++	}
++
++	return (
++		<div
++			ref={panelRef}
++			role="dialog"
++			aria-modal="true"
++			aria-label={t("commonSearch")}
++			tabIndex={-1}
++			className="fixed inset-0 z-[var(--z-sheet)] flex flex-col bg-white outline-none animate-[app-fade-in_var(--dur-fast)_ease-out]"
++		>
++			<form
++				role="search"
++				onSubmit={(event) => {
++					event.preventDefault();
++					if (q) go(`/service/services?q=${encodeURIComponent(q)}`, q);
++				}}
++				className="flex shrink-0 items-center gap-1 border-b border-black/[0.06] px-1.5"
++				style={{ paddingTop: "var(--safe-top)" }}
++			>
++				<button
++					type="button"
++					onClick={onClose}
++					aria-label={t("commonBack")}
++					className="pressable touch-target inline-flex items-center justify-center rounded-full"
++				>
++					<ChevronLeftIcon className="size-6" strokeWidth={2.2} />
++				</button>
++				<label className="relative my-2 flex-1">
++					<span className="sr-only">{t("homeSearchServices")}</span>
++					<SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
++					<input
++						data-autofocus
++						type="search"
++						enterKeyHint="search"
++						autoComplete="off"
++						autoCorrect="off"
++						spellCheck={false}
++						value={query}
++						onChange={(event) => setQuery(event.target.value)}
++						placeholder={t("homeSearchServices")}
++						className="h-11 w-full rounded-xl bg-black/[0.05] pr-10 pl-9 text-base outline-none placeholder:text-muted-foreground/80 focus:bg-black/[0.07] [&::-webkit-search-cancel-button]:hidden"
++					/>
++					{query ? (
++						<button
++							type="button"
++							onClick={() => setQuery("")}
++							aria-label={t("commonClear")}
++							className="absolute top-1/2 right-1 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground"
++						>
++							<XIcon className="size-4" />
++						</button>
++					) : null}
++				</label>
++			</form>
++
++			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
++				{!q ? (
++					<>
++						{recent.length > 0 ? (
++							<section>
++								<div className="flex items-center justify-between">
++									<h2 className="text-sm font-semibold">{t("searchRecent")}</h2>
++									<button
++										type="button"
++										onClick={() => {
++											try {
++												localStorage.removeItem(RECENT_KEY);
++											} catch {
++												// ignore
++											}
++											setRecent([]);
++										}}
++										className="min-h-9 px-2 text-xs font-medium text-primary"
++									>
++										{t("commonClear")}
++									</button>
++								</div>
++								<ul>
++									{recent.map((item) => (
++										<li key={item}>
++											<button
++												type="button"
++												onClick={() => go(`/service/services?q=${encodeURIComponent(item)}`, item)}
++												className="flex min-h-11 w-full items-center gap-3 text-left text-[15px]"
++											>
++												<ClockIcon className="size-4 text-muted-foreground" aria-hidden />
++												{item}
++											</button>
++										</li>
++									))}
++								</ul>
++							</section>
++						) : null}
++						<section className="mt-4">
++							<h2 className="mb-2 text-sm font-semibold">{t("homeCategories")}</h2>
++							<div className="flex flex-wrap gap-2">
++								{categories.slice(0, 12).map((category) => (
++									<button
++										key={category.id}
++										type="button"
++										onClick={() => go(`/service/services?category=${category.id}`)}
++										className="pressable min-h-9 rounded-full bg-black/[0.05] px-3.5 text-[13px] font-medium"
++									>
++										{category.categoryName}
++									</button>
++								))}
++							</div>
++						</section>
++					</>
++				) : (
++					<>
++						{matchedCategories.length > 0 ? (
++							<ul className="mb-2">
++								{matchedCategories.map((category) => (
++									<li key={category.id}>
++										<button
++											type="button"
++											onClick={() => go(`/service/services?category=${category.id}`, q)}
++											className="flex min-h-11 w-full items-center gap-3 text-left text-[15px]"
++										>
++											<SearchIcon className="size-4 text-muted-foreground" aria-hidden />
++											<span>
++												{category.categoryName}
++												<span className="ml-1.5 text-xs text-muted-foreground">{t("searchCategory")}</span>
++											</span>
++										</button>
++									</li>
++								))}
++							</ul>
++						) : null}
++						{matchedServices.length > 0 ? (
++							<ul className="divide-y divide-black/[0.05]">
++								{matchedServices.map((service) => (
++									<li key={service.id}>
++										<button
++											type="button"
++											onClick={() => go(`/service/services/${service.id}`, q)}
++											className="flex min-h-14 w-full items-center gap-3 py-2 text-left"
++										>
++											<span className="size-11 shrink-0 overflow-hidden rounded-lg bg-muted">
++												{service.serviceImage[0] ? (
++													// eslint-disable-next-line @next/next/no-img-element
++													<img
++														src={service.serviceImage[0]}
++														alt=""
++														loading="lazy"
++														decoding="async"
++														className="size-full object-cover"
++													/>
++												) : null}
++											</span>
++											<span className="min-w-0 flex-1">
++												<span className="block truncate text-[15px] font-medium">{service.serviceName}</span>
++												<span className="block truncate text-xs text-muted-foreground">
++													{[service.subCategoryName ?? service.categoryName, service.providerName]
++														.filter(Boolean)
++														.join(" · ")}
++												</span>
++											</span>
++										</button>
++									</li>
++								))}
++							</ul>
++						) : null}
++						<button
++							type="button"
++							onClick={() => go(`/service/services?q=${encodeURIComponent(q)}`, q)}
++							className="pressable mt-3 flex min-h-11 w-full items-center justify-center rounded-xl bg-primary/10 text-sm font-semibold text-primary"
++						>
++							{t("searchSeeAllResults", { query: q })}
++						</button>
++					</>
++				)}
++			</div>
++		</div>
++	);
++}
+diff --git a/components/mobile/toast.tsx b/components/mobile/toast.tsx
+new file mode 100644
+index 0000000..ca1def5
+--- /dev/null
++++ b/components/mobile/toast.tsx
+@@ -0,0 +1,115 @@
++"use client";
++
++import { CheckCircle2Icon, InfoIcon, TriangleAlertIcon } from "lucide-react";
++import { useEffect, useSyncExternalStore } from "react";
++import { createPortal } from "react-dom";
++
++import { cn } from "@/lib/utils";
++
++/**
++ * Minimal toast queue: `toast("Saved")` from anywhere on the client.
++ * One `<Toaster />` is mounted by AppProviders. Announced to screen readers.
++ */
++type Tone = "default" | "success" | "error";
++type ToastItem = {
++	id: number;
++	message: string;
++	tone: Tone;
++	action?: { label: string; onClick: () => void };
++	duration: number;
++};
++
++let items: ToastItem[] = [];
++let nextId = 1;
++const listeners = new Set<() => void>();
++
++function emit() {
++	for (const listener of listeners) listener();
++}
++
++export function toast(
++	message: string,
++	options: { tone?: Tone; action?: ToastItem["action"]; duration?: number } = {},
++) {
++	const item: ToastItem = {
++		id: nextId++,
++		message,
++		tone: options.tone ?? "default",
++		action: options.action,
++		duration: options.duration ?? (options.action ? 8000 : 3500),
++	};
++	items = [...items.slice(-2), item];
++	emit();
++	return item.id;
++}
++
++export function dismissToast(id: number) {
++	items = items.filter((item) => item.id !== id);
++	emit();
++}
++
++function subscribe(listener: () => void) {
++	listeners.add(listener);
++	return () => listeners.delete(listener);
++}
++
++const EMPTY: ToastItem[] = [];
++const noopSubscribe = () => () => {};
++
++export function Toaster() {
++	const list = useSyncExternalStore(subscribe, () => items, () => EMPTY);
++	const mounted = useSyncExternalStore(
++		noopSubscribe,
++		() => true,
++		() => false,
++	);
++	if (!mounted) return null;
++	return createPortal(
++		<div
++			aria-live="polite"
++			role="status"
++			className="pointer-events-none fixed inset-x-0 z-[var(--z-toast)] flex flex-col items-center gap-2 px-4"
++			style={{ bottom: "calc(var(--app-nav-h) + var(--safe-bottom) + 0.75rem)" }}
++		>
++			{list.map((item) => (
++				<ToastCard key={item.id} item={item} />
++			))}
++		</div>,
++		document.body,
++	);
++}
++
++function ToastCard({ item }: { item: ToastItem }) {
++	useEffect(() => {
++		const timer = window.setTimeout(() => dismissToast(item.id), item.duration);
++		return () => window.clearTimeout(timer);
++	}, [item.id, item.duration]);
++
++	const Icon = item.tone === "success" ? CheckCircle2Icon : item.tone === "error" ? TriangleAlertIcon : InfoIcon;
++	return (
++		<div
++			className={cn(
++				"pointer-events-auto flex w-full max-w-sm animate-[app-toast-in_var(--dur-base)_var(--ease-out)] items-center gap-3 rounded-2xl px-4 py-3 text-sm text-white shadow-lg",
++				item.tone === "error" ? "bg-[#7f1d1d]" : "bg-[#1b2a17]",
++			)}
++		>
++			<Icon
++				aria-hidden
++				className={cn("size-5 shrink-0", item.tone === "success" ? "text-[#9be07c]" : "text-white/80")}
++			/>
++			<p className="min-w-0 flex-1 leading-snug">{item.message}</p>
++			{item.action ? (
++				<button
++					type="button"
++					onClick={() => {
++						dismissToast(item.id);
++						item.action?.onClick();
++					}}
++					className="pressable -my-1 min-h-9 shrink-0 rounded-lg px-2 text-sm font-semibold text-[#9be07c]"
++				>
++					{item.action.label}
++				</button>
++			) : null}
++		</div>
++	);
++}
+diff --git a/components/mobile/use-overlay.ts b/components/mobile/use-overlay.ts
+new file mode 100644
+index 0000000..86f81bc
+--- /dev/null
++++ b/components/mobile/use-overlay.ts
+@@ -0,0 +1,96 @@
++"use client";
++
++import { useEffect, useId, useRef } from "react";
++
++/**
++ * Shared behavior for sheets and full-screen overlays while `open`:
++ * - the browser / Android back button closes the overlay instead of leaving
++ *   the page (a history entry without a URL; Next.js keeps its router state);
++ * - Escape closes it;
++ * - the page behind stops scrolling;
++ * - focus moves into the overlay and returns to the opener afterwards.
++ */
++let openCount = 0;
++
++export function useOverlay({
++	open,
++	onClose,
++	panelRef,
++}: {
++	open: boolean;
++	onClose: () => void;
++	panelRef: React.RefObject<HTMLElement | null>;
++}) {
++	const id = useId();
++	const closeRef = useRef(onClose);
++	useEffect(() => {
++		closeRef.current = onClose;
++	}, [onClose]);
++
++	useEffect(() => {
++		if (!open) return;
++		const opener = document.activeElement as HTMLElement | null;
++		const marker = `overlay:${id}`;
++		let poppedByUs = false;
++
++		window.history.pushState({ zemenOverlay: marker }, "");
++		const onPop = () => {
++			if ((window.history.state as { zemenOverlay?: string } | null)?.zemenOverlay === marker) return;
++			poppedByUs = true;
++			closeRef.current();
++		};
++		const onKey = (event: KeyboardEvent) => {
++			if (event.key === "Escape") {
++				event.stopPropagation();
++				closeRef.current();
++			}
++		};
++		window.addEventListener("popstate", onPop);
++		document.addEventListener("keydown", onKey);
++
++		openCount += 1;
++		const root = document.documentElement;
++		const previousOverflow = root.style.overflow;
++		root.style.overflow = "hidden";
++
++		const focusTimer = window.setTimeout(() => {
++			const panel = panelRef.current;
++			if (!panel) return;
++			const target = panel.querySelector<HTMLElement>("[data-autofocus]") ?? panel;
++			target.focus({ preventScroll: true });
++		}, 30);
++
++		return () => {
++			window.clearTimeout(focusTimer);
++			window.removeEventListener("popstate", onPop);
++			document.removeEventListener("keydown", onKey);
++			openCount -= 1;
++			if (openCount <= 0) {
++				openCount = 0;
++				root.style.overflow = previousOverflow;
++			}
++			// Closed from the UI: drop the history entry we added.
++			if (!poppedByUs && (window.history.state as { zemenOverlay?: string } | null)?.zemenOverlay === marker) {
++				window.history.back();
++			}
++			opener?.focus?.({ preventScroll: true });
++		};
++	}, [open, id, panelRef]);
++}
++
++/**
++ * Run `fn` once an overlay that is closing has removed its history entry.
++ * Use it for "close the sheet, then navigate": navigating first would be
++ * undone by the overlay's own history.back().
++ */
++export function runAfterOverlayClose(fn: () => void) {
++	let done = false;
++	const run = () => {
++		if (done) return;
++		done = true;
++		window.removeEventListener("popstate", run);
++		fn();
++	};
++	window.addEventListener("popstate", run);
++	window.setTimeout(run, 350);
++}
+diff --git a/components/providers/app-providers.tsx b/components/providers/app-providers.tsx
+index badde64..d4036ea 100644
+--- a/components/providers/app-providers.tsx
++++ b/components/providers/app-providers.tsx
+@@ -3,6 +3,7 @@
+ import type { ReactNode } from "react";
+ 
+ import { AppGate } from "@/components/app/app-gate";
++import { Toaster } from "@/components/mobile/toast";
+ import { LocaleProvider } from "@/lib/i18n";
+ import { ThemeProvider } from "@/components/providers/theme-provider";
+ import { WebPushSync } from "@/components/push/web-push-sync";
+@@ -16,6 +17,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
+ 					<RecurringCycleScan />
+ 					<WebPushSync />
+ 					{children}
++					<Toaster />
+ 				</AppGate>
+ 			</LocaleProvider>
+ 		</ThemeProvider>
+diff --git a/components/service/service-app-layout.tsx b/components/service/service-app-layout.tsx
+index c4941ad..6d8500d 100644
+--- a/components/service/service-app-layout.tsx
++++ b/components/service/service-app-layout.tsx
+@@ -6,6 +6,8 @@ import { usePathname, useRouter } from "next/navigation";
+ import { useEffect } from "react";
+ 
+ import appIcon from "@/assets/images/app_icon.png";
++import { BottomTabBar, isServiceTabActive } from "@/components/mobile/bottom-tab-bar";
++import { ScrollMemory } from "@/components/mobile/scroll-memory";
+ import { ServiceLoading } from "@/components/service/service-loading";
+ import { BRAND_NAME } from "@/lib/brand";
+ import {
+@@ -14,31 +16,27 @@ import {
+ 	loginPathForGuest,
+ } from "@/lib/guest";
+ import { useLocale } from "@/lib/i18n";
+-import { useServiceTabNavItems } from "@/lib/i18n/nav";
++import { useServiceTabNavItems, type ServiceTabItem } from "@/lib/i18n/nav";
++import { useUnreadCounts } from "@/lib/use-unread-counts";
+ import { cn } from "@/lib/utils";
+ import { selectAuthSessionPending } from "@/store/authSlice";
+ import { useAppSelector } from "@/store/hooks";
+ import { useAuth } from "@/store/useAuth";
+ 
+-function isHomePath(pathname: string | null) {
+-	return pathname === "/" || pathname === "/service";
+-}
+-
+-function isTabActive(pathname: string | null, href: string) {
+-	if (href === "/") return isHomePath(pathname);
+-	return Boolean(pathname?.startsWith(href));
+-}
+-
+-function showBottomNav(
+-	pathname: string | null,
+-	tabs: ReturnType<typeof useServiceTabNavItems>,
+-) {
++/**
++ * The tab bar shows on top-level screens only. Focused screens (service
++ * details with a booking bar, checkout, a conversation, forms) hide it.
++ */
++function showBottomNav(pathname: string | null, tabs: ServiceTabItem[]) {
+ 	if (!pathname) return false;
+-	return tabs.some((tab) =>
+-		tab.href === "/" ? isHomePath(pathname) : pathname === tab.href,
++	return tabs.some(
++		(tab) => pathname === tab.href || tab.match.includes(pathname),
+ 	);
+ }
+ 
++/** Guests are sent to sign in for tabs that need an account. */
++const GUEST_LOGIN_TABS = new Set(["bookings", "messages"]);
++
+ export function ServiceAppLayout({
+ 	children,
+ }: {
+@@ -53,6 +51,12 @@ export function ServiceAppLayout({
+ 	const tabNav = useServiceTabNavItems(guest);
+ 	const bottomVisible = showBottomNav(pathname, tabNav);
+ 	const guestOk = guest && isGuestAllowedPath(pathname);
++	const unread = useUnreadCounts(
++		user?.mode === "service" ? user.id : null,
++		user?.mode === "service" ? user.customer?.id : null,
++	);
++	const hrefFor = (item: ServiceTabItem) =>
++		guest && GUEST_LOGIN_TABS.has(item.key) ? loginPathForGuest(item.href) : item.href;
+ 
+ 	useEffect(() => {
+ 		if (sessionPending) return;
+@@ -78,7 +82,7 @@ export function ServiceAppLayout({
+ 	}
+ 
+ 	return (
+-		<div className="min-h-svh bg-[#f6faf4]">
++		<div className="min-h-app bg-app-bg">
+ 			<header className="sticky top-0 z-30 hidden border-b border-border/60 bg-white/90 backdrop-blur-md md:block">
+ 				<div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3">
+ 					<Link href="/" className="flex items-center gap-2.5">
+@@ -100,12 +104,13 @@ export function ServiceAppLayout({
+ 					</Link>
+ 					<nav className="flex items-center gap-1">
+ 						{tabNav.map((item) => {
+-							const active = isTabActive(pathname, item.href);
++							const active = isServiceTabActive(pathname, item);
+ 							const Icon = item.icon;
+ 							return (
+ 								<Link
+-									key={item.href}
+-									href={item.href}
++									key={item.key}
++									href={hrefFor(item)}
++									aria-current={active ? "page" : undefined}
+ 									className={cn(
+ 										"inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+ 										active
+@@ -115,6 +120,11 @@ export function ServiceAppLayout({
+ 								>
+ 									<Icon className="size-4" />
+ 									{item.label}
++									{item.key === "messages" && unread.messages > 0 ? (
++										<span className="rounded-full bg-[#d93025] px-1.5 text-[10px] font-semibold text-white">
++											{unread.messages > 99 ? "99+" : unread.messages}
++										</span>
++									) : null}
+ 								</Link>
+ 							);
+ 						})}
+@@ -131,61 +141,21 @@ export function ServiceAppLayout({
+ 			<main
+ 				className={cn(
+ 					"mx-auto w-full max-w-6xl",
+-					bottomVisible
+-						? "pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-8"
+-						: "pb-8",
++					bottomVisible ? "pb-app-nav md:pb-8" : "pb-8",
+ 				)}
+ 			>
+ 				{children}
+ 			</main>
+ 
+ 			{bottomVisible ? (
+-				<nav
+-					className="fixed inset-x-0 bottom-0 z-40 border-t border-border/50 bg-[#f6faf4] md:hidden"
+-					style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+-				>
+-					<div className="flex items-stretch">
+-						{tabNav.map((item) => {
+-							const active = isTabActive(pathname, item.href);
+-							const Icon = item.icon;
+-							return (
+-								<Link
+-									key={item.href}
+-									href={item.href}
+-									className="flex flex-1 flex-col items-center gap-1 py-1.5"
+-								>
+-									<span
+-										className={cn(
+-											"flex h-7 items-center justify-center rounded-full transition-all duration-200",
+-											active
+-												? "w-[60px] bg-primary text-primary-foreground"
+-												: "w-7 text-[#9CA3AF]",
+-										)}
+-									>
+-										<Icon
+-											className={cn(
+-												"transition-all",
+-												active ? "size-[17px]" : "size-[20px]",
+-											)}
+-											strokeWidth={active ? 2.25 : 1.75}
+-										/>
+-									</span>
+-									<span
+-										className={cn(
+-											"text-[12px] leading-none transition-colors",
+-											active
+-												? "font-semibold text-primary"
+-												: "font-normal text-[#9CA3AF]",
+-										)}
+-									>
+-										{item.label}
+-									</span>
+-								</Link>
+-							);
+-						})}
+-					</div>
+-				</nav>
++				<BottomTabBar
++					items={tabNav}
++					pathname={pathname}
++					hrefFor={hrefFor}
++					badges={{ messages: unread.messages }}
++				/>
+ 			) : null}
++			<ScrollMemory />
+ 		</div>
+ 	);
+ }
+diff --git a/components/service/service-home-page.tsx b/components/service/service-home-page.tsx
+index fc59528..f02c4a4 100644
+--- a/components/service/service-home-page.tsx
++++ b/components/service/service-home-page.tsx
+@@ -2,227 +2,315 @@
+ 
+ import Image from "next/image";
+ import Link from "next/link";
+-import { useRouter } from "next/navigation";
+-import {
+-	useEffect,
+-	useMemo,
+-	useRef,
+-	useState,
+-	useTransition,
+-} from "react";
++import { useEffect, useMemo, useRef, useState } from "react";
+ import {
+ 	BellIcon,
++	ChevronDownIcon,
++	ChevronRightIcon,
++	ClipboardListIcon,
+ 	GlobeIcon,
+-	HeartIcon,
++	LayoutGridIcon,
+ 	MapPinIcon,
+-	MessagesSquareIcon,
+ 	SearchIcon,
++	StarIcon,
+ } from "lucide-react";
+ 
+ import appIcon from "@/assets/images/optimized/app_icon_sm.png";
++import {
++	SectionHeader,
++	SegmentedControl,
++	ServiceCardSkeleton,
++	ServiceGridSkeleton,
++	Skeleton,
++	SwipeRow,
++} from "@/components/mobile/primitives";
++import { PullToRefresh } from "@/components/mobile/pull-to-refresh";
++import { SearchOverlay } from "@/components/mobile/search-overlay";
+ import { ServiceCard } from "@/components/provider/service-card";
+ import { BannerCarousel } from "@/components/service/banner-carousel";
+-import { ServiceLoading } from "@/components/service/service-loading";
++import { CustomerBookingGridCard } from "@/components/service/customer-booking-grid-card";
+ import { AppLoading } from "@/components/ui/app-loading";
+-import { Input } from "@/components/ui/input";
+ import { UserAvatar } from "@/components/ui/user-avatar";
+ import { BRAND_NAME } from "@/lib/brand";
+-import { useGuestBrowse } from "@/lib/use-guest-browse";
++import { BOOKING_STATUS, isUpcomingBooking } from "@/lib/booking-status";
+ import { useLocale } from "@/lib/i18n";
++import { useUnreadCounts } from "@/lib/use-unread-counts";
++import { useGuestBrowse } from "@/lib/use-guest-browse";
+ import { cn } from "@/lib/utils";
++import type { Booking } from "@/services/bookings/types";
++import type { ProviderService } from "@/services/services/types";
+ import { useAuth } from "@/store/useAuth";
+-import { useCachedHomeFeed } from "@/store/useCustomerCache";
++import { useCachedAddresses, useCachedBookings, useCachedHomeFeed } from "@/store/useCustomerCache";
+ 
+ const PAGE_SIZE = 12;
++const VISIBLE_KEY = "zemen.home-visible";
++const ROW_LIMIT = 10;
++
++const ACTIVE_BOOKING_STATUSES = new Set<string>([
++	BOOKING_STATUS.accepted,
++	BOOKING_STATUS.onTheWay,
++	BOOKING_STATUS.inProgress,
++	BOOKING_STATUS.pendingExtraPayment,
++	BOOKING_STATUS.pendingApproval,
++]);
++
++function reviewCount(service: ProviderService) {
++	return Number(service.reviewCount ?? 0) || 0;
++}
++
++function averageRating(reviewSum: number, count: number) {
++	return count > 0 ? reviewSum / count : null;
++}
++
++type TopProvider = {
++	id: string;
++	name: string;
++	image: string | null;
++	services: number;
++	reviews: number;
++	rating: number | null;
++	sampleServiceId: string;
++};
++
++/** Providers ranked by the reviews on their visible listings (real data only). */
++function topProviders(services: ProviderService[]): TopProvider[] {
++	const byProvider = new Map<string, TopProvider & { reviewSum: number }>();
++	for (const service of services) {
++		if (!service.providerId || !service.providerName) continue;
++		const entry = byProvider.get(service.providerId) ?? {
++			id: service.providerId,
++			name: service.providerName,
++			image: service.providerImage,
++			services: 0,
++			reviews: 0,
++			reviewSum: 0,
++			rating: null,
++			sampleServiceId: service.id,
++		};
++		entry.services += 1;
++		entry.reviews += reviewCount(service);
++		entry.reviewSum += Number(service.reviewSum ?? 0) || 0;
++		byProvider.set(service.providerId, entry);
++	}
++	return [...byProvider.values()]
++		.map(({ reviewSum, ...entry }) => ({ ...entry, rating: averageRating(reviewSum, entry.reviews) }))
++		.filter((entry) => entry.reviews > 0)
++		.sort((a, b) => b.reviews - a.reviews || (b.rating ?? 0) - (a.rating ?? 0))
++		.slice(0, ROW_LIMIT);
++}
++
++function readVisible(): number {
++	if (typeof window === "undefined") return PAGE_SIZE;
++	try {
++		return Math.max(PAGE_SIZE, Number(sessionStorage.getItem(VISIBLE_KEY)) || PAGE_SIZE);
++	} catch {
++		return PAGE_SIZE;
++	}
++}
+ 
+ export function ServiceHomePage() {
+ 	const { t } = useLocale();
+-	const router = useRouter();
+ 	const { user } = useAuth();
+ 	const { isGuest } = useGuestBrowse();
+-	const [pending, startTransition] = useTransition();
+-	const [query, setQuery] = useState("");
++	const [searchOpen, setSearchOpen] = useState(false);
+ 	const [sortMode, setSortMode] = useState<"popular" | "nearby">("popular");
+-	const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
++	// Restored after back navigation so the scroll position still has its content.
++	// (This screen only renders on the client, after the auth check.)
++	const [visibleCount, setVisibleCount] = useState(readVisible);
+ 	const [loadingMore, setLoadingMore] = useState(false);
+ 	const loadingMoreRef = useRef(false);
+ 	const sentinelRef = useRef<HTMLDivElement>(null);
+-	const {
+-		data,
+-		loading,
+-		error,
+-	} = useCachedHomeFeed();
+-
+-	const categories = data.categories;
+-	const banners = data.banners;
+-	const featured = data.featured;
+-	const services = data.services;
+-
+-	const filtered = useMemo(() => {
+-		const q = query.trim().toLowerCase();
+-		let list = services;
+-		if (q) {
+-			list = services.filter(
+-				(s) =>
+-					s.serviceName?.toLowerCase().includes(q) ||
+-					s.categoryName?.toLowerCase().includes(q) ||
+-					s.subCategoryName?.toLowerCase().includes(q),
+-			);
++	const { data, loading, error, refresh } = useCachedHomeFeed();
++
++	const signedIn = Boolean(user) && user?.mode === "service";
++	const customerId = signedIn ? (user?.customer?.id ?? "") : "";
++	const bookingsView = useCachedBookings(customerId);
++	const addressesView = useCachedAddresses({ customerId, authUserId: user?.id });
++	const unread = useUnreadCounts(signedIn ? user?.id : null, customerId || null);
++
++	const { categories, banners, featured, services } = data;
++
++	useEffect(() => {
++		try {
++			sessionStorage.setItem(VISIBLE_KEY, String(visibleCount));
++		} catch {
++			// ignore
+ 		}
++	}, [visibleCount]);
++
++	const sorted = useMemo(() => {
+ 		if (sortMode === "nearby") {
+-			const withCoords = [...list].sort((a, b) => {
+-				const da =
+-					a.latitude != null && a.longitude != null ? 0 : 1;
+-				const db =
+-					b.latitude != null && b.longitude != null ? 0 : 1;
++			return [...services].sort((a, b) => {
++				const da = a.latitude != null && a.longitude != null ? 0 : 1;
++				const db = b.latitude != null && b.longitude != null ? 0 : 1;
+ 				if (da !== db) return da - db;
+ 				return (a.serviceName ?? "").localeCompare(b.serviceName ?? "");
+ 			});
+-			return withCoords;
+ 		}
+-		return [...list].sort((a, b) => {
+-			const ra = Number(a.reviewCount ?? 0) || 0;
+-			const rb = Number(b.reviewCount ?? 0) || 0;
+-			return rb - ra;
+-		});
+-	}, [services, query, sortMode]);
++		return [...services].sort((a, b) => reviewCount(b) - reviewCount(a));
++	}, [services, sortMode]);
+ 
+-	useEffect(() => {
+-		setVisibleCount(PAGE_SIZE);
+-		loadingMoreRef.current = false;
+-		setLoadingMore(false);
+-	}, [query, sortMode, services]);
++	const popular = useMemo(
++		() =>
++			[...services]
++				.filter((s) => reviewCount(s) > 0)
++				.sort((a, b) => reviewCount(b) - reviewCount(a))
++				.slice(0, ROW_LIMIT),
++		[services],
++	);
++
++	const bookings = useMemo(() => bookingsView.data ?? [], [bookingsView.data]);
++	const upcoming = useMemo(
++		() =>
++			bookings
++				.filter(
++					(b: Booking) =>
++						ACTIVE_BOOKING_STATUSES.has(b.status ?? "") ||
++						isUpcomingBooking({ status: b.status, bookingDate: b.bookingDate, startTime: b.startTime }),
++				)
++				.slice(0, 6),
++		[bookings],
++	);
++
++	// Recommended: other listings in the categories this customer has booked before.
++	const recommended = useMemo(() => {
++		if (!bookings.length) return [];
++		const bookedIds = new Set(bookings.map((b) => b.service?.id).filter(Boolean));
++		const bookedCategories = new Set(
++			bookings
++				.flatMap((b) => [b.service?.categoryName, b.service?.subCategoryName])
++				.filter((name): name is string => Boolean(name))
++				.map((name) => name.toLowerCase()),
++		);
++		if (!bookedCategories.size) return [];
++		return services
++			.filter(
++				(s) =>
++					!bookedIds.has(s.id) &&
++					[s.categoryName, s.subCategoryName].some((name) => name && bookedCategories.has(name.toLowerCase())),
++			)
++			.sort((a, b) => reviewCount(b) - reviewCount(a))
++			.slice(0, ROW_LIMIT);
++	}, [bookings, services]);
++
++	const providers = useMemo(() => topProviders(services), [services]);
+ 
+-	const visible = filtered.slice(0, visibleCount);
+-	const hasMore = visibleCount < filtered.length;
++	const addresses = addressesView.data ?? [];
++	const defaultAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
++	const locationLabel = defaultAddress
++		? defaultAddress.label || defaultAddress.full
++		: signedIn
++			? t("homeLocationAdd")
++			: t("homeLocationAddisAbaba");
++
++	const visible = sorted.slice(0, visibleCount);
++	const hasMore = visibleCount < sorted.length;
+ 
+ 	useEffect(() => {
+ 		const el = sentinelRef.current;
+ 		if (!el || !hasMore) return;
+-
+ 		let cancelled = false;
+ 		const obs = new IntersectionObserver(
+ 			(entries) => {
+-				if (!entries[0]?.isIntersecting || cancelled || loadingMoreRef.current) {
+-					return;
+-				}
++				if (!entries[0]?.isIntersecting || cancelled || loadingMoreRef.current) return;
+ 				loadingMoreRef.current = true;
+ 				setLoadingMore(true);
+ 				// Yield so the footer spinner paints before mounting the next batch.
+ 				requestAnimationFrame(() => {
+ 					window.setTimeout(() => {
+ 						if (cancelled) return;
+-						setVisibleCount((c) => Math.min(c + PAGE_SIZE, filtered.length));
++						setVisibleCount((c) => Math.min(c + PAGE_SIZE, sorted.length));
+ 						loadingMoreRef.current = false;
+ 						setLoadingMore(false);
+-					}, 120);
++					}, 80);
+ 				});
+ 			},
+-			{ rootMargin: "320px 0px" },
++			{ rootMargin: "480px 0px" },
+ 		);
+ 		obs.observe(el);
+ 		return () => {
+ 			cancelled = true;
+ 			obs.disconnect();
+ 		};
+-	}, [hasMore, visibleCount, filtered.length]);
++	}, [hasMore, visibleCount, sorted.length]);
+ 
+ 	const isGuestBrowse = !user && isGuest;
+-	const greeting =
+-		user?.customer?.fullName?.split(" ")[0] ||
+-		user?.name ||
+-		t("homeGuest");
++	const greeting = user?.customer?.fullName?.split(" ")[0] || user?.name || t("homeGuest");
++
++	async function onRefresh() {
++		await Promise.all([refresh(), signedIn ? bookingsView.refresh() : null]);
++	}
+ 
+ 	return (
+-		<div className="min-h-svh md:min-h-0">
+-			<header className="relative overflow-hidden bg-primary text-primary-foreground md:hidden">
+-				<div
+-					className="pointer-events-none absolute inset-0 opacity-30"
+-					style={{
+-						background:
+-							"radial-gradient(ellipse 80% 60% at 20% 0%, rgba(255,255,255,0.35), transparent 55%), radial-gradient(ellipse 60% 50% at 100% 100%, rgba(0,0,0,0.15), transparent 50%)",
+-					}}
+-				/>
+-				<div className="relative px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-4">
+-					<div className="flex items-start justify-between gap-3">
+-						<div className="min-w-0 flex-1">
+-							<div className="flex items-center gap-2">
+-								<span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-white p-1 shadow-sm">
+-									<Image
+-										src={appIcon}
+-										alt=""
+-										width={24}
+-										height={24}
+-										className="size-6 object-contain"
+-									/>
+-								</span>
+-								<p className="text-lg font-semibold tracking-tight">
+-									{BRAND_NAME}
+-								</p>
+-							</div>
+-							{!isGuestBrowse ? (
+-								<>
+-									<p className="mt-2 text-sm text-primary-foreground/85">
+-										{t("welcomeBack", { name: greeting })}
+-									</p>
+-									<p className="mt-0.5 flex items-center gap-1 text-xs text-primary-foreground/70">
+-										<MapPinIcon className="size-3.5 shrink-0" />
+-										<span className="truncate">{t("homeFindNearby")}</span>
+-									</p>
+-								</>
+-							) : null}
++		<div className="min-h-app md:min-h-0">
++			{/* Phone header: location, notifications, search. */}
++			<header
++				className="sticky top-0 z-[var(--z-header)] bg-white/95 backdrop-blur-md supports-[backdrop-filter]:bg-white/85 md:hidden"
++				style={{ paddingTop: "var(--safe-top)" }}
++			>
++				<div className="flex h-[var(--app-header-h)] items-center gap-2 pr-1.5 pl-4">
++					<Image src={appIcon} alt="" width={28} height={28} priority className="size-7 shrink-0 rounded-lg" />
++					{signedIn ? (
++						<Link
++							href="/service/addresses"
++							className="pressable flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-lg"
++						>
++							<span className="text-[11px] leading-tight text-muted-foreground">{t("homeLocationLabel")}</span>
++							<span className="flex min-w-0 items-center gap-1 text-sm leading-tight font-semibold">
++								<MapPinIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
++								<span className="truncate">{locationLabel}</span>
++								<ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
++							</span>
++						</Link>
++					) : (
++						<div className="flex min-w-0 flex-1 flex-col justify-center">
++							<span className="text-[15px] leading-tight font-semibold tracking-tight">{BRAND_NAME}</span>
++							<span className="flex items-center gap-1 text-xs leading-tight text-muted-foreground">
++								<MapPinIcon className="size-3 shrink-0" aria-hidden />
++								{t("homeLocationAddisAbaba")}
++							</span>
+ 						</div>
+-						<div className="flex shrink-0 items-center gap-1">
+-							<Link
+-								href="/home"
+-								className="rounded-full p-2 hover:bg-white/10"
+-								aria-label={t("navWebsite")}
+-							>
+-								<GlobeIcon className="size-5" />
+-							</Link>
+-							{!isGuestBrowse ? (
+-								<>
+-									<Link
+-										href="/service/favorites"
+-										className="rounded-full p-2 hover:bg-white/10"
+-										aria-label={t("favoritesTitle")}
+-									>
+-										<HeartIcon className="size-5" />
+-									</Link>
+-									<Link
+-										href="/service/inbox"
+-										className="rounded-full p-2 hover:bg-white/10"
+-										aria-label={t("inboxTitle")}
+-									>
+-										<MessagesSquareIcon className="size-5" />
+-									</Link>
+-									<Link
+-										href="/service/notifications"
+-										className="rounded-full p-2 hover:bg-white/10"
+-										aria-label={t("notificationsTitle")}
+-									>
+-										<BellIcon className="size-5" />
+-									</Link>
+-								</>
++					)}
++					{signedIn ? (
++						<Link
++							href="/service/notifications"
++							aria-label={
++								unread.notifications
++									? `${t("notificationsTitle")}, ${t("unreadBadge", { count: unread.notifications })}`
++									: t("notificationsTitle")
++							}
++							className="pressable touch-target relative inline-flex items-center justify-center rounded-full hover:bg-black/5"
++						>
++							<BellIcon className="size-[22px]" strokeWidth={1.9} />
++							{unread.notifications > 0 ? (
++								<span className="absolute top-2 right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#d93025] px-1 text-[10px] font-semibold text-white ring-2 ring-white">
++									{unread.notifications > 9 ? "9+" : unread.notifications}
++								</span>
+ 							) : null}
+-						</div>
+-					</div>
+-
+-					<div className="relative mt-3">
+-						<SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+-						<Input
+-							value={query}
+-							onChange={(e) => {
+-								const v = e.target.value;
+-								startTransition(() => setQuery(v));
+-							}}
+-							placeholder={t("homeSearchServices")}
+-							className="h-10 rounded-lg border-0 bg-white pl-9 text-[13px] text-foreground shadow-sm placeholder:text-muted-foreground/70"
+-						/>
+-					</div>
++						</Link>
++					) : (
++						<Link
++							href="/home"
++							aria-label={t("navWebsite")}
++							className="pressable touch-target inline-flex items-center justify-center rounded-full hover:bg-black/5"
++						>
++							<GlobeIcon className="size-[22px]" strokeWidth={1.9} />
++						</Link>
++					)}
++				</div>
++				<div className="px-4 pb-3">
++					<button
++						type="button"
++						onClick={() => setSearchOpen(true)}
++						className="flex h-11 w-full items-center gap-2.5 rounded-xl bg-black/[0.05] px-3.5 text-left text-[15px] text-muted-foreground active:bg-black/[0.08]"
++					>
++						<SearchIcon className="size-[18px]" aria-hidden />
++						{t("homeSearchServices")}
++					</button>
+ 				</div>
+ 			</header>
+ 
++			{/* Desktop header (unchanged layout). */}
+ 			<div className="hidden px-6 pt-8 md:block">
+ 				<div className="flex items-center justify-between gap-4">
+ 					<div>
+@@ -231,263 +319,298 @@ export function ServiceHomePage() {
+ 						) : (
+ 							<>
+ 								<p className="admin-eyebrow">{t("customer")}</p>
+-								<h1 className="admin-page-title mt-1">
+-									{t("welcomeBack", { name: greeting })}
+-								</h1>
+-								<p className="mt-1 text-sm text-muted-foreground">
+-									{t("homeSubtitle")}
+-								</p>
++								<h1 className="admin-page-title mt-1">{t("welcomeBack", { name: greeting })}</h1>
++								<p className="mt-1 text-sm text-muted-foreground">{t("homeSubtitle")}</p>
+ 							</>
+ 						)}
+ 					</div>
+ 					{!isGuestBrowse ? (
+ 						<div className="flex items-center gap-2">
+-							<Link
+-								href="/service/favorites"
+-								className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+-							>
++							<Link href="/service/favorites" className="rounded-lg border border-border bg-white px-3 py-2 text-sm">
+ 								{t("favoritesTitle")}
+ 							</Link>
+-							<Link
+-								href="/service/inbox"
+-								className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+-							>
++							<Link href="/service/inbox" className="rounded-lg border border-border bg-white px-3 py-2 text-sm">
+ 								{t("inboxTitle")}
+ 							</Link>
+-							<UserAvatar
+-								src={user?.customer?.profileImage}
+-								name={user?.name}
+-								size="md"
+-							/>
++							<UserAvatar src={user?.customer?.profileImage} name={user?.name} size="md" />
+ 						</div>
+ 					) : (
+-						<Link
+-							href="/home"
+-							className="rounded-lg border border-border bg-white px-3 py-2 text-sm"
+-						>
++						<Link href="/home" className="rounded-lg border border-border bg-white px-3 py-2 text-sm">
+ 							{t("navWebsite")}
+ 						</Link>
+ 					)}
+ 				</div>
+-				<div className="relative mt-4 max-w-md">
+-					<SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+-					<Input
+-						value={query}
+-						onChange={(e) => setQuery(e.target.value)}
+-						placeholder={t("homeSearchServices")}
+-						className="h-10 rounded-lg bg-white pl-9"
+-					/>
+-				</div>
++				<button
++					type="button"
++					onClick={() => setSearchOpen(true)}
++					className="mt-4 flex h-10 w-full max-w-md items-center gap-2 rounded-lg border border-input bg-white px-3 text-left text-sm text-muted-foreground"
++				>
++					<SearchIcon className="size-4" aria-hidden />
++					{t("homeSearchServices")}
++				</button>
+ 			</div>
+ 
+-			<div className="px-4 pt-4 md:px-6">
+-				{error ? (
+-					<p className="mb-3 text-sm text-destructive">{error}</p>
+-				) : null}
+-
+-				{loading ? (
+-					<ServiceLoading />
+-				) : (
+-					<div className={cn("space-y-6", pending && "opacity-90")}>
+-						<section>
+-							<div className="mb-3 flex items-center justify-between">
+-								<h2 className="text-base font-semibold tracking-tight">
+-									{t("homeCategories")}
+-								</h2>
+-								<button
+-									type="button"
+-									onClick={() => router.push("/service/categories")}
+-									className="text-xs font-medium text-primary"
+-								>
+-									{t("homeSeeAll")}
+-								</button>
+-							</div>
+-							<div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 scrollbar-none">
+-								{categories.slice(0, 12).map((cat) => (
+-									<button
+-										key={cat.id}
+-										type="button"
+-										onClick={() =>
+-											router.push(`/service/services?category=${cat.id}`)
+-										}
+-										className="flex w-[72px] shrink-0 flex-col items-center gap-1.5"
+-									>
+-										<span className="flex size-14 items-center justify-center overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+-											{cat.image ? (
+-												// eslint-disable-next-line @next/next/no-img-element
+-												<img
+-													src={cat.image}
+-													alt=""
+-													className="size-full object-cover"
+-												/>
+-											) : (
+-												<span className="text-lg font-semibold text-primary">
+-													{(cat.categoryName || "?").charAt(0)}
+-												</span>
+-											)}
+-										</span>
+-										<span className="line-clamp-2 text-center text-[11px] leading-tight text-foreground">
+-											{cat.categoryName}
+-										</span>
+-									</button>
+-								))}
+-							</div>
+-						</section>
+-
+-						{banners.length > 0 ? (
+-							<BannerCarousel banners={banners} />
+-						) : null}
++			<SearchOverlay
++				open={searchOpen}
++				onClose={() => setSearchOpen(false)}
++				services={services}
++				categories={categories}
++			/>
+ 
+-						<section>
++			<PullToRefresh onRefresh={onRefresh} label={t("commonLoading")}>
++				<div className="space-y-6 px-4 pt-3 md:px-6 md:pt-5">
++					{error && !services.length ? (
++						<div className="rounded-xl bg-white px-4 py-6 text-center ring-1 ring-black/5">
++							<p className="text-sm text-destructive">{error}</p>
+ 							<button
+ 								type="button"
+-								onClick={() => router.push("/service/requests/new")}
+-								className="flex w-full items-center justify-between gap-3 rounded-xl bg-primary px-4 py-3.5 text-left text-primary-foreground shadow-sm transition active:scale-[0.99]"
++								onClick={() => void refresh()}
++								className="pressable mt-3 min-h-11 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground"
+ 							>
+-								<div>
+-									<p className="text-sm font-semibold">{t("homeCustomTitle")}</p>
+-									<p className="mt-0.5 text-xs text-primary-foreground/80">
+-										{t("homeCustomBody")}
+-									</p>
+-								</div>
+-								<span className="rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold">
+-									{t("requestsTitle")}
+-								</span>
++								{t("homeRetry")}
+ 							</button>
+-						</section>
++						</div>
++					) : null}
+ 
+-						{featured.length > 0 && !query.trim() ? (
+-							<section>
+-								<div className="mb-3 flex items-center justify-between">
+-									<h2 className="text-base font-semibold tracking-tight">
+-										{t("homeFeatured")}
+-									</h2>
+-									<button
+-										type="button"
+-										onClick={() =>
+-											router.push("/service/services?featured=1")
+-										}
+-										className="text-xs font-medium text-primary"
+-									>
+-										{t("homeSeeAll")}
+-									</button>
+-								</div>
+-								<div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 scrollbar-none">
+-									{featured.map((s) => (
+-										<div
+-											key={s.id}
+-											className="w-[220px] shrink-0 sm:w-[240px]"
++					{loading ? (
++						<HomeSkeleton />
++					) : (
++						<>
++							{banners.length > 0 ? <BannerCarousel banners={banners} /> : null}
++
++							<section aria-labelledby="home-categories">
++								<SectionHeader
++									title={<span id="home-categories">{t("homeCategories")}</span>}
++									action={<SeeAll href="/service/categories" label={t("homeSeeAll")} />}
++								/>
++								<div className="grid grid-cols-4 gap-x-2 gap-y-3 sm:grid-cols-6 lg:grid-cols-8">
++									{categories.slice(0, 7).map((cat) => (
++										<Link
++											key={cat.id}
++											href={`/service/services?category=${cat.id}`}
++											className="pressable flex min-w-0 flex-col items-center gap-1.5"
+ 										>
+-											<ServiceCard
+-												service={s}
+-												compact
+-												href={`/service/services/${s.id}`}
+-												showFeaturedPending={false}
+-											/>
+-										</div>
++											<span className="flex size-[60px] items-center justify-center overflow-hidden rounded-2xl bg-white ring-1 ring-black/5">
++												{cat.image ? (
++													// eslint-disable-next-line @next/next/no-img-element
++													<img
++														src={cat.image}
++														alt=""
++														loading="lazy"
++														decoding="async"
++														width={60}
++														height={60}
++														className="size-full object-cover"
++													/>
++												) : (
++													<span className="text-lg font-semibold text-primary">
++														{(cat.categoryName || "?").charAt(0)}
++													</span>
++												)}
++											</span>
++											<span className="line-clamp-2 w-full text-center text-[11px] leading-tight font-medium">
++												{cat.categoryName}
++											</span>
++										</Link>
+ 									))}
++									<Link
++										href="/service/categories"
++										className="pressable flex min-w-0 flex-col items-center gap-1.5"
++									>
++										<span className="flex size-[60px] items-center justify-center rounded-2xl bg-primary/10 text-primary">
++											<LayoutGridIcon className="size-6" aria-hidden />
++										</span>
++										<span className="text-center text-[11px] leading-tight font-medium">{t("homeSeeAll")}</span>
++									</Link>
+ 								</div>
+ 							</section>
+-						) : null}
+-
+-						<section>
+-							<div className="mb-3 flex items-center justify-between gap-2">
+-								<h2 className="text-base font-semibold tracking-tight">
+-									{query.trim() ? t("homeResults") : t("servicesTitle")}
+-								</h2>
+-								<div className="flex items-center gap-2">
+-									{!query.trim() ? (
+-										<>
+-											<button
+-												type="button"
+-												onClick={() => setSortMode("popular")}
+-												className={cn(
+-													"text-xs font-medium",
+-													sortMode === "popular"
+-														? "text-primary"
+-														: "text-muted-foreground",
+-												)}
+-											>
+-												{t("homePopular")}
+-											</button>
+-											<button
+-												type="button"
+-												onClick={() => setSortMode("nearby")}
+-												className={cn(
+-													"text-xs font-medium",
+-													sortMode === "nearby"
+-														? "text-primary"
+-														: "text-muted-foreground",
+-												)}
+-											>
+-												{t("homeNearby")}
+-											</button>
+-											<button
+-												type="button"
+-												onClick={() => router.push("/service/services")}
+-												className="text-xs font-medium text-primary"
++
++							{signedIn && upcoming.length > 0 ? (
++								<section aria-label={t("homeUpcomingBookings")}>
++									<SectionHeader
++										title={t("homeUpcomingBookings")}
++										action={<SeeAll href="/service/bookings" label={t("homeSeeAll")} />}
++									/>
++									<SwipeRow>
++										{upcoming.map((booking) => (
++											<div key={booking.id} className="w-[44vw] max-w-[200px] shrink-0 snap-start">
++												<CustomerBookingGridCard booking={booking} className="ring-1 ring-black/5" />
++											</div>
++										))}
++									</SwipeRow>
++								</section>
++							) : null}
++
++							<Link
++								href="/service/requests/new"
++								className="pressable flex items-center gap-3 rounded-2xl bg-primary px-4 py-3.5 text-primary-foreground"
++							>
++								<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
++									<ClipboardListIcon className="size-5" aria-hidden />
++								</span>
++								<span className="min-w-0 flex-1">
++									<span className="block text-sm font-semibold">{t("homeCustomTitle")}</span>
++									<span className="mt-0.5 line-clamp-1 block text-xs text-primary-foreground/80">
++										{t("homeCustomBody")}
++									</span>
++								</span>
++								<ChevronRightIcon className="size-5 shrink-0 opacity-80" aria-hidden />
++							</Link>
++
++							{popular.length > 0 ? (
++								<ServiceRow title={t("homePopularServices")} services={popular} seeAllHref="/service/services?sort=popular" />
++							) : null}
++
++							{recommended.length > 0 ? (
++								<ServiceRow title={t("homeRecommended")} services={recommended} />
++							) : null}
++
++							{featured.length > 0 ? (
++								<ServiceRow title={t("homeFeatured")} services={featured} seeAllHref="/service/services?featured=1" />
++							) : null}
++
++							{providers.length > 0 ? (
++								<section aria-label={t("homeTopProviders")}>
++									<SectionHeader title={t("homeTopProviders")} />
++									<SwipeRow>
++										{providers.map((provider) => (
++											<Link
++												key={provider.id}
++												href={`/service/services?provider=${provider.id}`}
++												className="pressable flex w-[132px] shrink-0 snap-start flex-col items-center rounded-2xl bg-white px-3 py-4 text-center ring-1 ring-black/5"
+ 											>
+-												{t("homeSeeAll")}
+-											</button>
+-										</>
+-									) : null}
+-								</div>
+-							</div>
+-							{filtered.length === 0 ? (
+-								<div className="rounded-xl bg-white px-4 py-8 text-center shadow-sm ring-1 ring-black/5">
+-									<p className="text-sm text-muted-foreground">
+-										{query.trim()
+-											? t("homeNoMatch", { query: query.trim() })
+-											: t("homeNoServices")}
+-									</p>
+-									{query.trim() ? (
+-										<button
+-											type="button"
+-											onClick={() =>
+-												router.push("/service/requests/new")
+-											}
+-											className="mt-4 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
+-										>
+-											{t("homeRequestCustom")}
+-										</button>
+-									) : null}
+-								</div>
+-							) : (
+-								<>
+-									<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+-										{visible.map((s) => (
+-											<ServiceCard
+-												key={s.id}
+-												service={s}
+-												compact
+-												href={`/service/services/${s.id}`}
+-												showFeaturedPending={false}
+-											/>
++												<UserAvatar src={provider.image} name={provider.name} size="lg" className="size-14" />
++												<span className="mt-2 line-clamp-1 w-full text-[13px] font-semibold">{provider.name}</span>
++												<span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
++													<StarIcon className="size-3 fill-amber-400 text-amber-400" aria-hidden />
++													{provider.rating != null ? provider.rating.toFixed(1) : "–"}
++													<span aria-hidden>·</span>
++													{t("homeProviderReviews", { count: provider.reviews })}
++												</span>
++												<span className="mt-0.5 text-[11px] text-muted-foreground">
++													{provider.services === 1
++														? t("homeProviderServicesOne")
++														: t("homeProviderServices", { count: provider.services })}
++												</span>
++											</Link>
+ 										))}
++									</SwipeRow>
++								</section>
++							) : null}
++
++							<section aria-labelledby="home-all">
++								<div className="mb-3 flex items-center justify-between gap-3">
++									<h2 id="home-all" className="text-[17px] font-semibold tracking-tight">
++										{t("homeAllServices")}
++									</h2>
++									<SegmentedControl
++										label={t("homeAllServices")}
++										value={sortMode}
++										onChange={(value) => {
++											setSortMode(value);
++											setVisibleCount(PAGE_SIZE);
++										}}
++										options={[
++											{ value: "popular", label: t("homePopular") },
++											{ value: "nearby", label: t("homeNearby") },
++										]}
++										className="w-44"
++									/>
++								</div>
++								{sorted.length === 0 ? (
++									<div className="rounded-xl bg-white px-4 py-8 text-center ring-1 ring-black/5">
++										<p className="text-sm text-muted-foreground">{t("homeNoServices")}</p>
+ 									</div>
+-									{hasMore ? (
+-										<div
+-											ref={sentinelRef}
+-											className="flex justify-center py-4"
+-											aria-hidden={!loadingMore}
+-										>
+-											{loadingMore ? (
+-												<AppLoading
++								) : (
++									<>
++										<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
++											{visible.map((s) => (
++												<ServiceCard
++													key={s.id}
++													service={s}
+ 													compact
+-													label={t("homeLoadingMore")}
+-													className="py-2"
++													href={`/service/services/${s.id}`}
++													showFeaturedPending={false}
+ 												/>
+-											) : (
+-												<span className="h-8" />
+-											)}
++											))}
+ 										</div>
+-									) : null}
+-								</>
+-							)}
+-						</section>
++										{hasMore ? (
++											<div ref={sentinelRef} className="flex justify-center py-4" aria-hidden={!loadingMore}>
++												{loadingMore ? (
++													<AppLoading compact label={t("homeLoadingMore")} className="py-2" />
++												) : (
++													<span className="h-8" />
++												)}
++											</div>
++										) : null}
++									</>
++								)}
++							</section>
++						</>
++					)}
++				</div>
++			</PullToRefresh>
++		</div>
++	);
++}
++
++function SeeAll({ href, label }: { href: string; label: string }) {
++	return (
++		<Link href={href} className="inline-flex min-h-9 items-center gap-0.5 px-1 text-[13px] font-semibold text-primary">
++			{label}
++			<ChevronRightIcon className="size-4" aria-hidden />
++		</Link>
++	);
++}
++
++function ServiceRow({
++	title,
++	services,
++	seeAllHref,
++}: {
++	title: string;
++	services: ProviderService[];
++	seeAllHref?: string;
++}) {
++	const { t } = useLocale();
++	return (
++		<section aria-label={title}>
++			<SectionHeader title={title} action={seeAllHref ? <SeeAll href={seeAllHref} label={t("homeSeeAll")} /> : null} />
++			<SwipeRow>
++				{services.map((s) => (
++					<div key={s.id} className="w-[44vw] max-w-[220px] shrink-0 snap-start md:w-[220px]">
++						<ServiceCard service={s} compact href={`/service/services/${s.id}`} showFeaturedPending={false} />
+ 					</div>
+-				)}
++				))}
++			</SwipeRow>
++		</section>
++	);
++}
++
++function HomeSkeleton() {
++	return (
++		<div className={cn("space-y-6")} role="status" aria-label="Loading">
++			<Skeleton className="aspect-[3.8/1] w-full rounded-xl" />
++			<div>
++				<Skeleton className="mb-3 h-5 w-32" />
++				<div className="grid grid-cols-4 gap-x-2 gap-y-3">
++					{Array.from({ length: 8 }, (_, i) => (
++						<div key={i} className="flex flex-col items-center gap-1.5">
++							<Skeleton className="size-[60px] rounded-2xl" />
++							<Skeleton className="h-2.5 w-12" />
++						</div>
++					))}
++				</div>
++			</div>
++			<div>
++				<Skeleton className="mb-3 h-5 w-40" />
++				<div className="flex gap-3 overflow-hidden">
++					{Array.from({ length: 3 }, (_, i) => (
++						<ServiceCardSkeleton key={i} className="w-[44vw] max-w-[220px] shrink-0" />
++					))}
++				</div>
+ 			</div>
++			<ServiceGridSkeleton count={4} />
+ 		</div>
+ 	);
+ }
+diff --git a/lib/app-history.ts b/lib/app-history.ts
+new file mode 100644
+index 0000000..2b6a3fa
+--- /dev/null
++++ b/lib/app-history.ts
+@@ -0,0 +1,17 @@
++"use client";
++
++/**
++ * Whether this tab has navigated inside the app since it loaded. A back button
++ * on a deep-linked screen (opened from search, a share or a notification) has
++ * nothing to go back to, so it should go to a sensible parent instead.
++ */
++let navigations = 0;
++
++export function noteAppNavigation() {
++	navigations += 1;
++}
++
++export function hasInAppHistory() {
++	// The first render counts as one; anything after is an in-app navigation.
++	return navigations > 1;
++}
+diff --git a/lib/haptics.ts b/lib/haptics.ts
+new file mode 100644
+index 0000000..d8ca59b
+--- /dev/null
++++ b/lib/haptics.ts
+@@ -0,0 +1,23 @@
++/**
++ * Optional haptic feedback. Uses the Vibration API where it exists (Android
++ * Chrome / Samsung Internet); iOS Safari has none, so this is a no-op there.
++ * Respects reduced-motion and never throws.
++ */
++const PATTERNS = {
++	selection: 8,
++	light: 12,
++	success: [12, 60, 18],
++	warning: [20, 80, 20],
++} as const;
++
++export type HapticKind = keyof typeof PATTERNS;
++
++export function haptic(kind: HapticKind = "light") {
++	if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
++	try {
++		if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
++		navigator.vibrate(PATTERNS[kind] as number | number[]);
++	} catch {
++		// Some browsers throw without a user gesture; feedback is optional.
++	}
++}
+diff --git a/lib/i18n/messages/am.ts b/lib/i18n/messages/am.ts
+index f856312..7a953ad 100644
+--- a/lib/i18n/messages/am.ts
++++ b/lib/i18n/messages/am.ts
+@@ -963,4 +963,43 @@ export const am: Record<MessageKey, string> = {
+ 	providerHelpSupport: "እገዛ እና ድጋፍ",
+ 	providerTierUpgradeDelta: "የማሻሻያ ዋጋ",
+ 	providerUpgradeToUnlimited: "ወደ ያልተገደበ ያሳድጉ",
++	navMessages: "መልዕክቶች",
++	navAccount: "መለያ",
++	navTabsLabel: "ዋና ማውጫ",
++	unreadBadge: "{count} ያልተነበቡ",
++	searchRecent: "የቅርብ ጊዜ ፍለጋዎች",
++	searchCategory: "ምድብ",
++	searchSeeAllResults: "ለ“{query}” ሁሉንም ውጤቶች ይመልከቱ",
++	homeLocationLabel: "የአገልግሎት ቦታ",
++	homeLocationAddisAbaba: "አዲስ አበባ",
++	homeLocationAdd: "አድራሻዎን ያክሉ",
++	homePopularServices: "ተወዳጅ አገልግሎቶች",
++	homeRecommended: "ለእርስዎ የሚመከሩ",
++	homeTopProviders: "ምርጥ አቅራቢዎች",
++	homeUpcomingBookings: "መጪ ቦታ ማስያዣዎች",
++	homeRecentBookings: "የቅርብ ጊዜ ቦታ ማስያዣዎች",
++	homeProviderServices: "{count} አገልግሎቶች",
++	homeProviderReviews: "{count} ግምገማዎች",
++	homeAllServices: "ሁሉም አገልግሎቶች",
++	homeRetry: "እንደገና ይሞክሩ",
++	homeProviderServicesOne: "1 አገልግሎት",
++	discoverSort: "ደርድር",
++	discoverFilter: "ማጣሪያዎች",
++	discoverSortPopular: "በብዛት የተገመገሙ",
++	discoverSortRating: "ከፍተኛ ደረጃ",
++	discoverSortNewest: "አዲስ",
++	discoverSortPriceLow: "ዋጋ፡ ከዝቅተኛ ወደ ከፍተኛ",
++	discoverSortPriceHigh: "ዋጋ፡ ከከፍተኛ ወደ ዝቅተኛ",
++	discoverAll: "ሁሉም",
++	discoverMinRating: "ዝቅተኛ ደረጃ",
++	discoverAnyRating: "ማንኛውም",
++	discoverPricing: "ዋጋ አወጣጥ",
++	discoverOneTime: "አንድ ጊዜ",
++	discoverRecurring: "ተደጋጋሚ",
++	discoverDiscounted: "ቅናሽ ያላቸው ብቻ",
++	discoverShowResults: "{count} ውጤቶችን አሳይ",
++	discoverReset: "ዳግም አስጀምር",
++	discoverProviderTitle: "የ{name} አገልግሎቶች",
++	discoverNoResults: "ከእነዚህ ማጣሪያዎች ጋር የሚዛመድ አገልግሎት የለም።",
++	discoverClearFilters: "ማጣሪያዎችን አጽዳ",
+ };
+diff --git a/lib/i18n/messages/en.ts b/lib/i18n/messages/en.ts
+index be5554b..562c930 100644
+--- a/lib/i18n/messages/en.ts
++++ b/lib/i18n/messages/en.ts
+@@ -987,6 +987,45 @@ export const en = {
+ 	providerHelpSupport: "Help & Support",
+ 	providerTierUpgradeDelta: "upgrade price",
+ 	providerUpgradeToUnlimited: "Upgrade to Unlimited",
++	navMessages: "Messages",
++	navAccount: "Account",
++	navTabsLabel: "Main navigation",
++	unreadBadge: "{count} unread",
++	searchRecent: "Recent searches",
++	searchCategory: "Category",
++	searchSeeAllResults: "See all results for “{query}”",
++	homeLocationLabel: "Service location",
++	homeLocationAddisAbaba: "Addis Ababa",
++	homeLocationAdd: "Add your address",
++	homePopularServices: "Popular services",
++	homeRecommended: "Recommended for you",
++	homeTopProviders: "Top providers",
++	homeUpcomingBookings: "Upcoming bookings",
++	homeRecentBookings: "Recent bookings",
++	homeProviderServices: "{count} services",
++	homeProviderReviews: "{count} reviews",
++	homeAllServices: "All services",
++	homeRetry: "Try again",
++	homeProviderServicesOne: "1 service",
++	discoverSort: "Sort",
++	discoverFilter: "Filters",
++	discoverSortPopular: "Most reviewed",
++	discoverSortRating: "Highest rated",
++	discoverSortNewest: "Newest",
++	discoverSortPriceLow: "Price: low to high",
++	discoverSortPriceHigh: "Price: high to low",
++	discoverAll: "All",
++	discoverMinRating: "Minimum rating",
++	discoverAnyRating: "Any",
++	discoverPricing: "Pricing",
++	discoverOneTime: "One-time",
++	discoverRecurring: "Recurring",
++	discoverDiscounted: "On discount only",
++	discoverShowResults: "Show {count} results",
++	discoverReset: "Reset",
++	discoverProviderTitle: "Services by {name}",
++	discoverNoResults: "No services match these filters.",
++	discoverClearFilters: "Clear filters",
+ } as const;
+ 
+ export type MessageKey = keyof typeof en;
+diff --git a/lib/i18n/nav.ts b/lib/i18n/nav.ts
+index 62196e9..cd78fdb 100644
+--- a/lib/i18n/nav.ts
++++ b/lib/i18n/nav.ts
+@@ -6,8 +6,8 @@ import {
+ 	BellIcon,
+ 	BriefcaseIcon,
+ 	CalendarDaysIcon,
+-	ClipboardListIcon,
+ 	HomeIcon,
++	LayoutGridIcon,
+ 	LogInIcon,
+ 	MessagesSquareIcon,
+ 	TagIcon,
+@@ -37,19 +37,51 @@ function withLabels<const T extends readonly NavItem[]>(
+ 	return items.map((item) => ({ ...item, label: t(item.labelKey) }));
+ }
+ 
+-export function useServiceTabNavItems(guest = false): NavItemWithLabel[] {
++export type ServiceTabKey = "home" | "services" | "bookings" | "messages" | "account";
++
++export interface ServiceTabItem extends NavItemWithLabel {
++	key: ServiceTabKey;
++	/** Other paths that belong to this tab (active state). */
++	match: string[];
++}
++
++/** Customer app tabs (bottom bar on phones, top nav on desktop). */
++export function useServiceTabNavItems(guest = false): ServiceTabItem[] {
+ 	const { t } = useLocale();
+-	return withLabels(
+-		[
+-			{ href: "/", labelKey: "navHome", icon: HomeIcon },
+-			{ href: "/service/bookings", labelKey: "navBookings", icon: CalendarDaysIcon },
+-			{ href: "/service/requests", labelKey: "navRequests", icon: ClipboardListIcon },
+-			guest
+-				? { href: "/login", labelKey: "signIn", icon: LogInIcon }
+-				: { href: "/service/profile", labelKey: "navProfile", icon: UserIcon },
+-		] as const,
+-		t,
+-	);
++	const items: Omit<ServiceTabItem, "label">[] = [
++		{ key: "home", href: "/", labelKey: "navHome", icon: HomeIcon, match: ["/service"] },
++		{
++			key: "services",
++			href: "/service/services",
++			labelKey: "navServices",
++			icon: LayoutGridIcon,
++			match: ["/service/categories", "/service/offers", "/service/favorites"],
++		},
++		{
++			key: "bookings",
++			href: "/service/bookings",
++			labelKey: "navBookings",
++			icon: CalendarDaysIcon,
++			match: ["/service/requests"],
++		},
++		{
++			key: "messages",
++			href: "/service/inbox",
++			labelKey: "navMessages",
++			icon: MessagesSquareIcon,
++			match: ["/service/notifications"],
++		},
++		guest
++			? { key: "account", href: "/service/profile", labelKey: "signIn", icon: LogInIcon, match: [] }
++			: {
++					key: "account",
++					href: "/service/profile",
++					labelKey: "navAccount",
++					icon: UserIcon,
++					match: ["/service/addresses", "/service/wallet", "/service/contact", "/service/my-services"],
++				},
++	];
++	return items.map((item) => ({ ...item, label: t(item.labelKey) }));
+ }
+ 
+ export function useProviderSidebarNavItems(): NavItemWithLabel[] {
+diff --git a/lib/use-unread-counts.ts b/lib/use-unread-counts.ts
+new file mode 100644
+index 0000000..115887d
+--- /dev/null
++++ b/lib/use-unread-counts.ts
+@@ -0,0 +1,100 @@
++"use client";
++
++import { useEffect, useSyncExternalStore } from "react";
++
++import {
++	fetchUnreadChatCount,
++	fetchUnreadCustomerNotificationCount,
++} from "@/services/chat/chatApi";
++
++/**
++ * Unread messages / notifications for the signed-in customer, shared by the
++ * bottom tab bar and the home header. One cheap head-count query each, deduped
++ * across components, refreshed on focus and every minute while visible.
++ */
++type Counts = { messages: number; notifications: number };
++
++const EMPTY: Counts = { messages: 0, notifications: 0 };
++const REFRESH_MS = 60_000;
++
++let counts: Counts = EMPTY;
++let identity = "";
++let inFlight: Promise<void> | null = null;
++let lastFetched = 0;
++const listeners = new Set<() => void>();
++
++function emit() {
++	for (const listener of listeners) listener();
++}
++
++async function load(userId: string, customerId: string) {
++	const key = `${userId}:${customerId}`;
++	if (inFlight && identity === key) return inFlight;
++	identity = key;
++	inFlight = (async () => {
++		const [messages, notifications] = await Promise.all([
++			fetchUnreadChatCount(userId),
++			fetchUnreadCustomerNotificationCount(customerId),
++		]);
++		if (identity !== key) return;
++		lastFetched = Date.now();
++		if (messages !== counts.messages || notifications !== counts.notifications) {
++			counts = { messages, notifications };
++			emit();
++		}
++	})().finally(() => {
++		inFlight = null;
++	});
++	return inFlight;
++}
++
++let refreshTarget: { userId: string; customerId: string } | null = null;
++
++/** Call after marking messages or notifications as read. */
++export function refreshUnreadCounts() {
++	if (refreshTarget) void load(refreshTarget.userId, refreshTarget.customerId);
++}
++
++function subscribe(listener: () => void) {
++	listeners.add(listener);
++	return () => listeners.delete(listener);
++}
++
++export function useUnreadCounts(userId?: string | null, customerId?: string | null): Counts {
++	const value = useSyncExternalStore(
++		subscribe,
++		() => counts,
++		() => EMPTY,
++	);
++
++	useEffect(() => {
++		if (!userId) {
++			refreshTarget = null;
++			if (counts !== EMPTY) {
++				counts = EMPTY;
++				emit();
++			}
++			return;
++		}
++		const target = { userId, customerId: customerId ?? "" };
++		refreshTarget = target;
++		if (Date.now() - lastFetched > 10_000 || identity !== `${userId}:${target.customerId}`) {
++			void load(target.userId, target.customerId);
++		}
++		// Several components use this hook; only refetch when the shared data is stale.
++		const refreshIfStale = (maxAge: number) => {
++			if (document.visibilityState !== "visible") return;
++			if (Date.now() - lastFetched < maxAge) return;
++			void load(target.userId, target.customerId);
++		};
++		const onVisible = () => refreshIfStale(5_000);
++		const timer = window.setInterval(() => refreshIfStale(REFRESH_MS - 5_000), REFRESH_MS);
++		document.addEventListener("visibilitychange", onVisible);
++		return () => {
++			window.clearInterval(timer);
++			document.removeEventListener("visibilitychange", onVisible);
++		};
++	}, [userId, customerId]);
++
++	return userId ? value : EMPTY;
++}
+diff --git a/public/icons/icon-192.png b/public/icons/icon-192.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..939256181c45abc9981e5f11ede57640f5f2dacb
+GIT binary patch
+literal 1613
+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
+LNkvXXu0mjflr;6f
+
+literal 0
+HcmV?d00001
+
+diff --git a/public/icons/icon-512.png b/public/icons/icon-512.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..b64d6bc23ef46daa8ad6adc4b2a8ba93310f13c4
+GIT binary patch
+literal 9760
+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
+WZilPe;=kAypseslzEajW=>GvJ-X_%m
+
+literal 0
+HcmV?d00001
+
+diff --git a/services/chat/chatApi.ts b/services/chat/chatApi.ts
+index b87a1f3..14e9e00 100644
+--- a/services/chat/chatApi.ts
++++ b/services/chat/chatApi.ts
+@@ -239,3 +239,35 @@ export async function fetchCustomerNotifications(
+ 		error: null,
+ 	};
+ }
++
++/** Unread chat messages addressed to this user (head count, no rows). */
++export async function fetchUnreadChatCount(currentUserId: string): Promise<number> {
++	if (!currentUserId) return 0;
++	const { count, error } = await getSupabase()
++		.from("chat")
++		.select("chatID", { count: "exact", head: true })
++		.eq("receiverId", currentUserId)
++		.eq("seen", false);
++	if (error) {
++		console.error("fetchUnreadChatCount", error);
++		return 0;
++	}
++	return count ?? 0;
++}
++
++/** Unread notifications for a customer (head count, no rows). */
++export async function fetchUnreadCustomerNotificationCount(
++	customerId: string,
++): Promise<number> {
++	if (!customerId) return 0;
++	const { count, error } = await getSupabase()
++		.from("notification")
++		.select("id", { count: "exact", head: true })
++		.eq("customer_id", customerId)
++		.eq("is_read", false);
++	if (error) {
++		console.error("fetchUnreadCustomerNotificationCount", error);
++		return 0;
++	}
++	return count ?? 0;
++}
+diff --git a/store/useCustomerCache.ts b/store/useCustomerCache.ts
+index 62a9593..b3e2a9e 100644
+--- a/store/useCustomerCache.ts
++++ b/store/useCustomerCache.ts
+@@ -36,9 +36,8 @@ export function useCachedHomeFeed() {
+ 		void dispatch(loadHomeFeed(undefined));
+ 	}, [dispatch]);
+ 
+-	const refresh = useCallback(() => {
+-		void dispatch(loadHomeFeed(true));
+-	}, [dispatch]);
++	// Returns the request so pull-to-refresh can wait for it.
++	const refresh = useCallback(() => dispatch(loadHomeFeed(true)), [dispatch]);
+ 
+ 	return { ...view, refresh };
+ }
+@@ -91,9 +90,10 @@ export function useCachedServiceList(params?: {
+ 		void dispatch(loadServiceList({ ...params }));
+ 	}, [dispatch, key]); // eslint-disable-line react-hooks/exhaustive-deps
+ 
+-	const refresh = useCallback(() => {
+-		void dispatch(loadServiceList({ ...params, force: true }));
+-	}, [dispatch, params?.categoryId, params?.featuredOnly]); // eslint-disable-line react-hooks/exhaustive-deps
++	const refresh = useCallback(
++		() => dispatch(loadServiceList({ ...params, force: true })),
++		[dispatch, params?.categoryId, params?.featuredOnly], // eslint-disable-line react-hooks/exhaustive-deps
++	);
+ 
+ 	return { ...view, refresh };
+ }
+@@ -134,9 +134,9 @@ export function useCachedBookings(customerId: string) {
+ 		void dispatch(loadBookings({ customerId }));
+ 	}, [dispatch, customerId]);
+ 
+-	const refresh = useCallback(() => {
++	const refresh = useCallback(async () => {
+ 		if (!customerId) return;
+-		void dispatch(loadBookings({ customerId, force: true }));
++		await dispatch(loadBookings({ customerId, force: true }));
+ 	}, [dispatch, customerId]);
+ 
+ 	return { ...view, refresh };
+-- 
+2.51.0
+

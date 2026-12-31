@@ -81,9 +81,6 @@ export default function NewServicePage() {
 					{t("providerAddService")}
 				</h1>
 			</div>
-			<p className="mt-1 text-[13px] text-muted-foreground">
-				{t("providerFreeCategoryHint")}
-			</p>
 			{onFree && !canAddPaid ? (
 				<Alert className="mt-3">
 					<AlertDescription>

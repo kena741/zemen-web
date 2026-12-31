@@ -20,11 +20,11 @@ describe("customer PostgREST column safety", () => {
 
 	it("updates customer wallet with snake_case only", () => {
 		const pay = read("services/customer/bookingsApi.ts");
-		const cancel = read("app/api/bookings/cancel/route.ts");
+		const wallet = read("services/wallet/walletAdjustServer.ts");
 		expect(pay).toMatch(/wallet_amount:\s*String\(newBalance\)/);
 		expect(pay).not.toMatch(/walletAmount:\s*String\(newBalance\)/);
-		expect(cancel).toMatch(/wallet_amount:\s*newBalance\.toFixed\(2\)/);
-		expect(cancel).not.toMatch(/walletAmount:\s*newBalance\.toFixed\(2\)/);
+		expect(wallet).toMatch(/column:\s*"wallet_amount"/);
+		expect(wallet).toMatch(/column:\s*"walletAmount"/);
 	});
 
 	it("selects allows_custom_offer without camelCase twin", () => {

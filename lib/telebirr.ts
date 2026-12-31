@@ -92,6 +92,21 @@ function env(name: string): string {
 	return (process.env[name] ?? "").trim();
 }
 
+/** Telebirr rejects `https:/host` (one slash) and non-http(s) notify URLs. */
+function normalizeTelebirrPublicUrl(raw: string): string | null {
+	let url = raw.trim();
+	if (!url) return null;
+	// Common secret typo: https:/host → https://host
+	url = url.replace(/^https:\/(?!\/)/i, "https://").replace(/^http:\/(?!\/)/i, "http://");
+	try {
+		const parsed = new URL(url);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+		return url;
+	} catch {
+		return null;
+	}
+}
+
 function resolveEnvironmentUrls(environment: string): {
 	baseUrl: string;
 	webBaseUrl: string;
@@ -172,8 +187,13 @@ export async function loadTelebirrConfig(
 		env("TELEBIRR_PRIVATE_KEY") || String(fromDb.privateKey ?? "").trim();
 
 	const siteUrl = getSiteUrl().replace(/\/$/, "");
-	const notifyUrl =
-		env("TELEBIRR_NOTIFY_URL") || `${siteUrl}/api/pay/telebirr/notify`;
+	const notifyUrl = normalizeTelebirrPublicUrl(
+		env("TELEBIRR_NOTIFY_URL") || `${siteUrl}/api/pay/telebirr/notify`,
+	);
+	if (!notifyUrl) {
+		console.error("[telebirr] TELEBIRR_NOTIFY_URL is not a valid http(s) URL");
+		return null;
+	}
 
 	if (
 		!fabricAppId ||
@@ -367,37 +387,73 @@ async function applyFabricToken(
 	return token.startsWith("Bearer ") ? token : `Bearer ${token}`;
 }
 
+function isTransientTelebirrFailure(
+	status: number,
+	json: Record<string, unknown>,
+): boolean {
+	if (status === 502 || status === 503 || status === 504) return true;
+	const code = String(json.errorCode ?? json.code ?? "");
+	// Sandbox infra: "southbound business service is unavailable"
+	return code === "49401024991";
+}
+
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function sendSignedRequest(
 	config: ResolvedTelebirrConfig,
 	path: string,
 	reqObject: SignableRequest,
 	fabricToken: string,
 ): Promise<Record<string, unknown>> {
-	const { status, json } = await postJson(
-		`${config.baseUrl}${path}`,
-		{
-			"Content-Type": "application/json",
-			"X-APP-Key": config.fabricAppId,
-			Authorization: fabricToken,
-		},
-		reqObject,
-		config.verifySsl,
-	);
+	// ponytail: test portal flakes on 49401024991 — 2 retries, no new deps
+	const maxAttempts = 3;
+	let lastError: Error | null = null;
 
-	if (status < 200 || status >= 300) {
-		throw new Error(
+	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+		const { status, json } = await postJson(
+			`${config.baseUrl}${path}`,
+			{
+				"Content-Type": "application/json",
+				"X-APP-Key": config.fabricAppId,
+				Authorization: fabricToken,
+			},
+			reqObject,
+			config.verifySsl,
+		);
+
+		if (status >= 200 && status < 300) {
+			const code = json.code != null ? String(json.code) : "";
+			if (code && code !== "00000" && code !== "0") {
+				throw new Error(
+					`Telebirr API error ${code}: ${String(json.msg ?? json.message ?? JSON.stringify(json))}`,
+				);
+			}
+			return json;
+		}
+
+		lastError = new Error(
 			`Telebirr request failed (${status}): ${JSON.stringify(json)}`,
 		);
+		if (
+			attempt < maxAttempts &&
+			isTransientTelebirrFailure(status, json)
+		) {
+			const delayMs = 500 * 2 ** (attempt - 1);
+			console.warn("[telebirr] transient gateway error, retrying", {
+				path,
+				attempt,
+				delayMs,
+				errorCode: json.errorCode ?? json.code,
+			});
+			await sleep(delayMs);
+			continue;
+		}
+		throw lastError;
 	}
 
-	const code = json.code != null ? String(json.code) : "";
-	if (code && code !== "00000" && code !== "0") {
-		throw new Error(
-			`Telebirr API error ${code}: ${String(json.msg ?? json.message ?? JSON.stringify(json))}`,
-		);
-	}
-
-	return json;
+	throw lastError ?? new Error("Telebirr request failed");
 }
 
 export type TelebirrCheckoutMode = "h5" | "miniapp";
@@ -506,7 +562,8 @@ export async function createTelebirrCheckout(params: {
 
 	const payload = buildCheckoutPayload(params.config, prepayId, tradeType);
 	return {
-		checkoutUrl: payload.checkoutUrl,
+		// ponytail: InApp paygate URLs show "trade type … incorrect" in H5; SuperApp uses rawRequest only.
+		checkoutUrl: mode === "h5" ? payload.checkoutUrl : "",
 		rawRequest: payload.rawRequest,
 		merchOrderId,
 		prepayId,
@@ -605,4 +662,244 @@ export function isTelebirrNotifySuccess(
 		notification.trade_status ?? notification.status ?? "",
 	);
 	return tradeStatus !== "" && isSuccessStatus(tradeStatus);
+}
+
+export interface TelebirrRefundResult {
+	ok: boolean;
+	status: string;
+	refundOrderId: string | null;
+	error: string | null;
+}
+
+/**
+ * Refund a paid Telebirr order back to the customer's Telebirr wallet.
+ * Uses the documented payment.refund gateway call.
+ */
+export async function refundTelebirrOrder(params: {
+	config: ResolvedTelebirrConfig;
+	merchOrderId: string;
+	refundRequestNo: string;
+	amount: string | number;
+	reason?: string;
+}): Promise<TelebirrRefundResult> {
+	const merchOrderId = sanitizeMerchOrderId(params.merchOrderId);
+	const refundRequestNo = params.refundRequestNo
+		.replace(/[^A-Za-z0-9]/g, "")
+		.slice(0, 64);
+	if (!merchOrderId || !refundRequestNo) {
+		return {
+			ok: false,
+			status: "",
+			refundOrderId: null,
+			error: "Missing Telebirr order or refund reference",
+		};
+	}
+
+	try {
+		const amount = formatAmount(params.amount);
+		const fabricToken = await applyFabricToken(params.config);
+		const req: SignableRequest = {
+			timestamp: createTimeStamp(),
+			nonce_str: createNonceStr(),
+			method: "payment.refund",
+			version: "1.0",
+			biz_content: {
+				appid: params.config.merchantAppId,
+				merch_code: params.config.merchantCode,
+				merch_order_id: merchOrderId,
+				refund_request_no: refundRequestNo,
+				refund_reason: sanitizeTitle(params.reason ?? "Booking refund"),
+				actual_amount: amount,
+				trans_currency: "ETB",
+			},
+		};
+		req.sign = signRequestObject(params.config.privateKey, req);
+		req.sign_type = "SHA256WithRSA";
+
+		const result = await sendSignedRequest(
+			params.config,
+			"/payment/v1/merchant/refund",
+			req,
+			fabricToken,
+		);
+		const biz = (result.biz_content ?? {}) as Record<string, unknown>;
+		const refundStatus = String(biz.refund_status ?? "")
+			.trim()
+			.toUpperCase();
+		const topResult = String(result.result ?? "").trim().toUpperCase();
+		const ok =
+			refundStatus === "REFUND_SUCCESS" ||
+			refundStatus === "REFUNDING" ||
+			refundStatus === "REFUND_DUPLICATED" ||
+			(refundStatus === "" && topResult === "SUCCESS");
+		return {
+			ok,
+			status: refundStatus || topResult,
+			refundOrderId:
+				String(biz.refund_order_id ?? "").trim() || null,
+			error: ok
+				? null
+				: String(result.msg ?? "Telebirr refund failed"),
+		};
+	} catch (error: unknown) {
+		const message =
+			error instanceof Error ? error.message : "Telebirr refund failed";
+		if (
+			message.toUpperCase().includes("REFUND_DUPLICATED") ||
+			message.toLowerCase().includes("duplicate")
+		) {
+			return {
+				ok: true,
+				status: "REFUND_DUPLICATED",
+				refundOrderId: null,
+				error: null,
+			};
+		}
+		return {
+			ok: false,
+			status: "",
+			refundOrderId: null,
+			error: message,
+		};
+	}
+}
+
+export interface TelebirrPayoutResult {
+	ok: boolean;
+	paymentOrderId: string | null;
+	status: string;
+	error: string | null;
+	/** True when the request may have reached Telebirr but the result is unknown. */
+	uncertain?: boolean;
+}
+
+export function normalizePayoutMsisdn(raw: string): string {
+	const digits = raw.replace(/\D/g, "");
+	if (digits.length === 9) return `251${digits}`;
+	if (digits.length === 10 && digits.startsWith("0")) {
+		return `251${digits.slice(1)}`;
+	}
+	return digits;
+}
+
+/**
+ * Send a provider payout to a Telebirr wallet through the documented
+ * payment.disbursement gateway call. Returns ok=false when the gateway or
+ * merchant mandate is not configured so callers can fall back safely.
+ */
+export async function disburseTelebirrPayout(params: {
+	config: ResolvedTelebirrConfig;
+	payeeMsisdn: string;
+	amount: string | number;
+	merchOrderId: string;
+	title?: string;
+	reason?: string;
+}): Promise<TelebirrPayoutResult> {
+	const payee = normalizePayoutMsisdn(params.payeeMsisdn);
+	const merchOrderId = params.merchOrderId
+		.replace(/[^A-Za-z0-9]/g, "")
+		.slice(0, 64);
+	if (!/^251\d{9}$/.test(payee)) {
+		return {
+			ok: false,
+			paymentOrderId: null,
+			status: "",
+			error: "Invalid Telebirr phone number",
+		};
+	}
+	if (!merchOrderId) {
+		return {
+			ok: false,
+			paymentOrderId: null,
+			status: "",
+			error: "Missing payout order id",
+		};
+	}
+
+	let amount: string;
+	let fabricToken: string;
+	try {
+		amount = formatAmount(params.amount);
+		fabricToken = await applyFabricToken(params.config);
+	} catch (error: unknown) {
+		return {
+			ok: false,
+			paymentOrderId: null,
+			status: "",
+			error:
+				error instanceof Error ? error.message : "Telebirr payout failed",
+			uncertain: false,
+		};
+	}
+
+	try {
+		const biz: Record<string, unknown> = {
+			appid: params.config.merchantAppId,
+			merch_code: params.config.merchantCode,
+			merch_order_id: merchOrderId,
+			trade_type: "Disbursement",
+			title: sanitizeTitle(params.title ?? "Provider payout"),
+			payee_msisdn: payee,
+			total_amount: amount,
+			trans_currency: "ETB",
+			operator_id: env("TELEBIRR_OPERATOR_ID") || "0000",
+			timeout_express: "120m",
+			business_type: "BuyGoods",
+			note_payer: sanitizeTitle(params.reason ?? "Zemen provider payout"),
+		};
+		const mandateId = env("TELEBIRR_MANDATE_CONTRACT_ID");
+		const contractNo = env("TELEBIRR_MCT_CONTRACT_NO");
+		if (mandateId) biz.mandate_contract_id = mandateId;
+		if (contractNo) biz.mct_contract_no = contractNo;
+
+		const req: SignableRequest = {
+			timestamp: createTimeStamp(),
+			nonce_str: createNonceStr(),
+			method: "payment.disbursement",
+			version: "1.0",
+			biz_content: biz,
+		};
+		req.sign = signRequestObject(params.config.privateKey, req);
+		req.sign_type = "SHA256WithRSA";
+
+		const result = await sendSignedRequest(
+			params.config,
+			"/payment/v1/merchant/disburseOrder",
+			req,
+			fabricToken,
+		);
+		const content = (result.biz_content ?? {}) as Record<string, unknown>;
+		const topResult = String(result.result ?? "").trim().toUpperCase();
+		const paymentOrderId =
+			String(
+				content.payment_order_id ?? content.trans_order_id ?? "",
+			).trim() || null;
+		// Never treat an empty result as success unless an order id came back.
+		const ok =
+			topResult === "SUCCESS" || (topResult === "" && Boolean(paymentOrderId));
+		return {
+			ok,
+			paymentOrderId,
+			status: topResult || (ok ? "SUCCESS" : ""),
+			error: ok ? null : String(result.msg ?? "Telebirr payout failed"),
+			uncertain: false,
+		};
+	} catch (error: unknown) {
+		const message =
+			error instanceof Error ? error.message : "Telebirr payout failed";
+		const statusMatch = /Telebirr request failed \((\d+)\)/.exec(message);
+		const status = statusMatch ? Number(statusMatch[1]) : 0;
+		// A business error or a clear 4xx rejection means no payout was sent.
+		// Network errors, timeouts, and 5xx responses may have reached Telebirr.
+		const definite =
+			message.startsWith("Telebirr API error") ||
+			(status >= 400 && status < 500 && status !== 408 && status !== 429);
+		return {
+			ok: false,
+			paymentOrderId: null,
+			status: status ? String(status) : "",
+			error: message,
+			uncertain: !definite,
+		};
+	}
 }

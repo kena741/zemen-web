@@ -80,6 +80,8 @@ export interface ServiceFormInput {
 	prePayment?: boolean;
 	prePaymentPercent?: number | null;
 	allowsCustomOffer?: boolean;
+	/** Platform-owner approval document URL (item 3). */
+	approvalDocument?: string | null;
 }
 
 function asString(value: unknown): string | null {
@@ -122,9 +124,47 @@ function parseLocation(raw: unknown): {
 	};
 }
 
+function nestedProvider(
+	row: Record<string, unknown>,
+): Record<string, unknown> | null {
+	const raw = row.providerModel ?? row.provider;
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+	return raw as Record<string, unknown>;
+}
+
+function resolveProviderName(row: Record<string, unknown>): string | null {
+	const nested = nestedProvider(row);
+	const fromParts = [nested?.firstName, nested?.lastName]
+		.filter(Boolean)
+		.join(" ")
+		.trim();
+	return asString(
+		row.providerName ??
+			row.provider_name ??
+			nested?.fullName ??
+			nested?.full_name ??
+			(fromParts || null) ??
+			nested?.userName ??
+			nested?.firstName,
+	);
+}
+
 export function mapServiceRow(row: Record<string, unknown>): ProviderService {
 	const images = Array.isArray(row.serviceImage)
-		? [...new Set(row.serviceImage.map(String).filter(Boolean))]
+		? [
+				...new Set(
+					row.serviceImage
+						.map((img) => {
+							if (typeof img === "string") return img;
+							if (img && typeof img === "object") {
+								const m = img as Record<string, unknown>;
+								return asString(m.url ?? m.publicUrl ?? m.public_url);
+							}
+							return null;
+						})
+						.filter((u): u is string => Boolean(u)),
+				),
+			]
 		: [];
 	const loc = parseLocation(row.location);
 	const categoryModel =
@@ -135,15 +175,22 @@ export function mapServiceRow(row: Record<string, unknown>): ProviderService {
 		row.subCategoryModel && typeof row.subCategoryModel === "object"
 			? (row.subCategoryModel as Record<string, unknown>)
 			: null;
+	const provider = nestedProvider(row);
 
 	return {
 		id: String(row.id ?? ""),
 		providerId: asString(row.providerId ?? row.provider_id),
 		serviceName: asString(row.serviceName),
 		categoryId: asString(row.categoryId),
-		subCategoryId: asString(row.subCategoryId),
-		categoryName: asString(categoryModel?.categoryName),
-		subCategoryName: asString(subCategoryModel?.subCategoryName),
+		subCategoryId: asString(
+			row.subCategoryId ?? row.sub_category_id ?? subCategoryModel?.id,
+		),
+		categoryName: asString(
+			categoryModel?.categoryName ?? row.categoryName,
+		),
+		subCategoryName: asString(
+			subCategoryModel?.subCategoryName ?? row.subCategoryName,
+		),
 		type: asString(row.type),
 		serviceLocationMode: asString(row.serviceLocationMode),
 		status: asBool(row.status, true),
@@ -179,12 +226,12 @@ export function mapServiceRow(row: Record<string, unknown>): ProviderService {
 		),
 		createdAt: asString(row.createdAt),
 		slug: asString(row.slug),
-		providerName: asString(
-			(row.providerModel as Record<string, unknown> | undefined)?.userName ??
-				(row.providerModel as Record<string, unknown> | undefined)?.firstName,
-		),
+		providerName: resolveProviderName(row),
 		providerImage: asString(
-			(row.providerModel as Record<string, unknown> | undefined)?.profileImage,
+			row.providerImage ??
+				row.provider_image ??
+				provider?.profileImage ??
+				provider?.profile_image,
 		),
 		pricingType: parsePricingType(row),
 		billingInterval: asString(row.billing_interval ?? row.billingInterval),

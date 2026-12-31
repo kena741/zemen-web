@@ -3,6 +3,8 @@
 import { type ReactNode, useEffect } from "react";
 import { Provider } from "react-redux";
 
+import { setAnalyticsUser } from "@/lib/analytics";
+
 import {
 	hydrateAppMode,
 	initializeAuthSession,
@@ -19,6 +21,12 @@ function AuthBootstrap({ children }: { children: ReactNode }) {
 		dispatch(hydrateAppMode());
 		void dispatch(initializeAuthSession());
 	}, [dispatch]);
+
+	const userId = user?.id ?? null;
+	const role = user?.mode === "service" ? "customer" : "provider";
+	useEffect(() => {
+		setAnalyticsUser(userId, role);
+	}, [userId, role]);
 
 	useEffect(() => {
 		function onVisible() {

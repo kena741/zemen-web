@@ -1,0 +1,2367 @@
+From d3fa0eabefa4cc8181d41ca6ad1104981bcf1756 Mon Sep 17 00:00:00 2001
+From: Ketema Girma <ketemagirma15@gmail.com>
+Date: Sun, 6 Dec 2026 16:50:14 +0300
+Subject: [PATCH 18/35] feat(marketing): simplify home page and unify service
+ cards
+
+- Home: new hero ("Your Home. Our Trusted Professionals." with the local
+  H1 kept), stats strip, icon-led service discovery, Popular Services,
+  short trust/steps sections, visual six-stage verification band,
+  Book With Confidence, 6-question FAQ with "View all FAQs" (all
+  answers stay in HTML and FAQPage JSON-LD), simpler final CTA.
+- Shared ListingCard on home, service and location pages: English part
+  of bilingual titles, billing unit next to price, rating only with 3+
+  reviews, Book now action.
+- Phones: bottom action bar (WhatsApp, Call 8323, Browse/Book now);
+  floating WhatsApp button hidden; consent banner sits above the bar.
+- Header "Book a service" button; footer contrast; 1200px container.
+- FAQ: priority questions first, new "How much does a service cost?".
+- Removed unbacked claims (account manager, satisfaction guarantee).
+
+Titles, metadata, structured data and analytics tracking unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/analytics/clarity.tsx            |    2 +-
+ components/marketing/about-page.tsx         |   16 +-
+ components/marketing/become-provider.tsx    |    6 +-
+ components/marketing/blog-pages.tsx         |    2 +-
+ components/marketing/booking-confidence.tsx |   95 ++
+ components/marketing/landing-hero-image.tsx |    4 +-
+ components/marketing/landing-page.tsx       | 1015 +++++++------------
+ components/marketing/listing-card.tsx       |  142 +++
+ components/marketing/service-hero.tsx       |    2 +-
+ components/marketing/service-seo-pages.tsx  |  172 +---
+ components/marketing/site-chrome.tsx        |  100 +-
+ components/marketing/video-watch.tsx        |    2 +-
+ lib/marketing.ts                            |   47 +-
+ 13 files changed, 808 insertions(+), 797 deletions(-)
+ create mode 100644 components/marketing/booking-confidence.tsx
+ create mode 100644 components/marketing/listing-card.tsx
+
+diff --git a/components/analytics/clarity.tsx b/components/analytics/clarity.tsx
+index 23d2ab1..bfacbbc 100644
+--- a/components/analytics/clarity.tsx
++++ b/components/analytics/clarity.tsx
+@@ -95,7 +95,7 @@ function ConsentBanner() {
+ 		<div
+ 			role="region"
+ 			aria-label="Analytics consent"
+-			className="fixed inset-x-3 bottom-3 z-50 rounded-2xl bg-white p-4 text-sm text-[#0f1a0c] shadow-[0_14px_40px_rgba(23,67,9,0.18)] ring-1 ring-black/5 sm:right-auto sm:left-4 sm:max-w-sm"
++			className="fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-50 rounded-2xl bg-white p-4 md:bottom-3 text-sm text-[#0f1a0c] shadow-[0_14px_40px_rgba(23,67,9,0.18)] ring-1 ring-black/5 sm:right-auto sm:left-4 sm:max-w-sm"
+ 		>
+ 			<p className="leading-snug text-[#52634c]">
+ 				We use Microsoft Clarity to see how visitors use this site (heatmaps and session recordings)
+diff --git a/components/marketing/about-page.tsx b/components/marketing/about-page.tsx
+index 6d1024a..4e2fb13 100644
+--- a/components/marketing/about-page.tsx
++++ b/components/marketing/about-page.tsx
+@@ -109,7 +109,7 @@ export function AboutPage() {
+ 					aria-hidden
+ 					className="pointer-events-none absolute -bottom-28 -left-20 size-72 rounded-full bg-[#c8e6b8]/50 blur-3xl"
+ 				/>
+-				<div className="relative mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
++				<div className="relative mx-auto max-w-[1200px] px-4 py-16 sm:px-6 sm:py-20">
+ 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+ 						About {BRAND_NAME}
+ 					</p>
+@@ -168,7 +168,7 @@ export function AboutPage() {
+ 
+ 			{/* Opening story + imagery */}
+ 			<section className="bg-white py-14 sm:py-16">
+-				<div className="mx-auto grid max-w-6xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-14">
++				<div className="mx-auto grid max-w-[1200px] items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-14">
+ 					<div>
+ 						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+ 							Where did {BRAND_NAME} begin?
+@@ -216,7 +216,7 @@ export function AboutPage() {
+ 
+ 			{/* Why trust */}
+ 			<section className="border-y border-primary/8 bg-[#f4f8f1] py-14 sm:py-16">
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+ 						Why trust {BRAND_NAME}?
+ 					</p>
+@@ -249,7 +249,7 @@ export function AboutPage() {
+ 				id="mission"
+ 				className="scroll-mt-20 bg-white py-14 sm:py-16"
+ 			>
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+ 						What are we here to change?
+ 					</p>
+@@ -301,7 +301,7 @@ export function AboutPage() {
+ 				id="story"
+ 				className="scroll-mt-20 bg-[#eef5ea] py-14 sm:py-16"
+ 			>
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+ 						Our Story
+ 					</p>
+@@ -336,7 +336,7 @@ export function AboutPage() {
+ 
+ 			{/* Team / responsibility */}
+ 			<section className="bg-white py-14 sm:py-16">
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+ 						Who is responsible for the experience?
+ 					</p>
+@@ -380,7 +380,7 @@ export function AboutPage() {
+ 				id="office"
+ 				className="scroll-mt-20 border-t border-primary/8 bg-[#f4f8f1] py-14 sm:py-16"
+ 			>
+-				<div className="mx-auto grid max-w-6xl items-center gap-8 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:gap-12">
++				<div className="mx-auto grid max-w-[1200px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:gap-12">
+ 					<div>
+ 						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+ 							Visit us
+@@ -445,7 +445,7 @@ export function AboutPage() {
+ 
+ 			{/* CTA */}
+ 			<section className="px-4 pb-14 sm:px-6 sm:pb-16">
+-				<div className="mx-auto max-w-6xl overflow-hidden rounded-[1.75rem] bg-primary px-6 py-10 text-primary-foreground sm:px-10 sm:py-12">
++				<div className="mx-auto max-w-[1200px] overflow-hidden rounded-[1.75rem] bg-primary px-6 py-10 text-primary-foreground sm:px-10 sm:py-12">
+ 					<div className="max-w-xl">
+ 						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary-foreground/70">
+ 							Ready to experience {BRAND_NAME}?
+diff --git a/components/marketing/become-provider.tsx b/components/marketing/become-provider.tsx
+index 7c428a7..5b64eee 100644
+--- a/components/marketing/become-provider.tsx
++++ b/components/marketing/become-provider.tsx
+@@ -82,7 +82,7 @@ export function BecomeProviderView() {
+ 			<JsonLd data={faqJsonLd(FAQS) ?? {}} />
+ 
+ 			<section className="bg-[#eef5ea] py-12 sm:py-16">
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<MarketingBreadcrumbs
+ 						items={[{ label: "Home", href: "/" }, { label: "Become a provider" }]}
+ 					/>
+@@ -116,7 +116,7 @@ export function BecomeProviderView() {
+ 			</section>
+ 
+ 			<section className="bg-white py-12 sm:py-14">
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 						How to join, step by step
+ 					</h2>
+@@ -140,7 +140,7 @@ export function BecomeProviderView() {
+ 			</section>
+ 
+ 			<section className="bg-[#f4f8f1] py-12 sm:py-14">
+-				<div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-2">
++				<div className="mx-auto grid max-w-[1200px] gap-10 px-4 sm:px-6 lg:grid-cols-2">
+ 					<div>
+ 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 							What you need
+diff --git a/components/marketing/blog-pages.tsx b/components/marketing/blog-pages.tsx
+index 7867882..b59bdbf 100644
+--- a/components/marketing/blog-pages.tsx
++++ b/components/marketing/blog-pages.tsx
+@@ -90,7 +90,7 @@ export function BlogIndexPage({ posts }: { posts: PublicBlogPost[] }) {
+ 					className="pointer-events-none absolute inset-x-0 top-0 h-[28rem] bg-[radial-gradient(ellipse_at_top,_#e8f5e3_0%,_#f4f8f1_55%,_transparent_80%)]"
+ 				/>
+ 
+-				<div className="relative mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
++				<div className="relative mx-auto max-w-[1200px] px-4 py-14 sm:px-6 sm:py-20">
+ 					<header className="max-w-2xl">
+ 						<p className="text-xs font-semibold tracking-[0.14em] text-[#1f5a0b] uppercase">
+ 							{BRAND_NAME} Blog
+diff --git a/components/marketing/booking-confidence.tsx b/components/marketing/booking-confidence.tsx
+new file mode 100644
+index 0000000..1904b0e
+--- /dev/null
++++ b/components/marketing/booking-confidence.tsx
+@@ -0,0 +1,95 @@
++import Link from "next/link";
++import type { ReactNode } from "react";
++import {
++	CalendarCheckIcon,
++	HeadsetIcon,
++	ReceiptTextIcon,
++	ShieldCheckIcon,
++	type LucideIcon,
++} from "lucide-react";
++
++import { BRAND_NAME } from "@/lib/brand";
++import { SHORT_CODE, TELEGRAM_URL, WHATSAPP_URL } from "@/lib/marketing";
++import { cn } from "@/lib/utils";
++
++const linkClass =
++	"font-semibold text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary";
++
++/**
++ * Pricing, payment, cancellation and support at a glance. Each line mirrors the
++ * booking flow: listing price shown before booking, Telebirr or wallet payment
++ * held in escrow, cancel while pending or accepted with the paid amount
++ * refunded to the Zemen wallet.
++ */
++const ITEMS: { icon: LucideIcon; title: string; body: ReactNode }[] = [
++	{
++		icon: ReceiptTextIcon,
++		title: "Clear Pricing",
++		body: "See the price on every listing before you book.",
++	},
++	{
++		icon: ShieldCheckIcon,
++		title: "Secure Payments",
++		body: `Pay with Telebirr or your ${BRAND_NAME} wallet, held in escrow.`,
++	},
++	{
++		icon: CalendarCheckIcon,
++		title: "Flexible Booking",
++		body: "Cancel before work starts and get paid amounts back in your wallet.",
++	},
++	{
++		icon: HeadsetIcon,
++		title: "Dedicated Support",
++		body: (
++			<>
++				Call <a href={`tel:${SHORT_CODE}`} className={linkClass}>{SHORT_CODE}</a>, or reach us on{" "}
++				<a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className={linkClass}>
++					WhatsApp
++				</a>{" "}
++				or{" "}
++				<a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer" className={linkClass}>
++					Telegram
++				</a>
++				.
++			</>
++		),
++	},
++];
++
++export function BookingConfidence({
++	className,
++	headingId = "booking-confidence",
++}: {
++	className?: string;
++	headingId?: string;
++}) {
++	return (
++		<section
++			aria-labelledby={headingId}
++			className={cn("border-t border-black/[0.06] bg-white py-12 sm:py-16 lg:py-20", className)}
++		>
++			<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
++				<div className="flex flex-wrap items-end justify-between gap-4">
++					<h2
++						id={headingId}
++						className="text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-[#0f1a0c]"
++					>
++						Book With Confidence
++					</h2>
++					<Link href="/legal/terms" className={cn(linkClass, "text-[15px]")}>
++						Terms, payments and refunds
++					</Link>
++				</div>
++				<ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
++					{ITEMS.map(({ icon: Icon, title, body }) => (
++						<li key={title} className="rounded-xl border border-black/[0.08] p-5">
++							<Icon className="size-7 text-primary" strokeWidth={1.75} aria-hidden />
++							<p className="mt-4 text-lg font-semibold text-[#0f1a0c]">{title}</p>
++							<p className="mt-1 text-[15px] leading-relaxed text-[#3d5240]">{body}</p>
++						</li>
++					))}
++				</ul>
++			</div>
++		</section>
++	);
++}
+diff --git a/components/marketing/landing-hero-image.tsx b/components/marketing/landing-hero-image.tsx
+index f6e84df..1db0bff 100644
+--- a/components/marketing/landing-hero-image.tsx
++++ b/components/marketing/landing-hero-image.tsx
+@@ -12,8 +12,8 @@ export function LandingHeroImage() {
+ 			preload
+ 			fetchPriority="high"
+ 			quality={70}
+-			sizes="(max-width: 768px) 100vw, (max-width: 1280px) 100vw, 1280px"
+-			className="object-cover object-[center_35%] md:object-center"
++			sizes="(max-width: 640px) 1px, (max-width: 1024px) 448px, 600px"
++			className="object-contain mix-blend-multiply"
+ 		/>
+ 	);
+ }
+diff --git a/components/marketing/landing-page.tsx b/components/marketing/landing-page.tsx
+index 5c13a50..deee6bc 100644
+--- a/components/marketing/landing-page.tsx
++++ b/components/marketing/landing-page.tsx
+@@ -1,23 +1,44 @@
+ "use client";
+ 
+-import Image, { type StaticImageData } from "next/image";
++import Image from "next/image";
+ import Link from "next/link";
+ import { useRouter } from "next/navigation";
+-import { useEffect, useState, type ReactNode } from "react";
++import { useEffect, type ReactNode } from "react";
+ import {
++	AirVentIcon,
+ 	ArrowRightIcon,
+-	CheckIcon,
++	BabyIcon,
++	BadgeCheckIcon,
++	BriefcaseBusinessIcon,
++	BrushIcon,
++	CctvIcon,
++	ChefHatIcon,
+ 	ChevronDownIcon,
++	CircleCheckBigIcon,
++	ClipboardCheckIcon,
++	DropletsIcon,
++	EyeIcon,
++	FileCheckIcon,
++	HammerIcon,
++	HeadsetIcon,
++	HouseIcon,
++	IdCardIcon,
++	PaletteIcon,
+ 	PhoneIcon,
++	ReceiptTextIcon,
++	SearchIcon,
++	SprayCanIcon,
++	StethoscopeIcon,
++	TruckIcon,
++	UserCheckIcon,
++	ZapIcon,
++	type LucideIcon,
+ } from "lucide-react";
+ 
+-import appIcon from "@/assets/images/app_icon.png";
+-import appIconSm from "@/assets/images/optimized/app_icon_sm.png";
+-import authHero from "@/assets/images/optimized/auth_page_hero.jpg";
+ import why1 from "@/assets/images/optimized/why_1.jpg";
+ import why2 from "@/assets/images/optimized/why_2.jpg";
+-import why3 from "@/assets/images/optimized/why_3.jpg";
+-import why4 from "@/assets/images/optimized/why_4.jpg";
++import { BookingConfidence } from "@/components/marketing/booking-confidence";
++import { ListingCard } from "@/components/marketing/listing-card";
+ import { MarketingShell } from "@/components/marketing/site-chrome";
+ import { buttonVariants } from "@/components/ui/button";
+ import { BRAND_NAME, homePathForMode } from "@/lib/brand";
+@@ -26,158 +47,111 @@ import {
+ 	APP_STORE_URL,
+ 	HOME_FAQS,
+ 	PLAY_STORE_URL,
+-	PRIORITY_SERVICE_LINKS,
+ 	SHORT_CODE,
+ 	TRUST_STATS,
+ 	WHATSAPP_URL,
+ } from "@/lib/marketing";
+ import { slugifyCategoryName } from "@/lib/seo-services";
+ import { cn } from "@/lib/utils";
+-import { formatAmount } from "@/services/bookings/types";
+ import type { ProviderService, ServiceCategory } from "@/services/services/types";
+ import { useAuth } from "@/store/useAuth";
+ 
+-const VET_STEPS = [
+-	{
+-		title: "Identity verified",
+-		desc: "We confirm who the provider is before they can take jobs.",
+-	},
+-	{
+-		title: "Documents reviewed",
+-		desc: "IDs and business papers are checked by the Zemen team.",
+-	},
+-	{
+-		title: "Skills assessed",
+-		desc: "Services are tied to approved categories and subcategories.",
+-	},
+-	{
+-		title: "Training & experience verified",
+-		desc: "We verify documented training or work history.",
+-	},
+-	{
+-		title: "Medical checkup completed",
+-		desc: "Required for Zemen providers offering childcare.",
+-	},
+-	{
+-		title: "Supervised on the job",
+-		desc: "We continue to monitor performance and gather feedback after placement. Vetting doesn't stop at hiring.",
+-	},
+-] as const;
++type LandingCategory = ServiceCategory & { slug?: string };
+ 
+-const HOW_IT_WORKS = [
+-	{
+-		step: "1",
+-		title: "Choose a service",
+-		desc: "Browse home service categories in Addis Ababa, from cleaning and cooking to repairs and care.",
+-	},
++type IconItem = { icon: LucideIcon; title: string; desc?: string };
++
++/** Hero proof points: each one is a documented Zemen process. */
++const HERO_TRUST: IconItem[] = [
++	{ icon: BadgeCheckIcon, title: "Verified Professionals" },
++	{ icon: ReceiptTextIcon, title: "Transparent Pricing" },
++	{ icon: HeadsetIcon, title: "Dedicated Support" },
++];
++
++/** Service discovery tiles. Every href is a live service page. */
++const SERVICE_TILES: { label: string; href: string; icon: LucideIcon }[] = [
++	{ label: "Cleaning", href: "/services/domestic-help/cleaning-service", icon: SprayCanIcon },
++	{ label: "Nanny & Babysitting", href: "/services/domestic-help/babysitting", icon: BabyIcon },
++	{ label: "Housemaid", href: "/services/domestic-help/housemaid", icon: HouseIcon },
++	{ label: "Cooking", href: "/services/domestic-help/cooking-service", icon: ChefHatIcon },
++	{ label: "Plumbing", href: "/services/maintenance/plumber", icon: DropletsIcon },
++	{ label: "Electrical", href: "/services/maintenance/electrician", icon: ZapIcon },
++	{ label: "AC Repair", href: "/services/maintenance/ac-repair-and-service", icon: AirVentIcon },
++	{ label: "CCTV", href: "/services/technical/cctv-installation", icon: CctvIcon },
++	{ label: "Moving", href: "/services/logistics/furniture-moving", icon: TruckIcon },
++	{ label: "Maintenance", href: "/services/maintenance", icon: HammerIcon },
++	{ label: "Beauty", href: "/services/domestic-help/makeup", icon: BrushIcon },
++	{ label: "Art & Design", href: "/services/art-and-design", icon: PaletteIcon },
++];
++
++const WHY_POINTS: IconItem[] = [
++	{ icon: IdCardIcon, title: "Identity Verified" },
++	{ icon: ClipboardCheckIcon, title: "Skills Assessed" },
++	{ icon: BriefcaseBusinessIcon, title: "Experience Verified" },
++	{ icon: HeadsetIcon, title: "Ongoing Customer Support" },
++];
++
++const STEPS: IconItem[] = [
++	{ icon: SearchIcon, title: "Choose a Service", desc: "Select the service you need." },
+ 	{
+-		step: "2",
+-		title: "Book a verified provider",
+-		desc: "Pick a listing from a vetted professional and book through the website, app, or call center.",
++		icon: UserCheckIcon,
++		title: "Book a Professional",
++		desc: "Choose an available, verified service provider.",
+ 	},
+ 	{
+-		step: "3",
+-		title: "Get the job done",
+-		desc: "Your provider delivers the service, and Zemen stays available if you need support afterward.",
++		icon: CircleCheckBigIcon,
++		title: "Get It Done",
++		desc: "Receive your service, with support available when needed.",
+ 	},
+-] as const;
+-
+-type LandingCategory = ServiceCategory & { slug?: string };
+-
+-const WHY_IMAGES: { image: StaticImageData; alt: string }[] = [
+-	{ image: why1, alt: "Zemen Service cleaning professional" },
+-	{ image: why2, alt: "Zemen Service cooking and care" },
+-	{ image: why3, alt: "Zemen Service babysitting support" },
+-	{ image: why4, alt: "Zemen Service home help in Addis Ababa" },
+ ];
+ 
+-const HELP_WITH: {
+-	title: string;
+-	desc: string;
+-	image: StaticImageData;
+-	alt: string;
+-	match: string[];
+-}[] = [
++/** The vetting process as practiced today (see HOME_FAQS "How are … vetted?"). */
++const VERIFICATION: IconItem[] = [
++	{ icon: IdCardIcon, title: "Identity Verification", desc: "We confirm who every provider is." },
+ 	{
+-		title: "Home professionals",
+-		desc: "Electricians, plumbers, painters, chefs, and more, booked in minutes.",
+-		image: why1,
+-		alt: "Zemen Service professionals in Addis Ababa",
+-		match: ["maintenance", "electrical", "plumbing", "art"],
++		icon: FileCheckIcon,
++		title: "Document Verification",
++		desc: "IDs and business papers are checked by our team.",
+ 	},
+ 	{
+-		title: "Care & domestic help",
+-		desc: "Trusted caregivers and home support from verified local providers.",
+-		image: why2,
+-		alt: "Domestic help and care with Zemen Service",
+-		match: ["domestic", "care", "nursing", "babysit"],
++		icon: ClipboardCheckIcon,
++		title: "Skills Assessment",
++		desc: "Approved only for the services they are qualified for.",
+ 	},
+ 	{
+-		title: "Repairs & maintenance",
+-		desc: "The right professional at the right time for plumbing and fixes.",
+-		image: why3,
+-		alt: "Home repair and maintenance in Addis Ababa",
+-		match: ["maintenance", "repair", "plumb"],
++		icon: BriefcaseBusinessIcon,
++		title: "Experience Verification",
++		desc: "Documented training or work history is verified.",
+ 	},
+ 	{
+-		title: "Cleaning & quality",
+-		desc: "Quality and cleanliness with trained experts through Zemen Service.",
+-		image: why4,
+-		alt: "Cleaning services in Addis Ababa",
+-		match: ["cleaning", "domestic"],
++		icon: StethoscopeIcon,
++		title: "Medical Checks, Where Required",
++		desc: "Required for providers offering childcare.",
++	},
++	{
++		icon: EyeIcon,
++		title: "Ongoing Supervision",
++		desc: "Performance and feedback are monitored after placement.",
+ 	},
+ ];
+ 
+-function ServiceTile({
+-	service,
+-	onOpen,
+-}: {
+-	service: ProviderService;
+-	onOpen: () => void;
+-}) {
+-	const image = service.serviceImage[0];
+-	const name = service.serviceName || "Service";
++const FAQ_DEFAULT_COUNT = 6;
++
++const SECTION_HEADING =
++	"text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-[#0f1a0c] text-balance";
++const CONTAINER = "mx-auto max-w-[1200px] px-4 sm:px-6";
++
++function FaqItem({ question, answer }: { question: string; answer: string }) {
+ 	return (
+-		<Link
+-			href={`/service/services/${service.id}`}
+-			onClick={onOpen}
+-			className="group flex w-[200px] shrink-0 flex-col overflow-hidden rounded-2xl bg-white text-left shadow-[0_8px_30px_rgba(23,67,9,0.08)] ring-1 ring-black/5 transition hover:-translate-y-0.5 hover:shadow-[0_14px_40px_rgba(23,67,9,0.14)] sm:w-[220px]"
+-		>
+-			<div className="relative aspect-[4/3] overflow-hidden bg-[#e8f5e3]">
+-				{image ? (
+-					<Image
+-						src={image}
+-						alt={`${name} in Addis Ababa`}
+-						fill
+-						sizes="220px"
+-						loading="lazy"
+-						quality={65}
+-						className="object-cover transition duration-500 group-hover:scale-[1.04]"
+-					/>
+-				) : (
+-					<div className="flex size-full items-center justify-center">
+-						<Image
+-							src={appIcon}
+-							alt=""
+-							width={48}
+-							height={48}
+-							className="opacity-35"
+-						/>
+-					</div>
+-				)}
+-			</div>
+-			<div className="flex flex-1 flex-col gap-1 p-3.5">
+-				<p className="line-clamp-2 text-sm font-semibold leading-snug text-[#0f1a0c]">
+-					{name}
+-				</p>
+-				<p className="text-xs text-muted-foreground">
+-					{service.categoryName || service.subCategoryName || "Home service"}
+-				</p>
+-				<p className="mt-auto pt-1 text-sm font-bold tabular-nums text-primary">
+-					{formatAmount(service.price)}
+-				</p>
+-			</div>
+-		</Link>
++		<details className="group border-b border-black/[0.08]">
++			<summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-4 text-left text-[17px] font-semibold text-[#0f1a0c] [&::-webkit-details-marker]:hidden">
++				{question}
++				<ChevronDownIcon
++					className="size-5 shrink-0 text-primary transition-transform duration-200 group-open:rotate-180"
++					aria-hidden
++				/>
++			</summary>
++			<p className="pb-5 pr-8 text-base leading-relaxed text-[#3d5240]">{answer}</p>
++		</details>
+ 	);
+ }
+ 
+@@ -196,644 +170,443 @@ export function LandingPage({
+ 	const { user, setMode } = useAuth();
+ 	const categories = initialCategories;
+ 	const services = initialServices;
+-	const [whyIndex, setWhyIndex] = useState(0);
+ 
+ 	useEffect(() => {
+ 		if (!user) return;
+ 		router.replace(homePathForMode(user.mode));
+ 	}, [user, router]);
+ 
+-	useEffect(() => {
+-		const id = window.setInterval(() => {
+-			setWhyIndex((i) => (i + 1) % WHY_IMAGES.length);
+-		}, 4500);
+-		return () => window.clearInterval(id);
+-	}, []);
+-
+ 	function categoryHref(category: LandingCategory) {
+ 		return `/services/${category.slug || slugifyCategoryName(category.categoryName)}`;
+ 	}
+ 
+-	function helpHref(match: string[]) {
+-		const found = categories.find((c) => {
+-			const slug = (c.slug || slugifyCategoryName(c.categoryName)).toLowerCase();
+-			const name = c.categoryName.toLowerCase();
+-			return match.some((token) => slug.includes(token) || name.includes(token));
+-		});
+-		return found ? categoryHref(found) : "/services";
+-	}
+-
+ 	/** Listing links open the in-app catalog as a guest; the Link handles navigation. */
+ 	function openService() {
+ 		enableGuestBrowse();
+ 		setMode("service");
+ 	}
+ 
++	const faqTop = HOME_FAQS.slice(0, FAQ_DEFAULT_COUNT);
++	const faqMore = HOME_FAQS.slice(FAQ_DEFAULT_COUNT);
++
+ 	return (
+ 		<MarketingShell active="home">
+-			{/* ── Hero: full-bleed auth visual ── */}
+-			<section className="relative min-h-[calc(100svh-4rem)] overflow-hidden">
+-				{/* Edge-to-edge hero image — LCP from server for early discovery */}
+-				<div className="absolute inset-0">
+-					{heroImage}
+-					{/* Readability plane — left fade, not a floating card */}
+-					<div
+-						aria-hidden
+-						className="absolute inset-0 bg-gradient-to-r from-[#f4f8f1] via-[#f4f8f1]/92 to-[#f4f8f1]/25 md:via-[#f4f8f1]/85 md:to-transparent"
+-					/>
+-					<div
+-						aria-hidden
+-						className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#f4f8f1] to-transparent"
+-					/>
+-					{/* Soft brand watermark — desktop only, tiny asset */}
+-					<div
+-						aria-hidden
+-						className="pointer-events-none absolute -right-16 bottom-8 hidden opacity-[0.08] md:right-8 md:block"
+-					>
+-						<Image
+-							src={appIconSm}
+-							alt=""
+-							width={96}
+-							height={96}
+-							loading="lazy"
+-							sizes="96px"
+-							className="size-24 animate-[marketing-float_14s_ease-in-out_infinite]"
+-						/>
+-					</div>
+-				</div>
+-
+-				{/* Hero copy — brand first */}
+-				<div className="relative z-10 mx-auto flex min-h-[calc(100svh-5rem)] max-w-6xl flex-col justify-center px-4 pb-20 pt-10 sm:px-6 lg:pb-28">
+-					<div className="max-w-xl animate-[marketing-fade-up_0.75s_ease_both]">
+-						<p className="font-[family-name:var(--font-sans-app)] text-[clamp(3.25rem,10vw,6.5rem)] font-bold leading-[0.9] tracking-[-0.045em] text-primary">
+-							{BRAND_NAME}
++			{/* ── Hero ── */}
++			<section className="relative z-10 bg-white">
++				<div
++					className={cn(
++						CONTAINER,
++						"grid items-center gap-8 pt-8 pb-10 sm:pt-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-12 lg:py-16",
++					)}
++				>
++					<div>
++						<p className="inline-flex items-center gap-2 rounded-full bg-[#eef5ea] px-3 py-1.5 text-sm font-semibold text-primary">
++							<BadgeCheckIcon className="size-4" aria-hidden />
++							Verified Professionals in Addis Ababa
+ 						</p>
+ 
+-						<h1 className="mt-5 max-w-lg text-[clamp(1.4rem,3.6vw,1.95rem)] font-semibold leading-snug tracking-tight text-[#142610] animate-[marketing-fade-up_0.85s_ease_0.08s_both]">
+-							Premium Home Services in Addis Ababa, Ethiopia
++						<h1 className="mt-5">
++							<span className="block text-[clamp(2.25rem,4.6vw,3.5rem)] font-bold leading-[1.05] tracking-[-0.035em] text-primary text-balance">
++								Your Home. Our Trusted Professionals.
++							</span>{" "}
++							<span className="mt-4 block text-[clamp(1.2rem,2.2vw,1.5rem)] font-semibold leading-snug tracking-tight text-[#0f1a0c]">
++								Premium Home Services in Addis Ababa, Ethiopia
++							</span>
+ 						</h1>
+ 
+-						<p className="mt-3 max-w-md text-base leading-relaxed text-[#3d5240] animate-[marketing-fade-up_0.9s_ease_0.14s_both]">
+-							Book verified professionals for cleaning, housemaid and domestic
+-							help, cooking, babysitting, AC repair, CCTV, movers, beauty, and
+-							home nursing across Addis Ababa.
++						<p className="mt-3 max-w-lg text-[17px] leading-relaxed text-[#3d5240]">
++							Book verified professionals for cleaning, housekeeping, cooking,
++							repairs, and more.
+ 						</p>
+ 
+-						<div className="mt-8 flex flex-wrap items-center gap-3 animate-[marketing-fade-up_0.95s_ease_0.2s_both]">
++						<div className="mt-8 flex gap-3">
+ 							<Link
+ 								href="/services"
+ 								className={cn(
+ 									buttonVariants({ size: "lg" }),
+-									"h-12 rounded-full px-7 text-[15px] shadow-[0_12px_32px_rgba(23,67,9,0.3)]",
++									"h-12 flex-1 rounded-full px-5 text-base sm:flex-none sm:px-8",
+ 								)}
+ 							>
+-								Browse services
+-								<ArrowRightIcon className="ml-1.5 size-4" />
++								Browse Services
++								<ArrowRightIcon className="ml-1.5 size-4" aria-hidden />
+ 							</Link>
+ 							<a
+ 								href={`tel:${SHORT_CODE}`}
+ 								className={cn(
+ 									buttonVariants({ variant: "outline", size: "lg" }),
+-									"h-12 rounded-full border-primary/25 bg-white/90 px-6 text-[15px] backdrop-blur-sm",
++									"h-12 flex-1 rounded-full border-primary/25 bg-white px-5 text-base text-primary sm:flex-none sm:px-7",
+ 								)}
+ 							>
+-								<PhoneIcon className="mr-1.5 size-4" />
++								<PhoneIcon className="mr-1.5 size-4" aria-hidden />
+ 								Call {SHORT_CODE}
+ 							</a>
+ 						</div>
+ 
+-						<ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm text-[#3d5240] animate-[marketing-fade-up_1s_ease_0.26s_both]">
+-							{["Verified providers", "Clear upfront prices", "Support on every booking"].map(
+-								(item) => (
+-									<li key={item} className="inline-flex items-center gap-1.5">
+-										<CheckIcon className="size-4 text-primary" strokeWidth={2.75} />
+-										{item}
+-									</li>
+-								),
+-							)}
++						<ul className="mt-8 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:gap-x-5 sm:gap-y-3">
++							{HERO_TRUST.map(({ icon: Icon, title }) => (
++								<li
++									key={title}
++									className="flex flex-col items-center gap-1.5 rounded-xl bg-[#f7faf5] px-1 py-3 text-center text-sm font-medium leading-tight text-[#142610] sm:flex-row sm:gap-2 sm:whitespace-nowrap sm:bg-transparent sm:p-0 sm:text-left sm:text-[15px]"
++								>
++									<Icon className="size-5 text-primary" strokeWidth={1.75} aria-hidden />
++									{title}
++								</li>
++							))}
+ 						</ul>
+ 					</div>
++
++					{/* Phones go straight from the hero to the stats and services */}
++					<div className="relative mx-auto hidden aspect-square w-full sm:block sm:max-w-md lg:max-w-[600px]">
++						{heroImage}
++					</div>
+ 				</div>
+ 			</section>
+ 
+-			{/* Services */}
++			{/* ── Stats strip (TRUST_STATS are the only published figures) ── */}
++			<section aria-label={`${BRAND_NAME} in numbers`} className="relative z-10 bg-[#f4f8f1]">
++				<dl className={cn(CONTAINER, "grid grid-cols-3 divide-x divide-black/[0.08] py-6 sm:py-8")}>
++					{TRUST_STATS.map((stat) => (
++						<div key={stat.label} className="flex flex-col-reverse items-center px-2 text-center">
++							<dt className="mt-1 text-sm leading-snug text-[#3d5240]">{stat.label}</dt>
++							<dd className="text-[clamp(1.5rem,3.2vw,2.5rem)] font-bold leading-none tabular-nums text-primary">
++								{stat.value}
++							</dd>
++						</div>
++					))}
++				</dl>
++			</section>
++
++			{/* ── Service discovery ── */}
+ 			<section
+ 				id="services"
+-				className="relative z-10 scroll-mt-20 border-t border-primary/10 bg-white py-14 sm:py-16"
++				className="relative z-10 scroll-mt-20 bg-white py-12 sm:py-16 lg:py-20"
+ 			>
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+-					<div className="flex flex-wrap items-end justify-between gap-3">
+-						<div>
+-							<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+-								Home services
+-							</p>
+-							<h2 className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+-								Services in Addis Ababa
+-							</h2>
+-							<p className="mt-1.5 max-w-xl text-sm text-[#3d5240]">
+-								Explore cleaning, cooking, domestic help, repairs, maintenance,
+-								movers, beauty, care, and more from verified providers.
+-							</p>
+-						</div>
++				<div className={CONTAINER}>
++					<div className="flex flex-wrap items-end justify-between gap-4">
++						<h2 className={SECTION_HEADING}>What Can We Help You With?</h2>
+ 						<Link
+ 							href="/services"
+-							className="inline-flex items-center gap-1 text-sm font-semibold text-primary"
++							className="inline-flex min-h-11 items-center gap-1 text-base font-semibold text-primary"
+ 						>
+-							View all services
+-							<ArrowRightIcon className="size-3.5" />
++							All services
++							<ArrowRightIcon className="size-4" aria-hidden />
+ 						</Link>
+ 					</div>
+ 
+-					<ul className="mt-5 flex flex-wrap gap-2">
+-						{PRIORITY_SERVICE_LINKS.map((item) => (
+-							<li key={item.href}>
++					<ul className="mt-8 grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6">
++						{SERVICE_TILES.map(({ label, href, icon: Icon }) => (
++							<li key={href}>
+ 								<Link
+-									href={item.href}
+-									className="inline-flex rounded-full bg-[#f7faf5] px-3.5 py-1.5 text-sm font-medium text-primary ring-1 ring-primary/15 transition hover:bg-white"
++									href={href}
++									className="group flex h-full min-h-28 flex-col items-center justify-center gap-3 rounded-xl border border-black/[0.08] px-2 py-4 text-center transition-colors hover:border-primary/40 hover:bg-[#f7faf5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:bg-[#eef5ea]"
+ 								>
+-									{item.label}
++									<span className="flex size-12 items-center justify-center rounded-full bg-[#eef5ea] text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
++										<Icon className="size-6" strokeWidth={1.75} aria-hidden />
++									</span>
++									<span className="text-sm font-semibold leading-tight text-[#0f1a0c] sm:text-[15px]">
++										{label}
++									</span>
+ 								</Link>
+ 							</li>
+ 						))}
+ 					</ul>
+ 
+ 					{categories.length > 0 ? (
+-						<ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
++						<nav aria-label="Service categories" className="mt-6 flex flex-wrap items-center gap-x-1 gap-y-1 text-[15px]">
++							<span className="mr-2 text-[#3d5240]">Browse by category:</span>
+ 							{categories.map((c) => (
+-								<li key={c.id}>
+-									<Link
+-										href={categoryHref(c)}
+-										className="group flex items-center justify-between gap-3 rounded-2xl bg-[#f7faf5] px-4 py-3.5 ring-1 ring-black/5 transition hover:-translate-y-0.5 hover:bg-white hover:shadow-[0_10px_28px_rgba(23,67,9,0.08)]"
+-									>
+-										<span>
+-											<span className="block text-[15px] font-semibold text-[#0f1a0c]">
+-												{c.categoryName}
+-											</span>
+-											<span className="mt-0.5 block text-sm text-[#52634c]">
+-												{c.categoryName} services in Addis Ababa
+-											</span>
+-										</span>
+-										<ArrowRightIcon className="size-4 shrink-0 text-primary transition group-hover:translate-x-0.5" />
+-									</Link>
+-								</li>
++								<Link
++									key={c.id}
++									href={categoryHref(c)}
++									className="inline-flex min-h-10 items-center rounded-full px-3 font-semibold text-primary underline-offset-4 hover:bg-[#f3f8f0] hover:underline"
++								>
++									{c.categoryName}
++								</Link>
+ 							))}
+-						</ul>
++						</nav>
+ 					) : null}
++				</div>
++			</section>
+ 
+-					<div className="mt-10 flex flex-wrap items-end justify-between gap-3">
+-						<div>
+-							<h3 className="text-lg font-bold tracking-tight text-[#0f1a0c]">
+-								Popular listings
+-							</h3>
+-							<p className="mt-1 text-sm text-muted-foreground">
+-								Real listings from verified providers in Addis Ababa.
+-							</p>
+-						</div>
++			{/* ── Popular services ── */}
++			<section className="relative z-10 border-t border-black/[0.06] bg-[#f7faf5] py-12 sm:py-16 lg:py-20">
++				<div className={CONTAINER}>
++					<div className="flex flex-wrap items-end justify-between gap-4">
++						<h2 className={SECTION_HEADING}>Popular Services</h2>
+ 						<Link
+ 							href="/services"
+-							className="inline-flex items-center gap-1 text-sm font-semibold text-primary"
++							className="inline-flex min-h-11 items-center gap-1 text-base font-semibold text-primary"
+ 						>
+-							See all listings
+-							<ArrowRightIcon className="size-3.5" />
++							See all
++							<ArrowRightIcon className="size-4" aria-hidden />
+ 						</Link>
+ 					</div>
+ 
+-					<div className="mt-5 -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 scrollbar-none sm:mx-0 sm:px-0">
+-						{services.length === 0 ? (
+-							<p className="py-10 text-sm text-muted-foreground">
+-								Services will appear here once providers publish listings.
+-							</p>
+-						) : (
+-							services.map((s) => (
+-								<ServiceTile key={s.id} service={s} onOpen={openService} />
+-							))
+-						)}
+-					</div>
++					{services.length === 0 ? (
++						<p className="py-10 text-base text-[#3d5240]">
++							Services will appear here once providers publish listings.
++						</p>
++					) : (
++						<ul className="-mx-4 mt-8 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-2 scrollbar-none sm:mx-0 sm:grid sm:snap-none sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-4">
++							{services.map((s) => (
++								<li key={s.id} className="w-[72%] max-w-[17rem] shrink-0 snap-start sm:w-auto sm:max-w-none">
++									<ListingCard
++										service={s}
++										href={`/service/services/${s.id}`}
++										onOpen={openService}
++										sizes="(max-width: 640px) 72vw, (max-width: 1024px) 50vw, 290px"
++									/>
++								</li>
++							))}
++						</ul>
++					)}
+ 				</div>
+ 			</section>
+ 
+-			{/* Why Zemen Service */}
++			{/* ── Why Zemen Service ── */}
+ 			<section
+ 				id="why"
+-				className="relative z-10 scroll-mt-20 overflow-hidden bg-white py-14 sm:py-18"
++				className="relative z-10 scroll-mt-20 bg-white py-12 sm:py-16 lg:py-20"
+ 			>
+-				<div className="mx-auto grid max-w-6xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-14">
++				<div className={cn(CONTAINER, "grid items-center gap-10 lg:grid-cols-2 lg:gap-16")}>
++					<figure className="relative order-last aspect-[5/4] overflow-hidden rounded-2xl bg-[#e8f5e3] lg:order-first lg:aspect-square">
++						<Image
++							src={why1}
++							alt="Zemen Service professionals in uniform: technicians, a nanny, a cook and a painter"
++							fill
++							loading="lazy"
++							quality={70}
++							sizes="(max-width: 1024px) 92vw, 570px"
++							className="object-cover object-[center_62%]"
++						/>
++					</figure>
+ 					<div>
+-						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+-							Trusted in Addis Ababa
+-						</p>
+-						<h2 className="mt-2 text-[clamp(1.75rem,3.8vw,2.4rem)] font-bold tracking-tight text-[#0f1a0c]">
+-							Why {BRAND_NAME}?
+-						</h2>
+-						<div className="mt-2 h-0.5 w-16 bg-primary" />
+-						<p className="mt-5 text-[15px] leading-relaxed text-[#3d5240]">
+-							{BRAND_NAME} helps households in Addis Ababa book trusted home
+-							services with confidence. With {TRUST_STATS[0].value} years of
+-							experience, {TRUST_STATS[1].value} providers, and{" "}
+-							{TRUST_STATS[2].value} services delivered, we carefully vet and
+-							upskill certified professionals for cleaning, cooking, domestic
+-							help, repairs, and care.
+-						</p>
+-						<p className="mt-4 text-[15px] leading-relaxed text-[#3d5240]">
+-							Easy booking through our app, website, call center (
+-							<a
+-								href={`tel:${SHORT_CODE}`}
+-								className="font-semibold text-primary underline-offset-4 hover:underline"
+-							>
+-								{SHORT_CODE}
+-							</a>
+-							), or{" "}
+-							<a
+-								href={WHATSAPP_URL}
+-								target="_blank"
+-								rel="noreferrer"
+-								className="font-semibold text-primary underline-offset-4 hover:underline"
+-							>
+-								WhatsApp
+-							</a>
+-							, with support when you need it and a satisfaction focus on every
+-							visit.
++						<h2 className={SECTION_HEADING}>Your Home Deserves Trusted Professionals.</h2>
++						<p className="mt-4 max-w-lg text-[17px] leading-relaxed text-[#3d5240]">
++							Every {BRAND_NAME} provider goes through verification and assessment
++							before serving customers.
+ 						</p>
+-						<dl className="mt-7 grid grid-cols-3 gap-3">
+-							{TRUST_STATS.map((stat) => (
+-								<div
+-									key={stat.label}
+-									className="rounded-2xl bg-[#f7faf5] px-3 py-3 text-center ring-1 ring-black/5"
+-								>
+-									<dt className="text-lg font-bold tabular-nums text-primary sm:text-xl">
+-										{stat.value}
+-									</dt>
+-									<dd className="mt-0.5 text-[11px] leading-snug text-[#52634c] sm:text-xs">
+-										{stat.label}
+-									</dd>
+-								</div>
+-							))}
+-						</dl>
+-						<ul className="mt-7 space-y-3">
+-							{[
+-								"Identity, documents, skills & experience checked",
+-								"Book via app, web, call center, or WhatsApp",
+-								"Dedicated account manager",
+-								"Satisfaction guarantee every visit",
+-							].map((item) => (
+-								<li key={item} className="flex items-center gap-3 text-[15px] text-[#142610]">
+-									<span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#e8f5e3]">
+-										<CheckIcon
+-											className="size-3.5 text-primary"
+-											strokeWidth={2.75}
+-										/>
++						<ul className="mt-8 grid grid-cols-2 gap-4">
++							{WHY_POINTS.map(({ icon: Icon, title }) => (
++								<li key={title} className="flex items-center gap-3">
++									<span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#eef5ea] text-primary">
++										<Icon className="size-5" strokeWidth={1.75} aria-hidden />
++									</span>
++									<span className="text-base font-semibold leading-snug text-[#0f1a0c]">
++										{title}
+ 									</span>
+-									{item}
+ 								</li>
+ 							))}
+ 						</ul>
+-						<div className="mt-8 flex flex-wrap gap-3">
++						<div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+ 							<Link
+ 								href="/services"
+-								className={cn(
+-									buttonVariants({ size: "lg" }),
+-									"h-11 rounded-full px-6",
+-								)}
++								className={cn(buttonVariants({ size: "lg" }), "h-12 rounded-full px-7 text-base")}
+ 							>
+-								Browse services
+-								<ArrowRightIcon className="ml-1.5 size-4" />
++								Browse Services
++								<ArrowRightIcon className="ml-1.5 size-4" aria-hidden />
+ 							</Link>
+ 							<a
+-								href={`tel:${SHORT_CODE}`}
+-								className={cn(
+-									buttonVariants({ variant: "outline", size: "lg" }),
+-									"h-11 rounded-full border-primary/25 px-5",
+-								)}
++								href="#verification"
++								className="inline-flex min-h-11 items-center text-base font-semibold text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary"
+ 							>
+-								<PhoneIcon className="mr-1.5 size-4" />
+-								Call {SHORT_CODE}
++								Learn about our verification process
+ 							</a>
+ 						</div>
+ 					</div>
+-
+-					<div className="relative">
+-						<div className="relative aspect-[4/5] overflow-hidden rounded-[1.75rem] bg-[#e8f5e3] shadow-[0_24px_60px_rgba(23,67,9,0.14)] sm:aspect-[5/4] lg:aspect-[4/5]">
+-							{WHY_IMAGES.map((slide, i) => (
+-								<div
+-									key={slide.alt}
+-									className={cn(
+-										"absolute inset-0 transition-opacity duration-700 ease-out",
+-										i === whyIndex ? "opacity-100" : "opacity-0",
+-									)}
+-									aria-hidden={i !== whyIndex}
+-								>
+-									<Image
+-										src={slide.image}
+-										alt={slide.alt}
+-										fill
+-										loading="lazy"
+-										quality={65}
+-										sizes="(max-width: 1024px) 90vw, 520px"
+-										className={cn(
+-											"object-cover",
+-											i === whyIndex &&
+-												"animate-[marketing-why-ken_2s_ease-out_forwards]",
+-										)}
+-									/>
+-								</div>
+-							))}
+-							<div
+-								aria-hidden
+-								className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0f1a0c]/35 via-transparent to-transparent"
+-							/>
+-							<div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-3">
+-								<p className="text-sm font-medium text-white drop-shadow">
+-									Cleaning · Cooking · Babysitting
+-								</p>
+-								<div className="flex items-center">
+-									{WHY_IMAGES.map((slide, i) => (
+-										<button
+-											key={slide.alt}
+-											type="button"
+-											aria-label={`Show image ${i + 1}`}
+-											aria-current={i === whyIndex ? "true" : undefined}
+-											onClick={() => setWhyIndex(i)}
+-											className="flex size-11 items-center justify-center"
+-										>
+-											<span
+-												className={cn(
+-													"block h-1.5 rounded-full transition-all duration-300",
+-													i === whyIndex
+-														? "w-6 bg-white"
+-														: "w-1.5 bg-white/45",
+-												)}
+-											/>
+-										</button>
+-									))}
+-								</div>
+-							</div>
+-						</div>
+-					</div>
+ 				</div>
+ 			</section>
+ 
+-			{/* How it works */}
++			{/* ── How it works ── */}
+ 			<section
+ 				id="how-it-works"
+-				className="relative z-10 scroll-mt-20 border-t border-primary/8 bg-[#f4f8f1] py-14 sm:py-16"
++				className="relative z-10 scroll-mt-20 border-t border-black/[0.06] bg-[#f7faf5] py-12 sm:py-16 lg:py-20"
+ 			>
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
+-					<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+-						Simple booking
+-					</p>
+-					<h2 className="mt-2 text-[clamp(1.65rem,3.5vw,2.15rem)] font-bold tracking-tight text-[#0f1a0c]">
+-						How it works
++				<div className={CONTAINER}>
++					<h2 className={cn(SECTION_HEADING, "md:text-center")}>
++						Book a Service in 3 Simple Steps.
+ 					</h2>
+-					<p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-[#3d5240]">
+-						From finding a cleaner, cook, plumber, or caregiver to confirming
+-						the booking, {BRAND_NAME} keeps the process clear and local to Addis
+-						Ababa.
+-					</p>
+-					<ol className="mt-8 grid gap-4 md:grid-cols-3">
+-						{HOW_IT_WORKS.map((item) => (
++					<ol className="relative mt-10 grid gap-6 md:grid-cols-3 md:gap-8">
++						{/* Connecting line through the step icons (desktop) */}
++						<span
++							aria-hidden
++							className="absolute top-8 right-[16.67%] left-[16.67%] hidden h-px bg-primary/25 md:block"
++						/>
++						{STEPS.map(({ icon: Icon, title, desc }, i) => (
+ 							<li
+-								key={item.step}
+-								className="rounded-2xl bg-white p-5 shadow-[0_6px_24px_rgba(23,67,9,0.05)] ring-1 ring-black/5"
++								key={title}
++								className="relative flex gap-4 md:flex-col md:items-center md:text-center"
+ 							>
+-								<span className="flex size-9 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+-									{item.step}
++								<span className="relative flex size-16 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-white text-primary">
++									<Icon className="size-7" strokeWidth={1.75} aria-hidden />
+ 								</span>
+-								<h3 className="mt-4 text-[15px] font-semibold text-[#0f1a0c]">
+-									{item.title}
+-								</h3>
+-								<p className="mt-1.5 text-sm leading-relaxed text-[#52634c]">
+-									{item.desc}
+-								</p>
++								<div>
++									<p className="text-sm font-semibold tabular-nums text-primary">
++										Step {String(i + 1).padStart(2, "0")}
++									</p>
++									<h3 className="mt-1 text-lg font-semibold text-[#0f1a0c] sm:text-xl">
++										{title}
++									</h3>
++									<p className="mt-1 text-base leading-relaxed text-[#3d5240]">{desc}</p>
++								</div>
+ 							</li>
+ 						))}
+ 					</ol>
+ 				</div>
+ 			</section>
+ 
+-			{/* How we vet + what Zemen helps with */}
++			{/* ── Provider verification ── */}
+ 			<section
+-				id="about"
+-				className="relative z-10 scroll-mt-20 bg-[#eef5ea] py-14 sm:py-18"
++				id="verification"
++				className="relative z-10 scroll-mt-20 bg-[#174309] py-16 text-white sm:py-20"
+ 			>
+-				<div className="mx-auto grid max-w-6xl gap-12 px-4 sm:px-6 lg:grid-cols-2 lg:gap-16">
+-					{/* Left — vetting */}
+-					<div>
+-						<h2 className="text-[clamp(1.65rem,3.5vw,2.15rem)] font-bold tracking-tight text-primary">
+-							How we vet every provider
+-						</h2>
+-						<div className="mt-2 h-0.5 w-16 bg-primary" />
+-						<p className="mt-4 text-[15px] leading-relaxed text-[#3d5240]">
+-							Trust matters when someone enters your home. Before a {BRAND_NAME}{" "}
+-							provider can take jobs in Addis Ababa, we review identity,
+-							documents, skills, and experience, then keep monitoring after
+-							placement.
+-						</p>
+-						<ul className="mt-8 space-y-5">
+-							{VET_STEPS.map((step) => (
+-								<li key={step.title} className="flex gap-3.5">
+-									<span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-primary/15">
+-										<CheckIcon
+-											className="size-3.5 text-primary"
+-											strokeWidth={2.75}
+-										/>
+-									</span>
+-									<div>
+-										<p className="text-[15px] font-semibold text-[#0f1a0c]">
+-											{step.title}
+-										</p>
+-										<p className="mt-0.5 text-sm leading-relaxed text-[#52634c]">
+-											{step.desc}
+-										</p>
+-									</div>
+-								</li>
+-							))}
+-						</ul>
+-					</div>
+-
+-					{/* Right — help with */}
+-					<div id="help" className="scroll-mt-24">
+-						<h2 className="text-[clamp(1.65rem,3.5vw,2.15rem)] font-bold tracking-tight text-primary">
+-							What can Zemen help with?
+-						</h2>
+-						<div className="mt-2 h-0.5 w-16 bg-primary" />
+-						<div className="mt-8 space-y-3">
+-							{HELP_WITH.map((item) => (
+-								<Link
+-									key={item.title}
+-									href={helpHref(item.match)}
+-									className="group flex w-full items-center gap-4 rounded-2xl bg-white p-3.5 text-left shadow-[0_6px_24px_rgba(23,67,9,0.07)] ring-1 ring-black/5 transition hover:-translate-y-0.5 hover:shadow-[0_12px_32px_rgba(23,67,9,0.12)]"
+-								>
+-									<div className="relative size-[72px] shrink-0 overflow-hidden rounded-xl bg-[#e8f5e3] sm:size-[84px]">
+-										<Image
+-											src={item.image}
+-											alt={item.alt}
+-											fill
+-											sizes="84px"
+-											className="object-cover transition duration-500 group-hover:scale-[1.04]"
+-										/>
+-									</div>
+-									<div className="min-w-0 flex-1">
+-										<p className="text-[15px] font-semibold text-[#0f1a0c]">
+-											{item.title}
+-										</p>
+-										<p className="mt-0.5 line-clamp-2 text-sm leading-relaxed text-[#52634c]">
+-											{item.desc}
+-										</p>
+-										<span className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-primary">
+-											Explore {item.title}
+-											<ArrowRightIcon className="size-3.5 transition group-hover:translate-x-0.5" />
+-										</span>
+-									</div>
+-								</Link>
+-							))}
+-						</div>
+-					</div>
++				<div className={CONTAINER}>
++					<h2 className="text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-balance">
++						Verified Before They Enter Your Home.
++					</h2>
++					<p className="mt-3 text-[17px] text-white/85">
++						Your safety and confidence come first.
++					</p>
++					<ul className="mt-10 grid gap-x-8 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
++						{VERIFICATION.map(({ icon: Icon, title, desc }) => (
++							<li key={title} className="flex gap-4">
++								<span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white">
++									<Icon className="size-6" strokeWidth={1.75} aria-hidden />
++								</span>
++								<div>
++									<p className="text-lg font-semibold">{title}</p>
++									<p className="mt-1 text-[15px] leading-relaxed text-white/80">{desc}</p>
++								</div>
++							</li>
++						))}
++					</ul>
+ 				</div>
+ 			</section>
+ 
+-			{/* FAQ — mirrored as FAQPage JSON-LD in app/page.tsx */}
++			<BookingConfidence />
++
++			{/* ── FAQ: mirrored as FAQPage JSON-LD in app/home/page.tsx; all answers stay in the HTML ── */}
+ 			<section
+ 				id="faq"
+-				className="relative z-10 scroll-mt-20 bg-white py-14 sm:py-16"
++				className="relative z-10 scroll-mt-20 border-t border-black/[0.06] bg-[#f7faf5] py-12 sm:py-16 lg:py-20"
+ 			>
+-				<div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
++				<div className={cn(CONTAINER, "grid gap-8 lg:grid-cols-[1fr_1.7fr] lg:gap-16")}>
+ 					<div>
+-						<p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+-							FAQ
+-						</p>
+-						<h2 className="mt-2 text-[clamp(1.65rem,3.5vw,2.15rem)] font-bold tracking-tight text-[#0f1a0c]">
+-							Questions about home services in Addis Ababa
+-						</h2>
+-						<p className="mt-3 text-[15px] leading-relaxed text-[#3d5240]">
+-							Can&apos;t find your answer? Call{" "}
++						<h2 className={SECTION_HEADING}>Frequently Asked Questions</h2>
++						<p className="mt-3 text-base leading-relaxed text-[#3d5240]">
++							Still need help? Call{" "}
+ 							<a
+ 								href={`tel:${SHORT_CODE}`}
+ 								className="font-semibold text-primary underline-offset-4 hover:underline"
+ 							>
+ 								{SHORT_CODE}
+ 							</a>{" "}
+-							or message us on{" "}
++							or{" "}
+ 							<a
+ 								href={WHATSAPP_URL}
+ 								target="_blank"
+ 								rel="noreferrer"
+ 								className="font-semibold text-primary underline-offset-4 hover:underline"
+ 							>
+-								WhatsApp
++								WhatsApp us
+ 							</a>
+ 							.
+ 						</p>
+ 					</div>
+-					<div className="divide-y divide-black/8 border-y border-black/8">
+-						{HOME_FAQS.map((faq) => (
+-							<details key={faq.question} className="group py-1">
+-								<summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 text-left text-[15px] font-semibold text-[#0f1a0c] [&::-webkit-details-marker]:hidden">
+-									{faq.question}
+-									<ChevronDownIcon className="size-4 shrink-0 text-primary transition group-open:rotate-180" />
++					<div className="border-t border-black/[0.08]">
++						{faqTop.map((faq) => (
++							<FaqItem key={faq.question} {...faq} />
++						))}
++						{faqMore.length > 0 ? (
++							<details className="group/more">
++								<summary className="mt-6 inline-flex h-11 cursor-pointer list-none items-center gap-2 rounded-full border border-primary/25 bg-white px-5 text-[15px] font-semibold text-primary transition-colors hover:border-primary/50 group-open/more:hidden [&::-webkit-details-marker]:hidden">
++									View all FAQs ({HOME_FAQS.length})
++									<ChevronDownIcon className="size-4" aria-hidden />
+ 								</summary>
+-								<p className="pb-4 pr-8 text-sm leading-relaxed text-[#52634c]">
+-									{faq.answer}
+-								</p>
++								{faqMore.map((faq) => (
++									<FaqItem key={faq.question} {...faq} />
++								))}
+ 							</details>
+-						))}
++						) : null}
+ 					</div>
+ 				</div>
+ 			</section>
+ 
+-			{/* Closing CTA */}
+-			<section className="relative z-10 bg-white px-4 pb-14 sm:px-6 sm:pb-16">
+-				<div className="relative mx-auto max-w-6xl overflow-hidden rounded-[1.75rem] bg-[#174309]">
+-					<div className="grid lg:grid-cols-2">
+-						<div className="relative z-10 px-6 py-10 text-white sm:px-10 sm:py-12">
+-							<div
+-								aria-hidden
+-								className="pointer-events-none absolute -left-6 -top-6 opacity-20"
+-							>
+-								<Image
+-									src={appIconSm}
+-									alt=""
+-									width={112}
+-									height={112}
+-									className="size-28 brightness-0 invert"
+-								/>
+-							</div>
+-							<div className="relative max-w-md">
+-								<p className="text-xs font-semibold uppercase tracking-[0.14em] text-white/70">
+-									Ready when you are
+-								</p>
+-								<h2 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+-									Book premium home help in Addis Ababa
+-								</h2>
+-								<p className="mt-2 text-sm leading-relaxed text-white/80">
+-									Browse verified providers online, use the {BRAND_NAME} app, or
+-									call {SHORT_CODE} and we&apos;ll book for you.
+-								</p>
+-								<div className="mt-6 flex flex-wrap gap-3">
+-									<Link
+-										href="/services"
+-										className="inline-flex h-11 items-center rounded-full bg-white px-6 text-sm font-semibold text-primary transition hover:bg-white/90"
+-									>
+-										Browse services
+-									</Link>
+-									<a
+-										href={WHATSAPP_URL}
+-										target="_blank"
+-										rel="noreferrer"
+-										className="inline-flex h-11 items-center rounded-full border border-white/35 px-5 text-sm font-semibold text-white transition hover:bg-white/10"
+-									>
+-										WhatsApp us
+-									</a>
+-								</div>
+-								<div className="mt-6 flex flex-wrap items-center gap-2">
+-									<a href={PLAY_STORE_URL} target="_blank" rel="noreferrer">
+-										<Image
+-											src="/marketing/google-play-badge.svg"
+-											alt="Get Zemen Service on Google Play"
+-											width={120}
+-											height={36}
+-											className="h-9 w-auto"
+-										/>
+-									</a>
+-									<a href={APP_STORE_URL} target="_blank" rel="noreferrer">
+-										<Image
+-											src="/marketing/app-store-badge.svg"
+-											alt="Download Zemen Service on the App Store"
+-											width={108}
+-											height={36}
+-											className="h-9 w-auto"
+-										/>
+-									</a>
+-								</div>
+-								<p className="mt-6 text-sm text-white/70">
+-									Are you a home service professional?{" "}
+-									<Link
+-										href="/signup?mode=provider"
+-										className="font-semibold text-white underline-offset-4 hover:underline"
+-									>
+-										Join as a provider
+-									</Link>
+-								</p>
+-							</div>
+-						</div>
+-						<div className="relative hidden min-h-[260px] lg:block">
++			{/* ── Final call to action ── */}
++			<section className="relative z-10 bg-white py-12 sm:py-16 lg:py-20">
++				<div className={CONTAINER}>
++					<div className="grid overflow-hidden rounded-2xl bg-[#eef5ea] lg:grid-cols-2">
++						<div className="relative aspect-[16/10] lg:aspect-auto lg:min-h-[420px]">
+ 							<Image
+-								src={authHero}
+-								alt=""
++								src={why2}
++								alt="A Zemen Service nanny with a child at home"
+ 								fill
+ 								loading="lazy"
+ 								quality={65}
+-								sizes="(max-width: 1280px) 50vw, 640px"
+-								className="object-cover object-center opacity-95"
+-							/>
+-							<div
+-								aria-hidden
+-								className="absolute inset-0 bg-gradient-to-r from-primary via-primary/40 to-transparent"
++								sizes="(max-width: 1024px) 100vw, 600px"
++								className="object-cover object-[center_35%]"
+ 							/>
+ 						</div>
++						<div className="px-6 py-10 sm:px-10 sm:py-12 lg:self-center">
++							<h2 className={SECTION_HEADING}>
++								Reliable Home Services Are Just a Booking Away.
++							</h2>
++							<p className="mt-3 text-[17px] leading-relaxed text-[#3d5240]">
++								Book verified professionals directly through {BRAND_NAME}.
++							</p>
++							<div className="mt-8 flex flex-wrap gap-3">
++								<Link
++									href="/services"
++									className={cn(buttonVariants({ size: "lg" }), "h-12 rounded-full px-7 text-base")}
++								>
++									Book a Service
++								</Link>
++								<a
++									href={`tel:${SHORT_CODE}`}
++									className={cn(
++										buttonVariants({ variant: "outline", size: "lg" }),
++										"h-12 rounded-full border-primary/25 bg-white px-5 text-base text-primary",
++									)}
++								>
++									<PhoneIcon className="mr-1.5 size-4" aria-hidden />
++									Call {SHORT_CODE}
++								</a>
++								<a
++									href={WHATSAPP_URL}
++									target="_blank"
++									rel="noreferrer"
++									className={cn(
++										buttonVariants({ variant: "outline", size: "lg" }),
++										"h-12 rounded-full border-primary/25 bg-white px-5 text-base text-primary",
++									)}
++								>
++									WhatsApp
++								</a>
++							</div>
++							<div className="mt-6 flex flex-wrap items-center gap-2">
++								<a href={PLAY_STORE_URL} target="_blank" rel="noreferrer">
++									<Image
++										src="/marketing/google-play-badge.svg"
++										alt="Get Zemen Service on Google Play"
++										width={120}
++										height={36}
++										className="h-10 w-auto"
++									/>
++								</a>
++								<a href={APP_STORE_URL} target="_blank" rel="noreferrer">
++									<Image
++										src="/marketing/app-store-badge.svg"
++										alt="Download Zemen Service on the App Store"
++										width={108}
++										height={36}
++										className="h-10 w-auto"
++									/>
++								</a>
++							</div>
++						</div>
+ 					</div>
+ 				</div>
+ 			</section>
+-
+ 		</MarketingShell>
+ 	);
+ }
+diff --git a/components/marketing/listing-card.tsx b/components/marketing/listing-card.tsx
+new file mode 100644
+index 0000000..a13d804
+--- /dev/null
++++ b/components/marketing/listing-card.tsx
+@@ -0,0 +1,142 @@
++import Image from "next/image";
++import Link from "next/link";
++import { StarIcon } from "lucide-react";
++
++import appIcon from "@/assets/images/app_icon.png";
++import { isRecurringPricingType, normalizeBillingInterval } from "@/lib/recurring";
++import { cn } from "@/lib/utils";
++import { formatAmount } from "@/services/bookings/types";
++import type { ProviderService } from "@/services/services/types";
++
++/** Fewer reviews than this is too thin to show as a rating. */
++const MIN_REVIEWS_FOR_RATING = 3;
++
++/** Average star rating from the listing's own review totals; null when too few reviews. */
++export function listingRating(
++	service: Pick<ProviderService, "reviewSum" | "reviewCount">,
++): { average: number; count: number } | null {
++	const count = Number(service.reviewCount ?? 0) || 0;
++	const sum = Number(service.reviewSum ?? 0) || 0;
++	if (count < MIN_REVIEWS_FOR_RATING || sum <= 0) return null;
++	return { average: Math.min(5, sum / count), count };
++}
++
++const ETHIOPIC = /[ሀ-፿]/;
++const LATIN = /[A-Za-z]/;
++
++/**
++ * The English pages show the English part of bilingual provider titles such
++ * as "ሞግዚት (Nanny)". Titles in one language are shown as written.
++ */
++export function listingDisplayName(raw: string): string {
++	const name = raw.replace(/\s+/g, " ").trim();
++	const match = /^(.*?)\(\s*([^()]+?)\s*\)\s*$/.exec(name);
++	if (!match) return name;
++	const outside = match[1].trim();
++	const inside = match[2].trim();
++	if (ETHIOPIC.test(outside) && LATIN.test(inside) && !ETHIOPIC.test(inside)) return inside;
++	if (ETHIOPIC.test(inside) && LATIN.test(outside) && !ETHIOPIC.test(outside)) return outside;
++	return name;
++}
++
++const PERIOD_UNIT: Record<string, string> = {
++	minute: "minute",
++	hour: "hour",
++	week: "week",
++	month: "month",
++	quarter: "quarter",
++	year: "year",
++};
++
++/** Billing unit next to the price: "/ month" for recurring plans, "one-time" otherwise. */
++export function listingPriceUnit(
++	service: Pick<ProviderService, "pricingType" | "billingInterval" | "billingIntervalCount">,
++): string {
++	if (!isRecurringPricingType(service.pricingType)) return "one-time";
++	const key = normalizeBillingInterval(service.billingInterval).toLowerCase();
++	const unit = Object.entries(PERIOD_UNIT).find(([k]) => key.includes(k))?.[1] ?? "month";
++	const n = service.billingIntervalCount > 1 ? service.billingIntervalCount : 1;
++	return n > 1 ? `every ${n} ${unit}s` : `/ ${unit}`;
++}
++
++/**
++ * One listing card for every marketing surface: photo, name, price with its
++ * billing unit, a rating only when the listing has enough reviews, and a book action.
++ */
++export function ListingCard({
++	service,
++	href,
++	actionLabel = "Book now",
++	fallbackName = "Home service",
++	sizes = "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw",
++	onOpen,
++	className,
++}: {
++	service: ProviderService;
++	href: string;
++	actionLabel?: string;
++	fallbackName?: string;
++	sizes?: string;
++	onOpen?: () => void;
++	className?: string;
++}) {
++	const image = service.serviceImage[0];
++	const fullName = service.serviceName?.trim() || fallbackName;
++	const name = listingDisplayName(fullName);
++	const rating = listingRating(service);
++
++	return (
++		<Link
++			href={href}
++			onClick={onOpen}
++			title={fullName !== name ? fullName : undefined}
++			className={cn(
++				"group flex h-full flex-col overflow-hidden rounded-xl border border-black/[0.08] bg-white text-left transition-colors hover:border-primary/35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
++				className,
++			)}
++		>
++			<div className="relative aspect-[4/3] overflow-hidden bg-[#eef3eb]">
++				{image ? (
++					<Image
++						src={image}
++						alt={`${fullName} in Addis Ababa`}
++						fill
++						sizes={sizes}
++						loading="lazy"
++						quality={65}
++						className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
++					/>
++				) : (
++					<div className="flex size-full items-center justify-center">
++						<Image src={appIcon} alt="" width={48} height={48} className="opacity-30" />
++					</div>
++				)}
++			</div>
++			<div className="flex flex-1 flex-col p-4">
++				<p className="line-clamp-2 min-h-[2.75rem] text-[17px] font-semibold leading-snug text-[#0f1a0c]">
++					{name}
++				</p>
++				{rating ? (
++					<p className="mt-1 flex items-center gap-1 text-sm text-[#3d5240]">
++						<StarIcon className="size-4 fill-[#c98a0b] text-[#c98a0b]" aria-hidden />
++						<span className="font-semibold tabular-nums text-[#0f1a0c]">
++							{rating.average.toFixed(1)}
++						</span>
++						<span className="tabular-nums">({rating.count})</span>
++					</p>
++				) : null}
++				<div className="mt-auto flex items-end justify-between gap-3 pt-4">
++					<p className="leading-tight">
++						<span className="block text-[17px] font-bold tabular-nums text-[#0f1a0c]">
++							{formatAmount(service.price)}
++						</span>
++						<span className="text-sm text-[#4a5a45]">{listingPriceUnit(service)}</span>
++					</p>
++					<span className="inline-flex h-10 shrink-0 items-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors group-hover:bg-[#1f5a0b]">
++						{actionLabel}
++					</span>
++				</div>
++			</div>
++		</Link>
++	);
++}
+diff --git a/components/marketing/service-hero.tsx b/components/marketing/service-hero.tsx
+index 282c773..a687e59 100644
+--- a/components/marketing/service-hero.tsx
++++ b/components/marketing/service-hero.tsx
+@@ -136,7 +136,7 @@ export function ServiceHero({
+ }) {
+ 	return (
+ 		<section className="bg-[#eef5ea] py-12 sm:py-14">
+-			<div className="mx-auto max-w-6xl px-4 sm:px-6">
++			<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 				{/* Phones: intro, media, then actions. Desktop: text left, media right. */}
+ 				<div
+ 					className={
+diff --git a/components/marketing/service-seo-pages.tsx b/components/marketing/service-seo-pages.tsx
+index dc02507..3bdaf4f 100644
+--- a/components/marketing/service-seo-pages.tsx
++++ b/components/marketing/service-seo-pages.tsx
+@@ -2,7 +2,9 @@ import Image from "next/image";
+ import Link from "next/link";
+ import { ArrowRightIcon, CheckIcon } from "lucide-react";
+ 
++import { BookingConfidence } from "@/components/marketing/booking-confidence";
+ import { MarketingBreadcrumbs } from "@/components/marketing/breadcrumbs";
++import { ListingCard } from "@/components/marketing/listing-card";
+ import { MarketingShell } from "@/components/marketing/site-chrome";
+ import {
+ 	breadcrumbJsonLd,
+@@ -27,6 +29,9 @@ import type {
+ import type { ProviderService } from "@/services/services/types";
+ import { formatAmount } from "@/services/bookings/types";
+ 
++/** Phone bar on service pages jumps to the bookable listings. */
++const LISTINGS_CTA = { label: "Book now", href: "#listings" };
++
+ function BookingCta({ className }: { className?: string }) {
+ 	return (
+ 		<div className={cn("flex flex-wrap gap-3", className)}>
+@@ -140,7 +145,7 @@ export function ServicesHubView({
+ 				])}
+ 			/>
+ 			<section className="bg-[#eef5ea] py-12 sm:py-16">
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<MarketingBreadcrumbs items={crumbs} />
+ 					<h1 className="mt-4 max-w-3xl text-[clamp(1.85rem,4vw,2.75rem)] font-bold tracking-tight text-[#0f1a0c]">
+ 						Premium Home Services in Addis Ababa
+@@ -155,7 +160,7 @@ export function ServicesHubView({
+ 			</section>
+ 
+ 			<section className="bg-white py-12 sm:py-14">
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 						Service categories
+ 					</h2>
+@@ -252,7 +257,7 @@ export function ServiceCategoryView({
+ 	const faqSchema = faqJsonLd(copy.faqs);
+ 
+ 	return (
+-		<MarketingShell active="services">
++		<MarketingShell active="services" mobileCta={LISTINGS_CTA}>
+ 			<JsonLd
+ 				data={breadcrumbJsonLd([
+ 					{ name: "Home", path: "/home" },
+@@ -288,7 +293,7 @@ export function ServiceCategoryView({
+ 
+ 			{subcategories.length > 0 ? (
+ 				<section className="border-b border-primary/8 bg-white py-10 sm:py-12">
+-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
++					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 							{category.categoryName} specialties
+ 						</h2>
+@@ -314,7 +319,7 @@ export function ServiceCategoryView({
+ 			) : null}
+ 
+ 			<section className="bg-white py-12 sm:py-14">
+-				<div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-2">
++				<div className="mx-auto grid max-w-[1200px] gap-10 px-4 sm:px-6 lg:grid-cols-2">
+ 					<div>
+ 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 							Services offered
+@@ -372,7 +377,7 @@ export function ServiceCategoryView({
+ 				copy.excludes?.length ||
+ 				copy.pricingNote) && (
+ 				<section className="border-t border-primary/8 bg-[#f7faf5] py-10 sm:py-12">
+-					<div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-3">
++					<div className="mx-auto grid max-w-[1200px] gap-8 px-4 sm:px-6 lg:grid-cols-3">
+ 						{copy.includes?.length ? (
+ 							<div>
+ 								<h2 className="text-lg font-bold tracking-tight text-[#0f1a0c]">
+@@ -421,12 +426,12 @@ export function ServiceCategoryView({
+ 				id="listings"
+ 				className="scroll-mt-20 border-y border-primary/8 bg-[#f4f8f1] py-12 sm:py-14"
+ 			>
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 						Public {category.categoryName.toLowerCase()} listings
+ 					</h2>
+ 					<p className="mt-2 max-w-2xl text-sm text-[#52634c]">
+-						Approved, active listings in this category. Sign in to book.
++						Approved, active listings in this category, with prices shown before you book. Sign in to book.
+ 					</p>
+ 					{services.length === 0 ? (
+ 						<p className="mt-6 text-sm text-muted-foreground">
+@@ -441,49 +446,14 @@ export function ServiceCategoryView({
+ 							.
+ 						</p>
+ 					) : (
+-						<ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
++						<ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+ 							{services.map((service) => (
+-								<li
+-									key={service.id}
+-									className="overflow-hidden rounded-2xl bg-white ring-1 ring-black/5"
+-								>
+-									<div className="relative aspect-[4/3] bg-[#e8f5e3]">
+-										{service.serviceImage[0] ? (
+-											<Image
+-												src={service.serviceImage[0]}
+-												alt={
+-													service.serviceName
+-														? `${service.serviceName} in Addis Ababa`
+-														: `${category.categoryName} service`
+-												}
+-												fill
+-												sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+-												loading="lazy"
+-												quality={65}
+-												className="object-cover"
+-											/>
+-										) : null}
+-									</div>
+-									<div className="p-4">
+-										<p className="font-semibold text-[#0f1a0c]">
+-											{service.serviceName || category.categoryName}
+-										</p>
+-										{service.subCategoryName ? (
+-											<p className="mt-0.5 text-xs text-[#52634c]">
+-												{service.subCategoryName}
+-											</p>
+-										) : null}
+-										<p className="mt-2 text-sm font-bold tabular-nums text-primary">
+-											{formatAmount(service.price)}
+-										</p>
+-										<Link
+-											href="/login?mode=service"
+-											className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary"
+-										>
+-											Sign in to book
+-											<ArrowRightIcon className="size-3.5" />
+-										</Link>
+-									</div>
++								<li key={service.id}>
++									<ListingCard
++										service={service}
++										href="/login?mode=service"
++										fallbackName={`${category.categoryName} service`}
++									/>
+ 								</li>
+ 							))}
+ 						</ul>
+@@ -491,9 +461,11 @@ export function ServiceCategoryView({
+ 				</div>
+ 			</section>
+ 
++			<BookingConfidence />
++
+ 			{copy.faqs.length > 0 ? (
+ 				<section className="bg-white py-12 sm:py-14">
+-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
++					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 							Frequently asked questions
+ 						</h2>
+@@ -518,7 +490,7 @@ export function ServiceCategoryView({
+ 
+ 			{related.length > 0 ? (
+ 				<section className="border-t border-primary/8 bg-[#eef5ea] py-12 sm:py-14">
+-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
++					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 							Related services
+ 						</h2>
+@@ -565,7 +537,7 @@ export function ServiceSubCategoryView({
+ 	const packages = copy.packages ? pricePackages(copy.packages, services) : [];
+ 
+ 	return (
+-		<MarketingShell active="services">
++		<MarketingShell active="services" mobileCta={LISTINGS_CTA}>
+ 			<JsonLd
+ 				data={breadcrumbJsonLd([
+ 					{ name: "Home", path: "/home" },
+@@ -619,7 +591,7 @@ export function ServiceSubCategoryView({
+ 			)}
+ 
+ 			<section className="bg-white py-12 sm:py-14">
+-				<div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-2">
++				<div className="mx-auto grid max-w-[1200px] gap-10 px-4 sm:px-6 lg:grid-cols-2">
+ 					<div>
+ 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 							What you can book
+@@ -682,7 +654,7 @@ export function ServiceSubCategoryView({
+ 
+ 			{packages.length > 0 ? (
+ 				<section className="border-t border-primary/8 bg-white py-12 sm:py-14">
+-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
++					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 							{subcategory.subCategoryName} prices in Addis Ababa
+ 						</h2>
+@@ -721,7 +693,7 @@ export function ServiceSubCategoryView({
+ 
+ 			{copy.amharic ? (
+ 				<section lang="am" className="border-t border-primary/8 bg-[#f7faf5] py-10 sm:py-12">
+-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
++					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 						<h2 className="text-xl font-bold tracking-tight text-[#0f1a0c]">
+ 							{copy.amharic.heading}
+ 						</h2>
+@@ -736,7 +708,7 @@ export function ServiceSubCategoryView({
+ 				copy.excludes?.length ||
+ 				copy.pricingNote) && (
+ 				<section className="border-t border-primary/8 bg-[#f7faf5] py-10 sm:py-12">
+-					<div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-3">
++					<div className="mx-auto grid max-w-[1200px] gap-8 px-4 sm:px-6 lg:grid-cols-3">
+ 						{copy.includes?.length ? (
+ 							<div>
+ 								<h2 className="text-lg font-bold tracking-tight text-[#0f1a0c]">
+@@ -785,12 +757,12 @@ export function ServiceSubCategoryView({
+ 				id="listings"
+ 				className="scroll-mt-20 border-y border-primary/8 bg-[#f4f8f1] py-12 sm:py-14"
+ 			>
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 						Public {subcategory.subCategoryName.toLowerCase()} listings
+ 					</h2>
+ 					<p className="mt-2 max-w-2xl text-sm text-[#52634c]">
+-						Approved, active listings in this specialty. Sign in to book.
++						Approved, active listings in this specialty, with prices shown before you book. Sign in to book.
+ 					</p>
+ 					{services.length === 0 ? (
+ 						<p className="mt-6 text-sm text-muted-foreground">
+@@ -812,47 +784,14 @@ export function ServiceSubCategoryView({
+ 							.
+ 						</p>
+ 					) : (
+-						<ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
++						<ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+ 							{services.map((service) => (
+-								<li
+-									key={service.id}
+-									className="overflow-hidden rounded-2xl bg-white ring-1 ring-black/5"
+-								>
+-									<div className="relative aspect-[4/3] bg-[#e8f5e3]">
+-										{service.serviceImage[0] ? (
+-											<Image
+-												src={service.serviceImage[0]}
+-												alt={
+-													service.serviceName
+-														? `${service.serviceName} in Addis Ababa`
+-														: `${subcategory.subCategoryName} service`
+-												}
+-												fill
+-												sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+-												loading="lazy"
+-												quality={65}
+-												className="object-cover"
+-											/>
+-										) : null}
+-									</div>
+-									<div className="p-4">
+-										<p className="font-semibold text-[#0f1a0c]">
+-											{service.serviceName || subcategory.subCategoryName}
+-										</p>
+-										<p className="mt-0.5 text-xs text-[#52634c]">
+-											{category.categoryName}
+-										</p>
+-										<p className="mt-2 text-sm font-bold tabular-nums text-primary">
+-											{formatAmount(service.price)}
+-										</p>
+-										<Link
+-											href="/login?mode=service"
+-											className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary"
+-										>
+-											Sign in to book
+-											<ArrowRightIcon className="size-3.5" />
+-										</Link>
+-									</div>
++								<li key={service.id}>
++									<ListingCard
++										service={service}
++										href="/login?mode=service"
++										fallbackName={subcategory.subCategoryName}
++									/>
+ 								</li>
+ 							))}
+ 						</ul>
+@@ -860,9 +799,11 @@ export function ServiceSubCategoryView({
+ 				</div>
+ 			</section>
+ 
++			<BookingConfidence />
++
+ 			{copy.faqs.length > 0 ? (
+ 				<section className="bg-white py-12 sm:py-14">
+-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
++					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 							Frequently asked questions
+ 						</h2>
+@@ -887,7 +828,7 @@ export function ServiceSubCategoryView({
+ 
+ 			{relatedSubs.length > 0 ? (
+ 				<section className="border-t border-primary/8 bg-[#eef5ea] py-12 sm:py-14">
+-					<div className="mx-auto max-w-6xl px-4 sm:px-6">
++					<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 							More {category.categoryName.toLowerCase()} specialties
+ 						</h2>
+@@ -957,7 +898,7 @@ export function LocationAddisView({
+ 				])}
+ 			/>
+ 			<section className="bg-[#eef5ea] py-12 sm:py-16">
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<MarketingBreadcrumbs
+ 						items={[
+ 							{ label: "Home", href: "/" },
+@@ -977,7 +918,7 @@ export function LocationAddisView({
+ 			</section>
+ 
+ 			<section className="bg-white py-12 sm:py-14">
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 						Available service categories
+ 					</h2>
+@@ -1004,7 +945,7 @@ export function LocationAddisView({
+ 			</section>
+ 
+ 			<section className="border-t border-primary/8 bg-white py-12 sm:py-14">
+-				<div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-2">
++				<div className="mx-auto grid max-w-[1200px] gap-10 px-4 sm:px-6 lg:grid-cols-2">
+ 					<div>
+ 						<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 							How to book a home service in Addis Ababa
+@@ -1062,7 +1003,7 @@ export function LocationAddisView({
+ 			</section>
+ 
+ 			<section className="border-t border-primary/8 bg-[#f4f8f1] py-12 sm:py-14">
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<h2 className="text-2xl font-bold tracking-tight text-[#0f1a0c]">
+ 						Recent public listings
+ 					</h2>
+@@ -1072,21 +1013,14 @@ export function LocationAddisView({
+ 							services.
+ 						</p>
+ 					) : (
+-						<ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
++						<ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+ 							{services.map((service) => (
+-								<li
+-									key={service.id}
+-									className="rounded-2xl bg-white p-4 ring-1 ring-black/5"
+-								>
+-									<p className="font-semibold text-[#0f1a0c]">
+-										{service.serviceName || "Service"}
+-									</p>
+-									<p className="mt-1 text-xs text-[#52634c]">
+-										{service.categoryName || "Home service"}
+-									</p>
+-									<p className="mt-2 text-sm font-bold text-primary">
+-										{formatAmount(service.price)}
+-									</p>
++								<li key={service.id}>
++									<ListingCard
++										service={service}
++										href="/login?mode=service"
++										sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 280px"
++									/>
+ 								</li>
+ 							))}
+ 						</ul>
+diff --git a/components/marketing/site-chrome.tsx b/components/marketing/site-chrome.tsx
+index 47c451d..40fc99f 100644
+--- a/components/marketing/site-chrome.tsx
++++ b/components/marketing/site-chrome.tsx
+@@ -46,7 +46,7 @@ export function MarketingHeader({
+ 
+ 	return (
+ 		<header className="fixed inset-x-0 top-0 z-50 border-b border-black/5 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur-md supports-[backdrop-filter]:bg-white/90">
+-			<div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
++			<div className="mx-auto flex h-16 max-w-[1200px] items-center gap-3 px-4 sm:px-6">
+ 				<Link
+ 					href="/home"
+ 					className="flex shrink-0 items-center gap-2.5"
+@@ -66,7 +66,7 @@ export function MarketingHeader({
+ 
+ 				<nav
+ 					aria-label="Main"
+-					className="ml-auto hidden items-center gap-7 md:flex"
++					className="ml-auto hidden items-center gap-5 whitespace-nowrap md:flex lg:gap-7"
+ 				>
+ 					<div
+ 						className="relative"
+@@ -151,12 +151,19 @@ export function MarketingHeader({
+ 				<div className="ml-auto flex items-center gap-2 md:ml-4">
+ 					<a
+ 						href={`tel:${SHORT_CODE}`}
+-						className="inline-flex h-10 items-center gap-2 rounded-full bg-[#174309] px-4 text-sm font-semibold text-[#f4faf0] shadow-[0_6px_18px_rgba(23,67,9,0.25)] transition hover:bg-[#1f5a0b]"
++						className="inline-flex h-10 items-center gap-2 rounded-full border border-primary/25 bg-white px-4 text-sm font-semibold text-primary transition-colors hover:border-primary/50 hover:bg-[#f3f8f0]"
+ 						aria-label={`Call ${SHORT_CODE}`}
+ 					>
+-						<PhoneIcon className="size-4" />
++						<PhoneIcon className="size-4" aria-hidden />
++						<span className="hidden sm:inline">Call</span>
+ 						{SHORT_CODE}
+ 					</a>
++					<Link
++						href="/services"
++						className="hidden h-10 items-center whitespace-nowrap rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-[#1f5a0b] lg:inline-flex"
++					>
++						Book a service
++					</Link>
+ 					<button
+ 						type="button"
+ 						aria-label={menuOpen ? "Close menu" : "Open menu"}
+@@ -205,7 +212,7 @@ export function MarketingHeader({
+ 							</Link>
+ 						</li>
+ 					</ul>
+-					<p className="mt-4 text-xs font-semibold uppercase tracking-[0.12em] text-[#52634c]">
++					<p className="mt-4 text-sm font-semibold text-[#3d5240]">
+ 						Popular services
+ 					</p>
+ 					<ul className="mt-2 flex flex-wrap gap-2">
+@@ -253,7 +260,7 @@ export function MarketingFooter() {
+ 
+ 	return (
+ 		<footer className="relative z-10 bg-[#13452A] text-white">
+-			<div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-6 md:grid-cols-[1.2fr_1fr_1fr_auto]">
++			<div className="mx-auto grid max-w-[1200px] gap-8 px-4 py-8 sm:px-6 md:grid-cols-[1.2fr_1fr_1fr_auto]">
+ 				<div className="space-y-3">
+ 					<div className="flex items-center gap-2.5">
+ 						<Image
+@@ -265,7 +272,7 @@ export function MarketingFooter() {
+ 						/>
+ 						<p className="font-semibold tracking-tight">{BRAND_NAME}</p>
+ 					</div>
+-					<p className="max-w-[16rem] text-sm leading-snug text-white/65">
++					<p className="max-w-[16rem] text-sm leading-snug text-white/80">
+ 						Premium, verified home services in Addis Ababa, Ethiopia.
+ 					</p>
+ 					<div className="max-w-[17rem]">
+@@ -289,9 +296,7 @@ export function MarketingFooter() {
+ 							rel="noreferrer"
+ 							className="inline-flex items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-sm font-medium text-[#13452A] transition hover:bg-white/90"
+ 						>
+-							<svg viewBox="0 0 24 24" className="size-3.5 fill-[#25D366]" aria-hidden>
+-								<path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.435 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+-							</svg>
++							<WhatsAppMark className="size-3.5 fill-[#25D366]" />
+ 							WhatsApp
+ 						</a>
+ 						<a
+@@ -309,10 +314,10 @@ export function MarketingFooter() {
+ 				</div>
+ 
+ 				<div>
+-					<p className="mb-2.5 text-xs font-semibold tracking-[0.12em] text-white/80 uppercase">
++					<p className="mb-2.5 text-sm font-semibold text-white">
+ 						Services
+ 					</p>
+-					<ul className="columns-2 gap-x-6 space-y-1.5 text-sm text-white/65 sm:columns-1">
++					<ul className="columns-2 gap-x-6 space-y-1.5 text-sm text-white/80 sm:columns-1">
+ 						{serviceLinks.map((item) => (
+ 							<li key={item.href}>
+ 								<Link href={item.href} className="transition hover:text-white">
+@@ -329,10 +334,10 @@ export function MarketingFooter() {
+ 				</div>
+ 
+ 				<div>
+-					<p className="mb-2.5 text-xs font-semibold tracking-[0.12em] text-white/80 uppercase">
++					<p className="mb-2.5 text-sm font-semibold text-white">
+ 						Company
+ 					</p>
+-					<ul className="space-y-1.5 text-sm text-white/65">
++					<ul className="space-y-1.5 text-sm text-white/80">
+ 						<li>
+ 							<Link href="/about" className="transition hover:text-white">
+ 								About
+@@ -365,7 +370,7 @@ export function MarketingFooter() {
+ 				</div>
+ 
+ 				<div className="flex flex-col gap-2 md:items-end">
+-					<p className="mb-0.5 text-xs font-semibold tracking-[0.12em] text-white/80 uppercase md:text-right">
++					<p className="mb-0.5 text-sm font-semibold text-white md:text-right">
+ 						Get the app
+ 					</p>
+ 					<a href={PLAY_STORE_URL} target="_blank" rel="noreferrer">
+@@ -390,15 +395,15 @@ export function MarketingFooter() {
+ 			</div>
+ 
+ 			<div className="border-t border-white/10">
+-				<div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-3.5 text-xs text-white/45 sm:flex-row sm:items-center sm:justify-between sm:px-6">
++				<div className="mx-auto flex max-w-[1200px] flex-col gap-2 px-4 py-3.5 text-sm text-white/70 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+ 					<p>
+ 						© {year} {BRAND_NAME}
+ 					</p>
+ 					<div className="flex flex-wrap gap-4">
+-						<Link href="/legal/terms" className="transition hover:text-white/75">
++						<Link href="/legal/terms" className="transition hover:text-white">
+ 							Terms
+ 						</Link>
+-						<Link href="/legal/privacy" className="transition hover:text-white/75">
++						<Link href="/legal/privacy" className="transition hover:text-white">
+ 							Privacy
+ 						</Link>
+ 					</div>
+@@ -408,12 +413,65 @@ export function MarketingFooter() {
+ 	);
+ }
+ 
++function WhatsAppMark({ className }: { className?: string }) {
++	return (
++		<svg viewBox="0 0 24 24" className={className} aria-hidden>
++			<path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.435 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
++		</svg>
++	);
++}
++
++export type MarketingMobileCta = { label: string; href: string };
++
++const DEFAULT_MOBILE_CTA: MarketingMobileCta = {
++	label: "Browse services",
++	href: "/services",
++};
++
++/**
++ * Phones only: a bottom action bar so booking and the call center are always
++ * one tap away. Both actions are plain links (`tel:` keeps GA4 contact_click).
++ */
++function MobileCtaBar({ cta }: { cta: MarketingMobileCta }) {
++	return (
++		<div className="fixed inset-x-0 bottom-0 z-40 border-t border-black/[0.08] bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden">
++			<div className="mx-auto flex max-w-md gap-2">
++				<a
++					href={WHATSAPP_URL}
++					target="_blank"
++					rel="noopener noreferrer"
++					aria-label="Chat on WhatsApp"
++					className="inline-flex size-12 shrink-0 items-center justify-center rounded-full border border-[#25D366]/40 bg-white active:bg-[#f3f8f0]"
++				>
++					<WhatsAppMark className="size-6 fill-[#25D366]" />
++				</a>
++				<a
++					href={`tel:${SHORT_CODE}`}
++					className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full border border-primary/25 bg-white text-[15px] font-semibold text-primary active:bg-[#f3f8f0]"
++				>
++					<PhoneIcon className="size-4" aria-hidden />
++					Call {SHORT_CODE}
++				</a>
++				<Link
++					href={cta.href}
++					className="inline-flex h-12 flex-[1.3] items-center justify-center rounded-full bg-primary text-[15px] font-semibold text-primary-foreground active:bg-[#1f5a0b]"
++				>
++					{cta.label}
++				</Link>
++			</div>
++		</div>
++	);
++}
++
+ export function MarketingShell({
+ 	children,
+ 	active = "home",
++	mobileCta = DEFAULT_MOBILE_CTA,
+ }: {
+ 	children: ReactNode;
+ 	active?: MarketingNavKey;
++	/** Primary action in the phone bottom bar (next to "Call 8323"). */
++	mobileCta?: MarketingMobileCta;
+ }) {
+ 	return (
+ 		<div className="marketing-landing relative min-h-svh overflow-x-clip bg-[#f4f8f1] text-[#0f1a0c]">
+@@ -422,7 +480,11 @@ export function MarketingShell({
+ 			<div className="h-16 pt-[env(safe-area-inset-top)]" aria-hidden />
+ 			{children}
+ 			<MarketingFooter />
+-			<WhatsAppFab />
++			{/* Keeps the footer clear of the phone action bar */}
++			<div className="h-[calc(4.5rem+env(safe-area-inset-bottom))] bg-[#13452A] md:hidden" aria-hidden />
++			<MobileCtaBar cta={mobileCta} />
++			{/* Phones reach WhatsApp from the action bar, so nothing floats over content */}
++			<WhatsAppFab className="hidden md:inline-flex" />
+ 		</div>
+ 	);
+ }
+diff --git a/components/marketing/video-watch.tsx b/components/marketing/video-watch.tsx
+index 6b2476c..25f0425 100644
+--- a/components/marketing/video-watch.tsx
++++ b/components/marketing/video-watch.tsx
+@@ -38,7 +38,7 @@ export function VideoWatchView({ video }: { video: ServiceVideo }) {
+ 			/>
+ 
+ 			<section className="bg-[#eef5ea] py-10 sm:py-14">
+-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
++				<div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+ 					<MarketingBreadcrumbs
+ 						items={[
+ 							{ label: "Home", href: "/" },
+diff --git a/lib/marketing.ts b/lib/marketing.ts
+index 48e490e..96ec357 100644
+--- a/lib/marketing.ts
++++ b/lib/marketing.ts
+@@ -31,7 +31,7 @@ export const OFFICE = {
+ /** Public trust metrics for marketing / SEO surfaces. */
+ export const TRUST_STATS = [
+ 	{ value: "1.5+", label: "Years of experience" },
+-	{ value: "5k+", label: "Providers" },
++	{ value: "5k+", label: "Service providers" },
+ 	{ value: "10k+", label: "Services delivered" },
+ ] as const;
+ 
+@@ -42,9 +42,9 @@ export const TRUST_STATS = [
+  */
+ export const PRIORITY_SERVICE_LINKS = [
+ 	{ label: "Cleaning", href: "/services/domestic-help/cleaning-service" },
++	{ label: "Nanny & Babysitting", href: "/services/domestic-help/babysitting" },
+ 	{ label: "Housemaid", href: "/services/domestic-help/housemaid" },
+ 	{ label: "Cooking", href: "/services/domestic-help/cooking-service" },
+-	{ label: "Babysitting", href: "/services/domestic-help/babysitting" },
+ 	{ label: "Plumbing", href: "/services/maintenance/plumber" },
+ 	{ label: "Electrical", href: "/services/maintenance/electrician" },
+ 	{ label: "AC Repair", href: "/services/maintenance/ac-repair-and-service" },
+@@ -52,13 +52,36 @@ export const PRIORITY_SERVICE_LINKS = [
+ 	{ label: "Movers", href: "/services/logistics/furniture-moving" },
+ ] as const;
+ 
+-/** Home page FAQ — rendered on the page and emitted as FAQPage JSON-LD. */
++/** Home page FAQ — rendered on the page and emitted as FAQPage JSON-LD. The first six show by default. */
+ export const HOME_FAQS = [
+ 	{
+ 		question: "What is Zemen Service?",
+ 		answer:
+ 			"Zemen Service is a premium home services platform in Addis Ababa, Ethiopia. You can book verified professionals for cleaning, housemaid and domestic help, cooking, babysitting, plumbing, electrical work, CCTV and security cameras, movers and furniture moving, beauty, and home nursing.",
+ 	},
++	{
++		question: "How do I book a home service?",
++		answer: `Browse services on the website or the Zemen Service app, choose a listing, and book. You can also call our short code ${SHORT_CODE} or message us on WhatsApp and our team will book for you.`,
++	},
++	{
++		question: "How are Zemen Service providers vetted?",
++		answer:
++			"Every provider goes through identity and document checks, a skills review for their service category, and verification of training or work history. Childcare providers also complete a medical checkup, and we keep supervising performance after placement.",
++	},
++	{
++		question: "How much does a service cost?",
++		answer:
++			"Prices depend on the service and the provider. Every listing on Zemen Service shows its price in ETB before you book. For custom jobs you can send your own price, and you only pay once the provider accepts it.",
++	},
++	{
++		question: "How do I pay?",
++		answer:
++			"You can pay securely in the app or on the website with Telebirr. Listing prices are shown before you book.",
++	},
++	{
++		question: "What if I am not satisfied with a service?",
++		answer: `Contact our support team by calling ${SHORT_CODE} or on WhatsApp. We follow up on every booking and work with you and the provider to make it right.`,
++	},
+ 	{
+ 		question: "How do I book a cleaning service in Addis Ababa?",
+ 		answer:
+@@ -104,22 +127,4 @@ export const HOME_FAQS = [
+ 		answer:
+ 			"Zemen Service providers work across Addis Ababa. When you book, share your location and we match you with an available verified provider nearby.",
+ 	},
+-	{
+-		question: "How are Zemen Service providers vetted?",
+-		answer:
+-			"Every provider goes through identity and document checks, a skills review for their service category, and verification of training or work history. Childcare providers also complete a medical checkup, and we keep supervising performance after placement.",
+-	},
+-	{
+-		question: "How do I book a home service?",
+-		answer: `Browse services on the website or the Zemen Service app, choose a listing, and book. You can also call our short code ${SHORT_CODE} or message us on WhatsApp and our team will book for you.`,
+-	},
+-	{
+-		question: "How do I pay?",
+-		answer:
+-			"You can pay securely in the app or on the website with Telebirr. Listing prices are shown before you book.",
+-	},
+-	{
+-		question: "What if I am not satisfied with a service?",
+-		answer: `Contact our support team by calling ${SHORT_CODE} or on WhatsApp. We follow up on every booking and work with you and the provider to make it right.`,
+-	},
+ ] as const;
+-- 
+2.51.0
+

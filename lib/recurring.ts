@@ -165,8 +165,18 @@ export function addBillingInterval(
 	interval: string | null | undefined,
 	count = 1,
 ): Date {
-	const n = count < 1 ? 1 : count;
+	const n = Number.isFinite(count) ? Math.max(1, Math.trunc(count)) : 1;
 	const base = new Date(from);
+	const addMonths = (months: number) => {
+		const day = base.getUTCDate();
+		base.setUTCDate(1);
+		base.setUTCMonth(base.getUTCMonth() + months);
+		const lastDay = new Date(
+			Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + 1, 0),
+		).getUTCDate();
+		base.setUTCDate(Math.min(day, lastDay));
+		return base;
+	};
 	switch (normalizeBillingInterval(interval)) {
 		case RECURRING_MINUTE:
 			base.setTime(base.getTime() + 60_000 * n);
@@ -175,18 +185,36 @@ export function addBillingInterval(
 			base.setTime(base.getTime() + 3_600_000 * n);
 			return base;
 		case RECURRING_WEEK:
-			base.setDate(base.getDate() + 7 * n);
+			base.setUTCDate(base.getUTCDate() + 7 * n);
 			return base;
 		case RECURRING_QUARTER:
-			base.setMonth(base.getMonth() + 3 * n);
-			return base;
+			return addMonths(3 * n);
 		case RECURRING_YEAR:
-			base.setFullYear(base.getFullYear() + n);
-			return base;
+			return addMonths(12 * n);
 		default:
-			base.setMonth(base.getMonth() + n);
-			return base;
+			return addMonths(n);
 	}
+}
+
+export function effectiveBillingPeriodEnd(params: {
+	currentPeriodStart?: string | null;
+	createdAt?: string | null;
+	currentPeriodEnd?: string | null;
+	billingInterval?: string | null;
+	billingIntervalCount?: number | null;
+}): string | null {
+	if (!isShortRecurringCycle(params.billingInterval)) {
+		return params.currentPeriodEnd ?? null;
+	}
+	const start = params.currentPeriodStart ?? params.createdAt;
+	if (!start) return null;
+	const date = new Date(start);
+	if (Number.isNaN(date.getTime())) return null;
+	return addBillingInterval(
+		date,
+		params.billingInterval,
+		params.billingIntervalCount ?? 1,
+	).toISOString();
 }
 
 export function calendarDaysUntil(end: Date | string | null | undefined): number | null {
@@ -265,15 +293,27 @@ export interface NextCycleDueInput {
 	billingInterval?: string | null;
 }
 
+const TERMINAL_RECURRING_STATUSES = new Set([
+	"rejected",
+	"completed",
+	"adminpaid",
+	"cancelled",
+	"canceled",
+]);
+
+export function isRecurringBookingTerminal(
+	status: string | null | undefined,
+): boolean {
+	return TERMINAL_RECURRING_STATUSES.has(
+		(status ?? "").trim().toLowerCase().replace(/[\s_-]+/g, ""),
+	);
+}
+
 export function isNextCyclePaymentDue(input: NextCycleDueInput): boolean {
-	if (!input.isRecurring || !input.paymentCompleted) return false;
-	const status = (input.status ?? "").trim().toLowerCase();
 	if (
-		status === "rejected" ||
-		status === "completed" ||
-		status === "admin_paid" ||
-		status === "cancelled" ||
-		status === "canceled"
+		!input.isRecurring ||
+		!input.paymentCompleted ||
+		isRecurringBookingTerminal(input.status)
 	) {
 		return false;
 	}

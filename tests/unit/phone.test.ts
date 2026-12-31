@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	ethiopianPhoneVariants,
 	looksLikePhoneIdentifier,
 	normalizeLocalEthiopianPhone,
 	validateEmail,
@@ -13,6 +14,18 @@ describe("normalizeLocalEthiopianPhone", () => {
 		expect(normalizeLocalEthiopianPhone("+251911223344")).toBe("911223344");
 		expect(normalizeLocalEthiopianPhone("0911223344")).toBe("911223344");
 		expect(normalizeLocalEthiopianPhone("911223344")).toBe("911223344");
+	});
+});
+
+describe("ethiopianPhoneVariants", () => {
+	it("matches local, national, and international stored phone formats", () => {
+		expect(ethiopianPhoneVariants("+251911223344")).toEqual([
+			"911223344",
+			"0911223344",
+			"251911223344",
+			"+251911223344",
+		]);
+		expect(ethiopianPhoneVariants("123")).toEqual([]);
 	});
 });
 

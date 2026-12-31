@@ -1,5 +1,7 @@
-import { getSupabase } from "@/lib/supabase/client";
+import { apiFetch } from "@/lib/backend/client";
 import { parseObjectValue } from "@/lib/chapa";
+import { isBackendMode } from "@/lib/env";
+import { getSupabase } from "@/lib/supabase/client";
 
 export const CONTACT_US_URL = "https://www.zemenservice.com/contact-us";
 export const CONTACT_WEBSITE_URL = "https://www.zemenservice.com";
@@ -18,19 +20,14 @@ const DEFAULTS: ContactInfo = {
 	phone: "",
 };
 
-export async function fetchContactInfo(): Promise<ContactInfo> {
-	const { data } = await getSupabase()
-		.from("settings")
-		.select("value")
-		.eq("id", "constant")
-		.maybeSingle();
-
-	const map = parseObjectValue((data as { value?: unknown } | null)?.value);
+function contactFromMap(map: Record<string, unknown>): ContactInfo {
 	const email =
 		(typeof map.supportEmail === "string" && map.supportEmail.trim()) ||
+		(typeof map.email === "string" && map.email.trim()) ||
 		DEFAULTS.email;
 	const phone =
 		(typeof map.phoneNumber === "string" && map.phoneNumber.trim()) ||
+		(typeof map.phone === "string" && map.phone.trim()) ||
 		DEFAULTS.phone;
 
 	return {
@@ -39,4 +36,25 @@ export async function fetchContactInfo(): Promise<ContactInfo> {
 		email,
 		phone,
 	};
+}
+
+export async function fetchContactInfo(): Promise<ContactInfo> {
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<{ data?: unknown }>("/config/settings/constant");
+			return contactFromMap(parseObjectValue(row.data));
+		} catch {
+			return DEFAULTS;
+		}
+	}
+
+	const { data } = await getSupabase()
+		.from("settings")
+		.select("value")
+		.eq("id", "constant")
+		.maybeSingle();
+
+	return contactFromMap(
+		parseObjectValue((data as { value?: unknown } | null)?.value),
+	);
 }

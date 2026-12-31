@@ -7,7 +7,7 @@ import {
 	isUpcomingBooking,
 	statusTone,
 } from "@/lib/booking-status";
-import { formatAmount, formatDateTime } from "@/services/bookings/types";
+import { formatAmount, formatDateTime, mapBookingRow } from "@/services/bookings/types";
 import { isGuestAllowedPath, loginPathForGuest } from "@/lib/guest";
 
 describe("booking status", () => {
@@ -81,8 +81,69 @@ describe("booking display helpers", () => {
 	});
 });
 
+describe("booking row mapping", () => {
+	it("maps the staging booking payload", () => {
+		const booking = mapBookingRow({
+			id: "b1",
+			serviceId: "s1",
+			serviceDetails: null,
+			serviceName: "Cleaning",
+			serviceImage: [{ url: "https://example.com/clean.jpg" }],
+			totalAmount: 1,
+			subTotal: 10,
+			discount: "0",
+			paymentCompleted: true,
+			bookingAddress: {
+				address: "Bole, Addis Ababa",
+				location: { lat: 8.998, lng: 38.786 },
+			},
+			serviceProof: { id: "p1", title: "Done", image: ["https://x/p.jpg"] },
+		});
+
+		expect(booking.service?.serviceName).toBe("Cleaning");
+		expect(booking.service?.serviceImage).toEqual([
+			"https://example.com/clean.jpg",
+		]);
+		expect(booking.bookingAddress?.latitude).toBe(8.998);
+		expect(booking.bookingAddress?.longitude).toBe(38.786);
+		expect(booking.serviceProof?.image).toEqual(["https://x/p.jpg"]);
+		expect(booking.paymentCompleted).toBe(true);
+	});
+
+	it("keeps the service id when the API omits service details", () => {
+		const booking = mapBookingRow({
+			id: "b2",
+			serviceId: "s2",
+			serviceDetails: null,
+			serviceName: null,
+			serviceImage: null,
+		});
+
+		expect(booking.service?.id).toBe("s2");
+		expect(booking.service?.serviceName).toBeNull();
+		expect(booking.service?.serviceImage).toEqual([]);
+	});
+
+	it("maps recurring service details from snake-case booking payloads", () => {
+		const booking = mapBookingRow({
+			id: "b3",
+			service_id: "s3",
+			service_details: {
+				id: "s3",
+				pricing_type: "RECURRING",
+				billing_interval: "HOUR",
+				billing_interval_count: 1,
+			},
+		});
+
+		expect(booking.service?.pricingType).toBe("RECURRING");
+		expect(booking.service?.billingInterval).toBe("HOUR");
+	});
+});
+
 describe("guest browse paths", () => {
 	it("allows catalog paths only", () => {
+		expect(isGuestAllowedPath("/")).toBe(true);
 		expect(isGuestAllowedPath("/service")).toBe(true);
 		expect(isGuestAllowedPath("/service/services/abc")).toBe(true);
 		expect(isGuestAllowedPath("/service/bookings")).toBe(false);
@@ -91,8 +152,8 @@ describe("guest browse paths", () => {
 
 	it("builds login next URL", () => {
 		expect(loginPathForGuest("/service/bookings")).toBe(
-			"/login?next=%2Fservice%2Fbookings",
+			"/login?mode=service&next=%2Fservice%2Fbookings",
 		);
-		expect(loginPathForGuest()).toBe("/login");
+		expect(loginPathForGuest()).toBe("/login?mode=service");
 	});
 });

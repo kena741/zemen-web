@@ -1,0 +1,501 @@
+From b20d540c2e603f58b3116679faf971b0b5c8c0c7 Mon Sep 17 00:00:00 2001
+From: Ketema Girma <ketemagirma15@gmail.com>
+Date: Fri, 4 Dec 2026 21:03:53 +0300
+Subject: [PATCH 13/35] feat(analytics): add Microsoft Clarity behind consent
+ on marketing pages
+
+Loads Clarity (next/script, lazyOnload) only in production, only when
+NEXT_PUBLIC_CLARITY_PROJECT_ID is set, only on public marketing routes,
+and only after the visitor accepts a new consent banner (Consent API v2).
+Recording stops on auth, payment, app and maintenance routes during client
+navigation. Adds custom events for category/detail views, contact, Telegram,
+app store and provider registration clicks; masks the blog comment form;
+discloses Clarity, recordings and cookies on the privacy page.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .env.example                             |   5 +
+ Dockerfile                               |   1 +
+ app/layout.tsx                           |   2 +
+ components/analytics/clarity.tsx         | 179 +++++++++++++++++++++++
+ components/legal/legal-view.tsx          |  47 ++++++
+ components/marketing/blog-engagement.tsx |   4 +-
+ compose.yaml                             |   2 +
+ lib/analytics.ts                         | 126 ++++++++++++++++
+ 8 files changed, 364 insertions(+), 2 deletions(-)
+ create mode 100644 components/analytics/clarity.tsx
+
+diff --git a/.env.example b/.env.example
+index cdfcf9c..fba5ba2 100644
+--- a/.env.example
++++ b/.env.example
+@@ -22,3 +22,8 @@ NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=
+ 
+ # Google Analytics 4 measurement ID (tracking is off when empty)
+ NEXT_PUBLIC_GA_MEASUREMENT_ID=G-12MCV17KTL
++
++# Microsoft Clarity project ID (heatmaps and session recordings). Loads only in
++# production builds, only on public marketing pages, and only after the visitor
++# accepts the analytics consent banner. Leave empty to turn Clarity off.
++NEXT_PUBLIC_CLARITY_PROJECT_ID=
+diff --git a/Dockerfile b/Dockerfile
+index 434ff0d..a734341 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -20,6 +20,7 @@ ARG NEXT_PUBLIC_FIREBASE_PROJECT_ID
+ ARG NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+ ARG NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+ ARG NEXT_PUBLIC_GA_MEASUREMENT_ID
++ARG NEXT_PUBLIC_CLARITY_PROJECT_ID
+ 
+ RUN npm run build
+ 
+diff --git a/app/layout.tsx b/app/layout.tsx
+index 063e7dc..bcea260 100644
+--- a/app/layout.tsx
++++ b/app/layout.tsx
+@@ -1,6 +1,7 @@
+ import type { Metadata } from "next";
+ import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
+ 
++import { Clarity } from "@/components/analytics/clarity";
+ import { GoogleAnalytics } from "@/components/analytics/google-analytics";
+ import { OrganizationJsonLd } from "@/components/marketing/json-ld";
+ import { AppProviders } from "@/components/providers/app-providers";
+@@ -98,6 +99,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
+ 				/>
+ 				<OrganizationJsonLd />
+ 				<GoogleAnalytics />
++				<Clarity />
+ 				<ReduxProvider>
+ 					<AppProviders>{children}</AppProviders>
+ 				</ReduxProvider>
+diff --git a/components/analytics/clarity.tsx b/components/analytics/clarity.tsx
+new file mode 100644
+index 0000000..23d2ab1
+--- /dev/null
++++ b/components/analytics/clarity.tsx
+@@ -0,0 +1,179 @@
++"use client";
++
++import Link from "next/link";
++import Script from "next/script";
++import { usePathname } from "next/navigation";
++import { useEffect, useSyncExternalStore } from "react";
++
++import {
++	type AnalyticsConsent,
++	type ClarityEventName,
++	callClarity,
++	CLARITY_ENABLED,
++	CLARITY_PROJECT_ID,
++	isClarityTrackedPath,
++	markClarityLoaded,
++	readAnalyticsConsent,
++	setAnalyticsConsent,
++	setClarityActive,
++	subscribeAnalyticsConsent,
++	trackClarityEvent,
++} from "@/lib/analytics";
++
++/** Consent is unknown until hydration: the server never renders the banner. */
++const PENDING = "pending" as const;
++const SERVICE_DETAIL_PATH = /^\/services\/[^/]+\/[^/]+\/?$/;
++const SERVICE_CATEGORY_PATH = /^\/services\/[^/]+\/?$/;
++
++/* Once per page load, across client navigations. */
++let initialized = false;
++let stopped = false;
++
++function initClarity() {
++	if (initialized) return;
++	initialized = true;
++	try {
++		// The official Clarity snippet's queue stub; next/script adds the tag.
++		window.clarity =
++			window.clarity ||
++			function () {
++				// eslint-disable-next-line prefer-rest-params
++				(window.clarity!.q = window.clarity!.q || []).push(arguments as unknown as unknown[]);
++			};
++	} catch {
++		return;
++	}
++	callClarity("consentv2", { ad_Storage: "denied", analytics_Storage: "granted" });
++}
++
++/** Starts, resumes or stops recording for the current route and consent. */
++function syncClarity(active: boolean, consent: AnalyticsConsent | null | typeof PENDING) {
++	setClarityActive(active);
++	if (active) {
++		if (!initialized) {
++			initClarity();
++		} else if (stopped) {
++			callClarity("consentv2", { ad_Storage: "denied", analytics_Storage: "granted" });
++			callClarity("start");
++		}
++		stopped = false;
++		return;
++	}
++	if (!initialized || stopped) return;
++	if (consent !== "granted") {
++		callClarity("consentv2", { ad_Storage: "denied", analytics_Storage: "denied" });
++	}
++	callClarity("stop");
++	stopped = true;
++}
++
++function onClarityLoad() {
++	// The tag queues its own `start`; stop again if we left the page meanwhile.
++	if (stopped) callClarity("stop");
++	markClarityLoaded();
++}
++
++/** Maps a clicked link to a Clarity event, if it is one we track. */
++function linkEvent(href: string): ClarityEventName | null {
++	if (href.includes("apps.apple.com")) return "app_store_clicked";
++	if (href.includes("play.google.com")) return "play_store_clicked";
++	if (href.includes("t.me/")) return "telegram_clicked";
++	if (href.startsWith("tel:") || href.startsWith("mailto:") || href.includes("wa.me/")) {
++		return "contact_clicked";
++	}
++	if (!href.startsWith("/")) return null;
++	const [path, query = ""] = href.split(/[?#]/, 2);
++	if (path === "/become-a-provider" || (path === "/signup" && /(^|&)mode=provider(&|$)/.test(query))) {
++		return "provider_registration_clicked";
++	}
++	if (SERVICE_CATEGORY_PATH.test(path)) return "service_category_clicked";
++	return null;
++}
++
++function ConsentBanner() {
++	return (
++		<div
++			role="region"
++			aria-label="Analytics consent"
++			className="fixed inset-x-3 bottom-3 z-50 rounded-2xl bg-white p-4 text-sm text-[#0f1a0c] shadow-[0_14px_40px_rgba(23,67,9,0.18)] ring-1 ring-black/5 sm:right-auto sm:left-4 sm:max-w-sm"
++		>
++			<p className="leading-snug text-[#52634c]">
++				We use Microsoft Clarity to see how visitors use this site (heatmaps and session recordings)
++				so we can improve it. Form fields are hidden from recordings.{" "}
++				<Link href="/legal/privacy" className="font-medium text-[#1f5a0b] underline underline-offset-2">
++					Privacy policy
++				</Link>
++			</p>
++			<div className="mt-3 flex justify-end gap-2">
++				<button
++					type="button"
++					onClick={() => setAnalyticsConsent("denied")}
++					className="h-9 rounded-full px-4 font-semibold text-[#1f5a0b] ring-1 ring-[#d7e3d2] transition hover:bg-[#f4f8f1]"
++				>
++					Decline
++				</button>
++				<button
++					type="button"
++					onClick={() => setAnalyticsConsent("granted")}
++					className="h-9 rounded-full bg-[#1f5a0b] px-4 font-semibold text-white transition hover:bg-[#174509]"
++				>
++					Accept
++				</button>
++			</div>
++		</div>
++	);
++}
++
++function ClarityTracker() {
++	const pathname = usePathname();
++	const consent = useSyncExternalStore(
++		subscribeAnalyticsConsent,
++		readAnalyticsConsent,
++		() => PENDING,
++	);
++	const tracked = isClarityTrackedPath(pathname);
++	const active = tracked && consent === "granted";
++
++	useEffect(() => {
++		syncClarity(active, consent);
++	}, [active, consent]);
++
++	useEffect(() => {
++		if (active && SERVICE_DETAIL_PATH.test(pathname)) trackClarityEvent("service_details_viewed");
++	}, [active, pathname]);
++
++	useEffect(() => {
++		if (!active) return;
++		function onClick(event: MouseEvent) {
++			const link = (event.target as Element | null)?.closest?.("a[href]");
++			if (!link) return;
++			const name = linkEvent(link.getAttribute("href") ?? "");
++			if (name) trackClarityEvent(name);
++		}
++		document.addEventListener("click", onClick, { capture: true });
++		return () => document.removeEventListener("click", onClick, { capture: true });
++	}, [active]);
++
++	return (
++		<>
++			{active ? (
++				<Script
++					id="ms-clarity"
++					src={`https://www.clarity.ms/tag/${CLARITY_PROJECT_ID}`}
++					strategy="lazyOnload"
++					onLoad={onClarityLoad}
++				/>
++			) : null}
++			{tracked && consent === null ? <ConsentBanner /> : null}
++		</>
++	);
++}
++
++/**
++ * Microsoft Clarity (heatmaps and session recordings) for the public marketing
++ * pages only, in production, once the visitor accepts the consent banner.
++ */
++export function Clarity() {
++	if (!CLARITY_ENABLED) return null;
++	return <ClarityTracker />;
++}
+diff --git a/components/legal/legal-view.tsx b/components/legal/legal-view.tsx
+index 87dac9d..64e47c8 100644
+--- a/components/legal/legal-view.tsx
++++ b/components/legal/legal-view.tsx
+@@ -3,6 +3,7 @@
+ import Link from "next/link";
+ 
+ import { ProfileBackLink } from "@/components/provider/profile-back-link";
++import { setAnalyticsConsent } from "@/lib/analytics";
+ import { useLocale } from "@/lib/i18n";
+ import type { PolicySlug } from "@/services/config/policyApi";
+ 
+@@ -18,6 +19,51 @@ function slugLabel(slug: PolicySlug, t: ReturnType<typeof useLocale>["t"]) {
+ 	return t("legalAbout");
+ }
+ 
++/** Analytics disclosure shown under the stored privacy policy text. */
++function AnalyticsNotice() {
++	return (
++		<section id="analytics" className="prose prose-sm mt-8 max-w-none dark:prose-invert">
++			<h2>Website analytics and cookies</h2>
++			<p>
++				On our public website pages (such as the home, services, blog and about pages) we use{" "}
++				<strong>Google Analytics</strong> to count visits and see which pages and links are used,
++				and, only if you accept our analytics banner, <strong>Microsoft Clarity</strong>. Clarity
++				records how visitors use these pages (clicks, scrolling, mouse movement and page views) as
++				heatmaps and session recordings, so we can find and fix problems on the site.
++			</p>
++			<p>
++				Clarity does not run on sign-in and sign-up pages, payment pages, or inside your account
++				in the web app. Text you type into forms is hidden from recordings, and we never send your
++				name, phone number, password, verification codes or payment details to Clarity.
++			</p>
++			<p>
++				Clarity and Google Analytics set first-party cookies (for example <code>_clck</code>,{" "}
++				<code>_clsk</code> and <code>_ga</code>) and may use third-party cookies set by Microsoft
++				or Google to recognise a returning browser. Microsoft processes Clarity data under the{" "}
++				<a href="https://privacy.microsoft.com/privacystatement" target="_blank" rel="noreferrer">
++					Microsoft Privacy Statement
++				</a>
++				; learn more in the{" "}
++				<a href="https://learn.microsoft.com/clarity/setup-and-installation/clarity-cookies" target="_blank" rel="noreferrer">
++					Clarity cookie guide
++				</a>
++				.
++			</p>
++			<p>
++				You can change your Clarity choice at any time:{" "}
++				<button
++					type="button"
++					onClick={() => setAnalyticsConsent(null)}
++					className="font-medium text-primary underline underline-offset-2"
++				>
++					change analytics choice
++				</button>
++				.
++			</p>
++		</section>
++	);
++}
++
+ /** Legal page body; the policy HTML is fetched on the server so crawlers see it. */
+ export function LegalView({
+ 	slug,
+@@ -55,6 +101,7 @@ export function LegalView({
+ 					dangerouslySetInnerHTML={{ __html: html }}
+ 				/>
+ 			)}
++			{slug === "privacy" ? <AnalyticsNotice /> : null}
+ 		</div>
+ 	);
+ }
+diff --git a/components/marketing/blog-engagement.tsx b/components/marketing/blog-engagement.tsx
+index 77627ff..4469092 100644
+--- a/components/marketing/blog-engagement.tsx
++++ b/components/marketing/blog-engagement.tsx
+@@ -194,7 +194,7 @@ export function BlogEngagement({
+ 					Share your thoughts. We only show your name with your comment.
+ 				</p>
+ 
+-				<form onSubmit={submitComment} className="mt-6 space-y-3">
++				<form onSubmit={submitComment} className="mt-6 space-y-3" data-clarity-mask="true">
+ 					<div className="grid gap-3 sm:grid-cols-2">
+ 						<label className="block">
+ 							<span className="mb-1.5 block text-xs font-medium tracking-wide text-[#52634c] uppercase">
+@@ -266,7 +266,7 @@ export function BlogEngagement({
+ 						No comments yet. Be the first to share your thoughts.
+ 					</p>
+ 				) : (
+-					<ul className="mt-10 divide-y divide-[#e4eee0]">
++					<ul className="mt-10 divide-y divide-[#e4eee0]" data-clarity-mask="true">
+ 						{comments.map((comment) => (
+ 							<li key={comment.id} className="flex gap-3 py-5 first:pt-0">
+ 								<div
+diff --git a/compose.yaml b/compose.yaml
+index d9de6f7..6a20cff 100644
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -14,6 +14,8 @@ services:
+         NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
+         # GA4 web stream "Zemen Service" (public ID, safe to commit).
+         NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-G-12MCV17KTL}
++        # Microsoft Clarity project ID (public; Clarity is off when empty).
++        NEXT_PUBLIC_CLARITY_PROJECT_ID: ${NEXT_PUBLIC_CLARITY_PROJECT_ID:-}
+     environment:
+       NODE_ENV: production
+       PORT: 3000
+diff --git a/lib/analytics.ts b/lib/analytics.ts
+index d2d85ab..74ed753 100644
+--- a/lib/analytics.ts
++++ b/lib/analytics.ts
+@@ -14,3 +14,129 @@ export function trackEvent(name: string, params: GtagParams = {}) {
+ 	if (typeof window === "undefined" || !window.gtag) return;
+ 	window.gtag("event", name, params);
+ }
++
++/* ---------------------------------------------------------------- Clarity */
++
++/**
++ * Microsoft Clarity project ID. Clarity loads only in production builds, only
++ * when this is set, only on public marketing pages and only after consent.
++ */
++export const CLARITY_PROJECT_ID = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID?.trim() || "";
++
++export const CLARITY_ENABLED =
++	process.env.NODE_ENV === "production" && /^[a-z0-9]+$/i.test(CLARITY_PROJECT_ID);
++
++/** Custom Clarity events; names only, never personal data. */
++export type ClarityEventName =
++	| "service_category_clicked"
++	| "service_details_viewed"
++	| "app_store_clicked"
++	| "play_store_clicked"
++	| "telegram_clicked"
++	| "contact_clicked"
++	| "provider_registration_clicked";
++
++type ClarityFn = ((command: string, ...args: unknown[]) => void) & { q?: unknown[][]; v?: string };
++
++declare global {
++	interface Window {
++		clarity?: ClarityFn;
++	}
++}
++
++/**
++ * Public marketing routes where Clarity may record. Everything else (auth,
++ * payments, the signed-in /provider and /service apps, the guest app at `/`,
++ * maintenance pages) is excluded.
++ */
++const TRACKED_PATH = /^\/(home|about|become-a-provider|blog|services|locations|videos|legal)(\/|$)/;
++
++export function isClarityTrackedPath(pathname: string | null | undefined): boolean {
++	return Boolean(pathname && TRACKED_PATH.test(pathname));
++}
++
++/** True while Clarity is loaded and allowed to record the current page. */
++let clarityActive = false;
++
++export function setClarityActive(active: boolean) {
++	clarityActive = active;
++}
++
++export function isClarityActive() {
++	return clarityActive;
++}
++
++/** Calls window.clarity safely; never throws. */
++export function callClarity(command: string, ...args: unknown[]) {
++	try {
++		if (typeof window !== "undefined" && typeof window.clarity === "function") {
++			window.clarity(command, ...args);
++		}
++	} catch {
++		// Analytics must never break the page.
++	}
++}
++
++/**
++ * Events sent before the Clarity tag has loaded wait here: Clarity drops
++ * events queued ahead of its own `start` call, so they are replayed on load.
++ */
++let clarityLoaded = false;
++const pendingEvents: ClarityEventName[] = [];
++
++/** Called once the Clarity tag script has loaded; flushes waiting events. */
++export function markClarityLoaded() {
++	clarityLoaded = true;
++	const events = pendingEvents.splice(0);
++	if (clarityActive) for (const name of events) callClarity("event", name);
++}
++
++/** Sends a Clarity custom event; a no-op when Clarity isn't loaded or active. */
++export function trackClarityEvent(name: ClarityEventName) {
++	if (!clarityActive) return;
++	if (!clarityLoaded) {
++		if (pendingEvents.length < 20) pendingEvents.push(name);
++		return;
++	}
++	callClarity("event", name);
++}
++
++/* --------------------------------------------------------- Analytics consent */
++
++export type AnalyticsConsent = "granted" | "denied";
++
++const CONSENT_KEY = "zemen.analytics-consent";
++const CONSENT_EVENT = "zemen:analytics-consent";
++
++/** Fallback when localStorage is blocked: the choice lasts for this visit. */
++let memoryConsent: AnalyticsConsent | null = null;
++
++export function readAnalyticsConsent(): AnalyticsConsent | null {
++	try {
++		const value = window.localStorage.getItem(CONSENT_KEY);
++		return value === "granted" || value === "denied" ? value : memoryConsent;
++	} catch {
++		return memoryConsent;
++	}
++}
++
++/** Saves the visitor's choice; `null` clears it so the banner asks again. */
++export function setAnalyticsConsent(value: AnalyticsConsent | null) {
++	memoryConsent = value;
++	try {
++		if (value) window.localStorage.setItem(CONSENT_KEY, value);
++		else window.localStorage.removeItem(CONSENT_KEY);
++	} catch {
++		// Storage blocked: memoryConsent keeps the choice for this visit.
++	}
++	window.dispatchEvent(new Event(CONSENT_EVENT));
++}
++
++export function subscribeAnalyticsConsent(onChange: () => void) {
++	window.addEventListener(CONSENT_EVENT, onChange);
++	window.addEventListener("storage", onChange);
++	return () => {
++		window.removeEventListener(CONSENT_EVENT, onChange);
++		window.removeEventListener("storage", onChange);
++	};
++}
+-- 
+2.51.0
+

@@ -1,0 +1,4261 @@
+From 80e6587bdce990717dd081b278468b781dbcbb0a Mon Sep 17 00:00:00 2001
+From: fi-taa <fi27ta@gmail.com>
+Date: Tue, 15 Dec 2026 21:46:34 +0300
+Subject: [PATCH 32/35] feat(payments): add telebirr notifications,
+ subscriptions, and withdrawals
+
+- Implement Telebirr tier (subscription plan) fulfillment via server-to-server notifications and profile details.
+- Add customer and provider Telebirr/wallet withdrawal features, including password confirmation and payout management.
+- Refactor booking cancel/complete handlers with robust wallet refund and notification processes.
+- Enhance UI for provider profiles, subscription views, and service drafts after plan payment.
+---
+ app/api/bookings/cancel/route.ts              | 157 ++------
+ app/api/bookings/complete/route.ts            | 141 +++++--
+ app/api/bookings/provider-reject/route.ts     | 125 ++++++
+ app/api/pay/telebirr/notify/route.ts          |  26 +-
+ app/api/pay/telebirr/route.ts                 | 164 +++++++-
+ app/api/pay/verify/route.ts                   |   9 +-
+ .../provider-withdraw-telebirr/route.ts       | 365 ++++++++++++++++++
+ app/pay/done/page.tsx                         |  29 +-
+ app/provider/bookings/[id]/page.tsx           |  15 +
+ app/provider/profile/page.tsx                 |  23 +-
+ app/provider/services/page.tsx                |  28 +-
+ app/provider/tier/page.tsx                    |  33 +-
+ app/provider/wallet/page.tsx                  | 160 ++++++--
+ app/service/book/[id]/page.tsx                |  40 --
+ app/service/bookings/[id]/page.tsx            |   7 +-
+ app/service/profile/page.tsx                  |  74 +++-
+ app/service/wallet/page.tsx                   | 174 ++++++++-
+ components/legal/legal-view.tsx               |  32 ++
+ components/payments/gateway-top-up.tsx        |   9 +-
+ components/payments/telebirr-checkout.tsx     |  10 +-
+ components/provider/service-form.tsx          | 136 +++++--
+ lib/i18n/messages/am.ts                       |  51 ++-
+ lib/i18n/messages/en.ts                       |  51 ++-
+ lib/service-draft.ts                          |  32 ++
+ lib/telebirr.ts                               | 240 ++++++++++++
+ services/bookings/bookingsApi.ts              |  35 ++
+ services/notifications/serverNotify.ts        |  43 +++
+ services/payments/bookingRefundServer.ts      | 349 +++++++++++++++++
+ services/payments/telebirrServer.ts           | 210 ++++++++--
+ services/provider/tiersApi.ts                 |  29 ++
+ services/services/servicesApi.ts              |   7 +
+ services/services/types.ts                    |   2 +
+ services/wallet/walletAdjustServer.ts         |  74 ++++
+ services/wallet/walletApi.ts                  | 108 ++++++
+ telebirr.env.example                          |   4 +
+ tests/unit/postgrest-columns.test.ts          |   6 +-
+ tests/unit/wallet-adjust-refund.test.ts       | 245 ++++++++++++
+ 37 files changed, 2906 insertions(+), 337 deletions(-)
+ create mode 100644 app/api/bookings/provider-reject/route.ts
+ create mode 100644 app/api/wallet/provider-withdraw-telebirr/route.ts
+ create mode 100644 lib/service-draft.ts
+ create mode 100644 services/notifications/serverNotify.ts
+ create mode 100644 services/payments/bookingRefundServer.ts
+ create mode 100644 services/wallet/walletAdjustServer.ts
+ create mode 100644 tests/unit/wallet-adjust-refund.test.ts
+
+diff --git a/app/api/bookings/cancel/route.ts b/app/api/bookings/cancel/route.ts
+index 03ad2bd..95f9647 100644
+--- a/app/api/bookings/cancel/route.ts
++++ b/app/api/bookings/cancel/route.ts
+@@ -4,18 +4,10 @@ import {
+ 	getAuthUserFromRequest,
+ 	getSupabaseAdmin,
+ } from "@/lib/supabase/admin";
+-import {
+-	customerBookingRefundAmount,
+-	resolveCustomerCancelRefundAmount,
+-} from "@/services/customer/bookingRefund";
++import { refundBookingToWallet } from "@/services/payments/bookingRefundServer";
+ 
+ export const runtime = "nodejs";
+ 
+-function asNumber(value: unknown): number {
+-	const amount = Number(value ?? 0);
+-	return Number.isFinite(amount) ? amount : 0;
+-}
+-
+ export async function POST(request: Request) {
+ 	const auth = await getAuthUserFromRequest(request);
+ 	if (!auth.userId || auth.error) {
+@@ -52,33 +44,22 @@ export async function POST(request: Request) {
+ 		const bookingCustomerId = String(
+ 			bookingRow.customer_id ?? bookingRow.customerId ?? "",
+ 		).trim();
+-		let { data: customer, error: customerError } = await admin
++		const { data: customerRow, error: customerError } = await admin
+ 			.from("customer")
+ 			.select("id, user_id, wallet_amount")
+-			.eq("id", auth.userId)
++			.or(`id.eq.${auth.userId},user_id.eq.${auth.userId}`)
+ 			.maybeSingle();
+ 		if (customerError) {
+ 			return NextResponse.json({ error: customerError.message }, { status: 500 });
+ 		}
+-		if (!customer) {
+-			({ data: customer, error: customerError } = await admin
+-				.from("customer")
+-				.select("id, user_id, wallet_amount")
+-				.eq("user_id", auth.userId)
+-				.maybeSingle());
+-			if (customerError) {
+-				return NextResponse.json(
+-					{ error: customerError.message },
+-					{ status: 500 },
+-				);
+-			}
+-		}
+-
+-		const customerRow = customer as Record<string, unknown> | null;
+-		const customerId = String(customerRow?.id ?? "").trim();
++		const customer = customerRow as Record<string, unknown> | null;
++		const customerId = String(customer?.id ?? "").trim();
++		const customerUserId = String(customer?.user_id ?? "").trim();
+ 		if (
+ 			!bookingCustomerId ||
+-			(bookingCustomerId !== auth.userId && bookingCustomerId !== customerId)
++			(bookingCustomerId !== auth.userId &&
++				bookingCustomerId !== customerId &&
++				bookingCustomerId !== customerUserId)
+ 		) {
+ 			return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+ 		}
+@@ -144,119 +125,25 @@ export async function POST(request: Request) {
+ 			);
+ 		}
+ 
+-		const refundTransactionId = `booking-refund:${bookingId}`;
+-		const { data: existingRefund, error: refundLookupError } = await admin
+-			.from("wallet_transaction")
+-			.select("id")
+-			.eq("transactionId", refundTransactionId)
+-			.eq("type", "customer")
+-			.eq("isCredit", true)
+-			.maybeSingle();
+-		if (refundLookupError) {
+-			return NextResponse.json(
+-				{ error: refundLookupError.message },
+-				{ status: 500 },
+-			);
+-		}
+-
+-		if (existingRefund) {
+-			const balance = asNumber(customerRow?.wallet_amount);
+-			return NextResponse.json({
+-				ok: true,
+-				refunded: 0,
+-				newBalance: balance,
+-			});
+-		}
+-
+-		const { data: debits, error: debitError } = await admin
+-			.from("wallet_transaction")
+-			.select("amount, userId")
+-			.eq("transactionId", bookingId)
+-			.eq("type", "customer")
+-			.eq("isCredit", false);
+-		if (debitError) {
+-			return NextResponse.json({ error: debitError.message }, { status: 500 });
+-		}
+-
+-		const debitTotal = customerBookingRefundAmount(debits ?? []);
+-		let escrowAmount: number | null = null;
+-		const paymentType = String(bookingRow.paymentType ?? "");
+-		if (paymentType.toLowerCase().includes("chapa")) {
+-			const { data: paymentRow } = await admin
+-				.from("payments")
+-				.select("amount")
+-				.eq("booking_id", bookingId)
+-				.maybeSingle();
+-			escrowAmount = asNumber(
+-				(paymentRow as { amount?: unknown } | null)?.amount,
+-			);
+-			if (escrowAmount <= 0) escrowAmount = null;
+-		}
+-
+-		// Match mobile: only refund paid bookings; amount from debits → escrow → total.
+-		const refunded = resolveCustomerCancelRefundAmount({
+-			paymentCompleted: bookingRow.paymentCompleted,
+-			paymentType,
+-			totalAmount: bookingRow.totalAmount,
+-			subTotal: bookingRow.subTotal,
+-			debitTotal,
+-			escrowAmount,
++		const refund = await refundBookingToWallet({
++			admin,
++			bookingId,
++			bookingRow,
++			note: `Order #${bookingId.slice(0, 6)} cancel refund`,
+ 		});
+-		if (refunded <= 0) {
+-			return NextResponse.json({
+-				ok: true,
+-				refunded: 0,
+-				newBalance:
+-					customerRow == null ? null : asNumber(customerRow.wallet_amount),
+-			});
+-		}
+-		if (!customerRow || !customerId) {
++		if (!refund.ok) {
+ 			return NextResponse.json(
+-				{ error: "Customer wallet not found." },
+-				{ status: 404 },
++				{ error: refund.error },
++				{ status: refund.error === "Customer wallet not found." ? 404 : 500 },
+ 			);
+ 		}
+ 
+-		const balance = asNumber(customerRow.wallet_amount);
+-		const newBalance = Math.round((balance + refunded) * 100) / 100;
+-		const txUserId = String(
+-			debits?.[0]?.userId ?? bookingCustomerId ?? customerId,
+-		);
+-		const orderShort = bookingId.slice(0, 6);
+-		const { error: txError } = await admin.from("wallet_transaction").insert({
+-			id: crypto.randomUUID(),
+-			userId: txUserId,
+-			amount: refunded.toFixed(2),
+-			createdDate: new Date().toISOString(),
+-			paymentType: paymentType.trim() || "wallet",
+-			transactionId: refundTransactionId,
+-			isCredit: true,
+-			type: "customer",
+-			note: `Order #${orderShort} cancel refund`,
++		return NextResponse.json({
++			ok: true,
++			refunded: refund.refunded,
++			newBalance: refund.newBalance,
++			method: refund.method ?? "wallet",
+ 		});
+-		if (txError) {
+-			console.error("cancel booking refund transaction", txError);
+-			return NextResponse.json({ error: txError.message }, { status: 500 });
+-		}
+-
+-		const { error: walletError } = await admin
+-			.from("customer")
+-			.update({
+-				wallet_amount: newBalance.toFixed(2),
+-			})
+-			.eq("id", customerId);
+-		if (walletError) {
+-			console.error("cancel booking refund wallet", walletError);
+-			return NextResponse.json(
+-				{
+-					error:
+-						"Refund recorded but wallet update failed. Contact support.",
+-				},
+-				{ status: 500 },
+-			);
+-		}
+-
+-		return NextResponse.json({ ok: true, refunded, newBalance });
+ 	} catch (error) {
+ 		const message = error instanceof Error ? error.message : "Cancel failed";
+ 		console.error("cancel customer booking", error);
+diff --git a/app/api/bookings/complete/route.ts b/app/api/bookings/complete/route.ts
+index 2c032e9..08a9670 100644
+--- a/app/api/bookings/complete/route.ts
++++ b/app/api/bookings/complete/route.ts
+@@ -4,6 +4,8 @@ import {
+ 	getAuthUserFromRequest,
+ 	getSupabaseAdmin,
+ } from "@/lib/supabase/admin";
++import { createServerNotification } from "@/services/notifications/serverNotify";
++import { adjustWalletBalance } from "@/services/wallet/walletAdjustServer";
+ 
+ function asNumber(value: unknown): number {
+ 	const n = Number(value);
+@@ -97,25 +99,72 @@ export async function POST(req: Request) {
+ 			return NextResponse.json({ error: "Provider not found" }, { status: 400 });
+ 		}
+ 
+-		const { error: statusErr } = await admin
++		const { data: updated, error: statusErr } = await admin
+ 			.from("booked_service")
+ 			.update({ status: "completed" })
+ 			.eq("id", bookingId)
+-			.in("status", ["pending_approval", "pending_extra_payment"]);
++			.in("status", ["pending_approval", "pending_extra_payment"])
++			.select("id")
++			.maybeSingle();
+ 
+ 		if (statusErr) {
+ 			return NextResponse.json({ error: statusErr.message }, { status: 500 });
+ 		}
++		if (!updated) {
++			const { data: latest } = await admin
++				.from("booked_service")
++				.select("status")
++				.eq("id", bookingId)
++				.maybeSingle();
++			const latestStatus = String(latest?.status ?? "")
++				.trim()
++				.toLowerCase();
++			if (latestStatus === "completed") {
++				return NextResponse.json({ ok: true });
++			}
++			return NextResponse.json(
++				{ error: "Booking is not ready to complete" },
++				{ status: 409 },
++			);
++		}
++
++		const revertStatus = async () => {
++			const { data, error } = await admin
++				.from("booked_service")
++				.update({ status })
++				.eq("id", bookingId)
++				.eq("status", "completed")
++				.select("id")
++				.maybeSingle();
++			if (error || !data) {
++				console.error(
++					"complete booking status revert failed",
++					error?.message ?? "no updated row",
++				);
++				return false;
++			}
++			return true;
++		};
+ 
+-		const { data: existingTx } = await admin
++		const { data: existingRows, error: existingErr } = await admin
+ 			.from("wallet_transaction")
+ 			.select("id")
+ 			.eq("transactionId", bookingId)
+ 			.eq("type", "provider")
+ 			.eq("isCredit", true)
+-			.maybeSingle();
+-
+-		if (existingTx) {
++			.limit(1);
++		if (existingErr) {
++			const reverted = await revertStatus();
++			return NextResponse.json(
++				{
++					error: reverted
++						? existingErr.message
++						: "Booking completed but provider payout check failed. Contact support.",
++				},
++				{ status: 500 },
++			);
++		}
++		if (existingRows?.length) {
+ 			return NextResponse.json({ ok: true });
+ 		}
+ 
+@@ -152,14 +201,15 @@ export async function POST(req: Request) {
+ 		}
+ 
+ 		const providerRow = provider as Record<string, unknown>;
+-		const current = asNumber(providerRow.walletAmount);
+-		const next = (current + payout).toFixed(2);
+ 		const txUserId =
+ 			String(providerRow.user_id ?? "").trim() || providerId;
+ 
+ 		const orderShort = bookingId.slice(0, 6);
++		const txId = crypto.randomUUID();
++		// Write the ledger row before moving money so a failed insert never
++		// leaves a credit without a record.
+ 		const { error: txErr } = await admin.from("wallet_transaction").insert({
+-			id: crypto.randomUUID(),
++			id: txId,
+ 			userId: txUserId,
+ 			amount: payout.toFixed(2),
+ 			createdDate: new Date().toISOString(),
+@@ -167,31 +217,70 @@ export async function POST(req: Request) {
+ 			transactionId: bookingId,
+ 			isCredit: true,
+ 			type: "provider",
+-			note: `Order #${orderShort} completed (payout after admin commission)`,
++			note: `Order #${orderShort} completed — total ${gross.toFixed(2)} ETB, platform commission ${commission.toFixed(2)} ETB, net provider payout ${payout.toFixed(2)} ETB`,
+ 		});
+ 
+ 		if (txErr) {
+ 			console.error("complete booking provider tx", txErr);
+-			return NextResponse.json({
+-				ok: true,
+-				warning: "Completed but provider payout failed",
+-			});
++			const reverted = await revertStatus();
++			return NextResponse.json(
++				{
++					error: reverted
++						? "Provider payout failed. Try again."
++						: "Booking completed but provider payout failed. Contact support.",
++				},
++				{ status: 500 },
++			);
+ 		}
+ 
+-		const { error: walletErr } = await admin
+-			.from("provider")
+-			.update({ walletAmount: next })
+-			.eq("id", providerId);
+-
+-		if (walletErr) {
+-			console.error("complete booking provider wallet", walletErr);
+-			return NextResponse.json({
+-				ok: true,
+-				warning: "Completed but provider wallet update failed",
+-			});
++		const adjusted = await adjustWalletBalance(
++			admin,
++			{ type: "provider", id: providerId },
++			payout,
++		);
++		if (!adjusted.ok) {
++			const { error: cleanupErr } = await admin
++				.from("wallet_transaction")
++				.delete()
++				.eq("id", txId);
++			console.error("complete booking provider wallet", adjusted.error);
++			if (cleanupErr) {
++				console.error("complete booking provider ledger cleanup failed", {
++					bookingId,
++					error: cleanupErr.message,
++				});
++				return NextResponse.json({
++					ok: true,
++					warning: "Completed but provider wallet update failed",
++				});
++			}
++			const reverted = await revertStatus();
++			return NextResponse.json(
++				{
++					error: reverted
++						? "Provider wallet update failed. Try again."
++						: "Booking completed but provider wallet update failed. Contact support.",
++				},
++				{ status: 500 },
++			);
+ 		}
+ 
+-		return NextResponse.json({ ok: true });
++		await createServerNotification({
++			admin,
++			providerId,
++			bookingId,
++			title: "Payout received",
++			description: `Order #${orderShort} completed: ${gross.toFixed(2)} ETB total, ${commission.toFixed(2)} ETB commission, ${payout.toFixed(2)} ETB added to your wallet.`,
++			type: "payout",
++		});
++
++		return NextResponse.json({
++			ok: true,
++			total: gross,
++			commission,
++			netProviderPayout: payout,
++			method: "wallet",
++		});
+ 	} catch (e) {
+ 		const message = e instanceof Error ? e.message : "Complete failed";
+ 		return NextResponse.json({ error: message }, { status: 500 });
+diff --git a/app/api/bookings/provider-reject/route.ts b/app/api/bookings/provider-reject/route.ts
+new file mode 100644
+index 0000000..2ade0c4
+--- /dev/null
++++ b/app/api/bookings/provider-reject/route.ts
+@@ -0,0 +1,125 @@
++import { NextResponse } from "next/server";
++
++import {
++	getAuthUserFromRequest,
++	getSupabaseAdmin,
++	resolveProviderIdForAuthUser,
++} from "@/lib/supabase/admin";
++import { refundBookingToWallet } from "@/services/payments/bookingRefundServer";
++
++export const runtime = "nodejs";
++
++/** Provider rejects a booking and the customer payment is refunded (item 11). */
++export async function POST(request: Request) {
++	const auth = await getAuthUserFromRequest(request);
++	if (!auth.userId || auth.error) {
++		return NextResponse.json(
++			{ error: auth.error || "Unauthorized" },
++			{ status: 401 },
++		);
++	}
++
++	try {
++		const body = (await request.json()) as {
++			bookingId?: string;
++			reason?: string;
++		};
++		const bookingId = body.bookingId?.trim();
++		if (!bookingId) {
++			return NextResponse.json({ error: "Missing booking id" }, { status: 400 });
++		}
++
++		const admin = getSupabaseAdmin();
++		const providerId = await resolveProviderIdForAuthUser(admin, auth.userId);
++		if (!providerId) {
++			return NextResponse.json({ error: "Provider not found" }, { status: 404 });
++		}
++
++		const { data: booking, error: bookingError } = await admin
++			.from("booked_service")
++			.select("*")
++			.eq("id", bookingId)
++			.maybeSingle();
++		if (bookingError || !booking) {
++			return NextResponse.json(
++				{ error: bookingError?.message || "Booking not found" },
++				{ status: bookingError ? 500 : 404 },
++			);
++		}
++
++		const bookingRow = booking as Record<string, unknown>;
++		const bookingProviderId = String(
++			bookingRow.provider_id ?? bookingRow.providerId ?? "",
++		).trim();
++		if (bookingProviderId !== providerId) {
++			return NextResponse.json({ error: "Forbidden" }, { status: 403 });
++		}
++
++		const status = String(bookingRow.status ?? "")
++			.trim()
++			.toLowerCase();
++		if (status === "pending" || status === "accepted") {
++			const { data: updated, error: statusError } = await admin
++				.from("booked_service")
++				.update({
++					status: "rejected",
++					reason: body.reason?.trim() || "Rejected by provider",
++				})
++				.eq("id", bookingId)
++				.in("status", ["pending", "accepted"])
++				.select("id")
++				.maybeSingle();
++			if (statusError) {
++				return NextResponse.json(
++					{ error: statusError.message },
++					{ status: 500 },
++				);
++			}
++			if (!updated) {
++				return NextResponse.json(
++					{ error: "Booking can no longer be rejected." },
++					{ status: 409 },
++				);
++			}
++			await admin
++				.from("service_offer")
++				.update({
++					status: "cancelled",
++					updated_at: new Date().toISOString(),
++				})
++				.eq("booking_id", bookingId)
++				.in("status", ["pending", "accepted"]);
++		} else if (
++			status !== "rejected" &&
++			status !== "cancelled" &&
++			status !== "canceled"
++		) {
++			return NextResponse.json(
++				{ error: "Booking can no longer be rejected." },
++				{ status: 409 },
++			);
++		}
++
++		const refund = await refundBookingToWallet({
++			admin,
++			bookingId,
++			bookingRow,
++			note: `Order #${bookingId.slice(0, 6)} provider rejection refund`,
++		});
++		if (!refund.ok) {
++			return NextResponse.json({ error: refund.error }, { status: 500 });
++		}
++
++		return NextResponse.json({
++			ok: true,
++			refunded: refund.refunded,
++			newBalance: refund.newBalance,
++			method: refund.method ?? "wallet",
++		});
++	} catch (error) {
++		const message =
++			error instanceof Error ? error.message : "Provider reject failed";
++		console.error("provider reject booking", error);
++		return NextResponse.json({ error: message }, { status: 500 });
++	}
++}
+diff --git a/app/api/pay/telebirr/notify/route.ts b/app/api/pay/telebirr/notify/route.ts
+index 86ada0c..3904284 100644
+--- a/app/api/pay/telebirr/notify/route.ts
++++ b/app/api/pay/telebirr/notify/route.ts
+@@ -8,13 +8,15 @@ import {
+ 	unwrapTelebirrNotify,
+ } from "@/lib/telebirr";
+ import { getSupabaseAdmin } from "@/lib/supabase/admin";
++import { fulfillTelebirrTierByRef } from "@/services/payments/telebirrServer";
+ 
+ export const runtime = "nodejs";
+ 
+ /**
+  * Telebirr server-to-server notification.
+  * Always confirm with queryOrder before trusting the payload.
+- * Fulfillment for authenticated flows still happens on /pay/done → /api/pay/verify.
++ * Plan (tier) orders are fulfilled here. Other flows still fulfill on
++ * /pay/done → /api/pay/verify.
+  */
+ export async function POST(request: Request) {
+ 	try {
+@@ -96,6 +98,28 @@ export async function POST(request: Request) {
+ 			return NextResponse.json(body, { status: 202 });
+ 		}
+ 
++		const tier = await fulfillTelebirrTierByRef({
++			admin,
++			txRef: merchOrderId,
++			paidAmount: status.amount,
++		});
++		if (!tier.ok) {
++			console.error("[telebirr] notify tier fulfill failed", {
++				merch_order_id: merchOrderId,
++				error: tier.error,
++			});
++			return NextResponse.json(
++				{ success: false, message: tier.error ?? "Fulfillment failed" },
++				{ status: 500 },
++			);
++		}
++		if (!tier.found) {
++			console.info(
++				"[telebirr] notify has no plan order for this ref; return-page verify handles it",
++				{ merch_order_id: merchOrderId },
++			);
++		}
++
+ 		const body = {
+ 			success: true,
+ 			message: "Payment confirmed",
+diff --git a/app/api/pay/telebirr/route.ts b/app/api/pay/telebirr/route.ts
+index eabbbf4..2b974f7 100644
+--- a/app/api/pay/telebirr/route.ts
++++ b/app/api/pay/telebirr/route.ts
+@@ -1,6 +1,7 @@
+ import { NextResponse } from "next/server";
+ import type { SupabaseClient } from "@supabase/supabase-js";
+ 
++import { parseObjectValue } from "@/lib/chapa";
+ import { getSiteUrl } from "@/lib/env";
+ import {
+ 	createTelebirrCheckout,
+@@ -8,7 +9,11 @@ import {
+ 	loadTelebirrConfig,
+ 	type TelebirrCheckoutMode,
+ } from "@/lib/telebirr";
+-import { getSupabaseAdmin } from "@/lib/supabase/admin";
++import {
++	getAuthUserFromRequest,
++	getSupabaseAdmin,
++} from "@/lib/supabase/admin";
++import { resolveTierProviderId } from "@/services/payments/telebirrServer";
+ 
+ export const runtime = "nodejs";
+ 
+@@ -26,6 +31,8 @@ interface PayBody {
+ 	provider_id?: string;
+ 	booking_id?: string;
+ 	service_id?: string;
++	from_tier_max?: number;
++	to_tier_max?: number;
+ 	/** Client detects SuperApp and sends miniapp | h5. */
+ 	mode?: TelebirrCheckoutMode;
+ }
+@@ -47,6 +54,51 @@ function tryGetAdmin(): SupabaseClient | null {
+ 	}
+ }
+ 
++interface TierOption {
++	max_services: number;
++	total_price: number;
++}
++
++async function loadServiceTiers(admin: SupabaseClient): Promise<TierOption[]> {
++	const { data } = await admin
++		.from("app_settings")
++		.select("data")
++		.eq("id", "constant")
++		.maybeSingle();
++	const root = parseObjectValue(
++		(data as { data?: unknown } | null)?.data ?? data,
++	);
++	const raw = root.service_posting_tiers ?? root.servicePostingTiers;
++	if (!Array.isArray(raw)) return [];
++	return raw
++		.map((item) => {
++			const row = (item ?? {}) as Record<string, unknown>;
++			return {
++				max_services: Math.trunc(Number(row.max_services ?? row.maxServices)),
++				total_price: Number(row.total_price ?? row.totalPrice),
++			};
++		})
++		.filter(
++			(t) =>
++				Number.isFinite(t.max_services) &&
++				Number.isFinite(t.total_price) &&
++				t.total_price > 0,
++		);
++}
++
++function tierUpgradeDelta(
++	tiers: TierOption[],
++	currentTier: number,
++	targetTier: number,
++): number | null {
++	const to = tiers.find((t) => t.max_services === targetTier);
++	if (!to) return null;
++	if (currentTier === 0) return to.total_price;
++	const from = tiers.find((t) => t.max_services === currentTier);
++	if (!from) return to.total_price;
++	return Math.round((to.total_price - from.total_price) * 100) / 100;
++}
++
+ export async function POST(request: Request) {
+ 	let mode: TelebirrCheckoutMode = "h5";
+ 	let amountLog: number | null = null;
+@@ -95,6 +147,104 @@ export async function POST(request: Request) {
+ 
+ 		mode = body.mode === "miniapp" ? "miniapp" : "h5";
+ 
++		if (purpose === "tier") {
++			if (!admin) {
++				return NextResponse.json(
++					{ error: "SUPABASE_SERVICE_ROLE_KEY is required for plan payments" },
++					{ status: 500 },
++				);
++			}
++			const auth = await getAuthUserFromRequest(request);
++			if (!auth.userId) {
++				return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
++			}
++			const providerId = await resolveTierProviderId(
++				admin,
++				auth.userId,
++				body.provider_id,
++			);
++			if (!providerId) {
++				return NextResponse.json(
++					{ error: "Provider not found" },
++					{ status: 403 },
++				);
++			}
++			const { data: provider, error: providerErr } = await admin
++				.from("provider")
++				.select("id, user_id, service_tier_max")
++				.eq("id", providerId)
++				.maybeSingle();
++			if (providerErr) {
++				return NextResponse.json({ error: providerErr.message }, { status: 500 });
++			}
++			if (!provider) {
++				return NextResponse.json(
++					{ error: "Provider not found" },
++					{ status: 404 },
++				);
++			}
++			const providerRow = provider as Record<string, unknown>;
++			const currentTier = Number(providerRow.service_tier_max ?? 0) || 0;
++			const targetTier = Number(body.to_tier_max);
++			if (!Number.isInteger(targetTier) || targetTier === 0) {
++				return NextResponse.json(
++					{ error: "A valid plan is required" },
++					{ status: 400 },
++				);
++			}
++			if (currentTier < 0 || (targetTier >= 0 && currentTier >= targetTier)) {
++				return NextResponse.json(
++					{ error: "You are already on this plan or a higher plan." },
++					{ status: 409 },
++				);
++			}
++			const tiers = await loadServiceTiers(admin);
++			const expectedAmount = tierUpgradeDelta(tiers, currentTier, targetTier);
++			if (expectedAmount == null) {
++				return NextResponse.json(
++					{ error: "This plan is not available" },
++					{ status: 400 },
++				);
++			}
++			if (expectedAmount <= 0) {
++				return NextResponse.json(
++					{ error: "You are already on this plan." },
++					{ status: 409 },
++				);
++			}
++			if (Math.abs(expectedAmount - amount) > 0.009) {
++				return NextResponse.json(
++					{
++						error: "Plan amount is out of date. Reload the page and try again.",
++					},
++					{ status: 400 },
++				);
++			}
++			// Record the order context so notify and verify can fulfill it without the browser.
++			const { error: orderErr } = await admin
++				.from("service_tier_payment")
++				.insert({
++					provider_id: providerId,
++					user_id: String(providerRow.user_id ?? "").trim() || auth.userId,
++					from_tier_max: currentTier,
++					to_tier_max: targetTier,
++					amount: Number(expectedAmount.toFixed(2)),
++					tx_ref: txRef,
++					chapa_status: "pending",
++					created_at: new Date().toISOString(),
++				});
++			if (orderErr) {
++				console.error("[telebirr] tier order insert failed", {
++					tx_ref: txRef,
++					error: orderErr.message,
++				});
++				return NextResponse.json(
++					{ error: "Could not start plan payment. Try again." },
++					{ status: 500 },
++				);
++			}
++		}
++
+ 		console.info("[telebirr] create order", {
+ 			mode,
+ 			purpose,
+@@ -105,9 +255,19 @@ export async function POST(request: Request) {
+ 			base_url: config.baseUrl,
+ 		});
+ 
++		// Item 8: show a clear payment reason, not generic Buy Goods.
++		const titleByPurpose: Record<string, string> = {
++			booking: "Payment for Service",
++			tier: "Service Subscription Plan",
++			wallet: "Wallet Deposit",
++			featured: "Featured Service Payment",
++			activation: "Provider Account Activation",
++		};
++		const paymentTitle = titleByPurpose[purpose] ?? "Payment for Service";
++
+ 		const checkout = await createTelebirrCheckout({
+ 			config,
+-			title: `Zemen ${purpose} ETB ${amount.toFixed(2)}`,
++			title: paymentTitle,
+ 			amount,
+ 			merchOrderId: txRef,
+ 			redirectUrl: returnUrl.toString(),
+diff --git a/app/api/pay/verify/route.ts b/app/api/pay/verify/route.ts
+index 6ef760a..3567dd2 100644
+--- a/app/api/pay/verify/route.ts
++++ b/app/api/pay/verify/route.ts
+@@ -12,6 +12,7 @@ import {
+ 	verifyAndCreditWallet as verifyAndCreditWalletTelebirr,
+ 	verifyFeaturedRequestPayment as verifyFeaturedRequestPaymentTelebirr,
+ 	verifyProviderActivation as verifyProviderActivationTelebirr,
++	resolveTierProviderId,
+ 	verifyServiceTierPayment as verifyServiceTierPaymentTelebirr,
+ 	verifyTelebirrPaid,
+ } from "@/services/payments/telebirrServer";
+@@ -281,9 +282,11 @@ export async function POST(request: Request) {
+ 					break;
+ 				}
+ 				case "tier": {
+-					const providerId =
+-						body.providerId?.trim() ||
+-						(await resolveProviderIdForAuthUser(admin, auth.userId));
++					const providerId = await resolveTierProviderId(
++						admin,
++						auth.userId,
++						body.providerId?.trim(),
++					);
+ 					if (!providerId) {
+ 						return NextResponse.json(
+ 							{ error: "Provider not found" },
+diff --git a/app/api/wallet/provider-withdraw-telebirr/route.ts b/app/api/wallet/provider-withdraw-telebirr/route.ts
+new file mode 100644
+index 0000000..e9f4880
+--- /dev/null
++++ b/app/api/wallet/provider-withdraw-telebirr/route.ts
+@@ -0,0 +1,365 @@
++import { NextResponse } from "next/server";
++
++import {
++	disburseTelebirrPayout,
++	generateMerchOrderId,
++	loadTelebirrConfig,
++	normalizePayoutMsisdn,
++} from "@/lib/telebirr";
++import {
++	getAuthUserFromRequest,
++	getSupabaseAdmin,
++	resolveProviderIdForAuthUser,
++} from "@/lib/supabase/admin";
++import { createServerNotification } from "@/services/notifications/serverNotify";
++import { adjustWalletBalance } from "@/services/wallet/walletAdjustServer";
++
++export const runtime = "nodejs";
++
++function parseAmount(value: unknown): number {
++	const n = Number(value ?? 0);
++	return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
++}
++
++/** Send a provider wallet payout to a Telebirr phone number. */
++export async function POST(req: Request) {
++	const auth = await getAuthUserFromRequest(req);
++	if (!auth.userId || auth.error) {
++		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
++	}
++
++	let body: { amount?: unknown; phone?: unknown; note?: unknown };
++	try {
++		body = (await req.json()) as typeof body;
++	} catch {
++		return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
++	}
++
++	const amount = parseAmount(body.amount);
++	if (amount <= 0) {
++		return NextResponse.json({ error: "Enter a valid amount" }, { status: 400 });
++	}
++	const phone = normalizePayoutMsisdn(String(body.phone ?? ""));
++	if (!/^251\d{9}$/.test(phone)) {
++		return NextResponse.json(
++			{ error: "Enter a valid Telebirr phone number" },
++			{ status: 400 },
++		);
++	}
++
++	let admin;
++	try {
++		admin = getSupabaseAdmin();
++	} catch (e) {
++		return NextResponse.json(
++			{ error: e instanceof Error ? e.message : "Admin unavailable" },
++			{ status: 500 },
++		);
++	}
++
++	const providerId = await resolveProviderIdForAuthUser(admin, auth.userId);
++	if (!providerId) {
++		return NextResponse.json({ error: "Provider not found" }, { status: 404 });
++	}
++
++	const { data: provider, error: providerErr } = await admin
++		.from("provider")
++		.select("id, walletAmount")
++		.eq("id", providerId)
++		.maybeSingle();
++	if (providerErr || !provider) {
++		return NextResponse.json(
++			{ error: providerErr?.message ?? "Provider not found" },
++			{ status: 404 },
++		);
++	}
++	const balance = Number(
++		(provider as { walletAmount?: unknown }).walletAmount ?? 0,
++	) || 0;
++
++	const { data: pendingRows, error: pendingErr } = await admin
++		.from("withdrawal_history")
++		.select("amount, paymentMethodId")
++		.eq("providerId", providerId)
++		.in("paymentStatus", ["pending", "hold", ""]);
++	if (pendingErr) {
++		return NextResponse.json({ error: pendingErr.message }, { status: 500 });
++	}
++	const pending = (pendingRows ?? []) as Array<{
++		amount?: unknown;
++		paymentMethodId?: unknown;
++	}>;
++	// A pending Telebirr payout means an earlier attempt may still be in flight
++	// or has an unknown result. Block new payouts until support resolves it.
++	if (
++		pending.some(
++			(row) => String(row.paymentMethodId ?? "").trim() === "telebirr",
++		)
++	) {
++		return NextResponse.json(
++			{ error: "A previous Telebirr payout is still pending. Contact support." },
++			{ status: 409 },
++		);
++	}
++	const pendingTotal = pending.reduce(
++		(sum, row) => sum + (Number(row.amount ?? 0) || 0),
++		0,
++	);
++	if (amount + pendingTotal > balance) {
++		return NextResponse.json(
++			{
++				error:
++					balance <= 0
++						? "No wallet balance"
++						: `Amount exceeds available wallet balance (${balance.toFixed(2)} ETB)`,
++			},
++			{ status: 400 },
++		);
++	}
++
++	const withdrawalId = crypto.randomUUID();
++	const now = new Date().toISOString();
++	const note = String(body.note ?? "").trim() || null;
++	const txId = `withdrawal:${withdrawalId}`;
++
++	const { error: insertErr } = await admin.from("withdrawal_history").insert({
++		id: withdrawalId,
++		providerId,
++		amount: amount.toFixed(2),
++		note,
++		paymentStatus: "pending",
++		paymentMethodId: "telebirr",
++		holderName: null,
++		bankName: "Telebirr",
++		accountNumber: phone,
++		swiftCode: null,
++		createdDate: now,
++	});
++	if (insertErr) {
++		return NextResponse.json({ error: insertErr.message }, { status: 500 });
++	}
++
++	// Write the debit ledger row before moving money so a failed insert never
++	// leaves a wallet change without a record.
++	const { error: debitErr } = await admin.from("wallet_transaction").insert({
++		amount: amount.toFixed(2),
++		createdDate: now,
++		isCredit: false,
++		note: note ? `Telebirr payout (${withdrawalId}) · ${note}` : `Telebirr payout (${withdrawalId})`,
++		paymentType: "telebirr",
++		transactionId: txId,
++		type: "provider",
++		userId: providerId,
++	});
++	if (debitErr) {
++		const { error: cleanupErr } = await admin
++			.from("withdrawal_history")
++			.delete()
++			.eq("id", withdrawalId);
++		if (cleanupErr) {
++			console.error("withdrawal cleanup after debit log failure failed", {
++				withdrawalId,
++				error: cleanupErr.message,
++			});
++		}
++		return NextResponse.json({ error: debitErr.message }, { status: 500 });
++	}
++
++	const debit = await adjustWalletBalance(admin, { type: "provider", id: providerId }, -amount);
++	if (!debit.ok) {
++		const { error: txCleanupErr } = await admin
++			.from("wallet_transaction")
++			.delete()
++			.eq("transactionId", txId);
++		if (txCleanupErr) {
++			console.error("withdrawal debit ledger cleanup failed", {
++				withdrawalId,
++				error: txCleanupErr.message,
++			});
++		}
++		const { error: cleanupErr } = await admin
++			.from("withdrawal_history")
++			.delete()
++			.eq("id", withdrawalId);
++		if (cleanupErr) {
++			console.error("withdrawal cleanup after debit failure failed", {
++				withdrawalId,
++				error: cleanupErr.message,
++			});
++		}
++		return NextResponse.json(
++			{ error: debit.error ?? "Wallet debit failed" },
++			{ status: 400 },
++		);
++	}
++
++	let payout: {
++		ok: boolean;
++		paymentOrderId: string | null;
++		error: string | null;
++		uncertain: boolean;
++	};
++	try {
++		const config = await loadTelebirrConfig(admin);
++		if (!config) {
++			payout = {
++				ok: false,
++				paymentOrderId: null,
++				error: "Telebirr is not configured",
++				uncertain: false,
++			};
++		} else {
++			const result = await disburseTelebirrPayout({
++				config,
++				payeeMsisdn: phone,
++				amount,
++				merchOrderId: generateMerchOrderId("payout"),
++				title: "Provider payout",
++				reason: note ?? "Zemen provider payout",
++			});
++			payout = {
++				ok: result.ok,
++				paymentOrderId: result.paymentOrderId,
++				error: result.error,
++				uncertain: result.uncertain === true,
++			};
++		}
++	} catch (e) {
++		payout = {
++			ok: false,
++			paymentOrderId: null,
++			error: e instanceof Error ? e.message : "Telebirr payout failed",
++			uncertain: false,
++		};
++	}
++
++	if (!payout.ok) {
++		const reason = payout.error ?? "Telebirr payout failed";
++		if (payout.uncertain) {
++			// The payout may have been sent. Keep the debit and pending row so
++			// the provider cannot withdraw the same money twice.
++			console.error("Telebirr payout result unknown", {
++				withdrawalId,
++				error: reason,
++			});
++			const { error: noteErr } = await admin
++				.from("withdrawal_history")
++				.update({
++					adminNote: `Payout result unknown (${reason}); check Telebirr before retrying.`,
++				})
++				.eq("id", withdrawalId);
++			if (noteErr) {
++				console.error("Telebirr payout unknown note update failed", {
++					withdrawalId,
++					error: noteErr.message,
++				});
++			}
++			return NextResponse.json(
++				{
++					error:
++						"Payout status is unknown. Contact support before trying again.",
++				},
++				{ status: 502 },
++			);
++		}
++		const restored = await adjustWalletBalance(admin, { type: "provider", id: providerId }, amount);
++		if (!restored.ok) {
++			console.error("Telebirr payout failed and wallet rollback failed", {
++				withdrawalId,
++				error: restored.error,
++			});
++			const { error: rejectErr } = await admin
++				.from("withdrawal_history")
++				.update({
++					paymentStatus: "rejected",
++					rejectionReason: reason,
++					adminNote: `Payout failed (${reason}); wallet restore failed. Check wallet manually.`,
++				})
++				.eq("id", withdrawalId);
++			if (rejectErr) {
++				console.error("Telebirr payout failure update failed", {
++					withdrawalId,
++					error: rejectErr.message,
++				});
++			}
++			return NextResponse.json(
++				{ error: "Payout failed and wallet rollback failed. Contact support." },
++				{ status: 500 },
++			);
++		}
++		const { error: deleteErr } = await admin
++			.from("wallet_transaction")
++			.delete()
++			.eq("transactionId", txId);
++		if (deleteErr) {
++			// Keep the withdrawal pending so it cannot be refunded a second time.
++			console.error("Telebirr payout debit ledger cleanup failed", {
++				withdrawalId,
++				error: deleteErr.message,
++			});
++			await admin
++				.from("withdrawal_history")
++				.update({
++					adminNote: `Payout failed (${reason}); wallet restored; debit ledger clean-up failed.`,
++				})
++				.eq("id", withdrawalId);
++			return NextResponse.json(
++				{ error: "Payout failed and debit ledger clean-up failed. Contact support." },
++				{ status: 500 },
++			);
++		}
++		const { error: rejectErr } = await admin
++			.from("withdrawal_history")
++			.update({
++				paymentStatus: "rejected",
++				rejectionReason: reason,
++				adminNote: reason,
++			})
++			.eq("id", withdrawalId);
++		if (rejectErr) {
++			console.error("Telebirr payout rejection update failed", {
++				withdrawalId,
++				error: rejectErr.message,
++			});
++		}
++		return NextResponse.json({ error: reason }, { status: 502 });
++	}
++
++	const completion = {
++		paymentStatus: "completed",
++		paymentDate: new Date().toISOString(),
++		adminNote: payout.paymentOrderId
++			? `Telebirr payout ${payout.paymentOrderId}`
++			: "Telebirr payout sent",
++	};
++	let completeErr: { message: string } | null = null;
++	for (let attempt = 0; attempt < 3; attempt++) {
++		const { error } = await admin
++			.from("withdrawal_history")
++			.update(completion)
++			.eq("id", withdrawalId);
++		completeErr = error ?? null;
++		if (!completeErr) break;
++	}
++	if (completeErr) {
++		console.error("Telebirr payout sent but withdrawal update failed", {
++			withdrawalId,
++			error: completeErr.message,
++		});
++	}
++
++	await createServerNotification({
++		admin,
++		providerId,
++		title: "Telebirr payout sent",
++		description: `Your payout of ETB ${amount.toFixed(2)} was sent to ${phone}.`,
++		type: "payment",
++	});
++
++	return NextResponse.json({
++		ok: true,
++		withdrawalId,
++		balance: debit.balance,
++		paymentOrderId: payout.paymentOrderId,
++	});
++}
+diff --git a/app/pay/done/page.tsx b/app/pay/done/page.tsx
+index aeca495..805e096 100644
+--- a/app/pay/done/page.tsx
++++ b/app/pay/done/page.tsx
+@@ -11,10 +11,18 @@ import {
+ 	clearPaymentPending,
+ 	readPaymentPending,
+ } from "@/lib/payment-pending";
++import { readServiceDraft } from "@/lib/service-draft";
+ import { sanitizeMerchOrderId } from "@/lib/telebirr";
+ 
+-function continueHref(purpose: string, bookingId?: string | null): string {
+-	if (purpose === "activation" || purpose === "tier") return "/provider";
++function continueHref(
++	purpose: string,
++	bookingId?: string | null,
++	hasServiceDraft = false,
++): string {
++	if (purpose === "activation") return "/provider";
++	if (purpose === "tier") {
++		return hasServiceDraft ? "/provider/services" : "/provider/profile";
++	}
+ 	if (purpose === "featured") return "/provider/services";
+ 	if (purpose === "booking") {
+ 		const id = bookingId?.trim();
+@@ -154,6 +162,21 @@ function PayDoneContent() {
+ 	return (
+ 		<AuthShell title={t("paymentTitle")}>
+ 			<div className="mt-6 space-y-3 text-center text-sm text-muted-foreground">
++				{status === "success" ? (
++					<p className="font-semibold text-foreground">
++						{purpose === "booking"
++							? t("paymentReasonBooking")
++							: purpose === "tier"
++								? t("paymentReasonTier")
++								: purpose === "wallet"
++									? t("paymentReasonWallet")
++									: purpose === "featured"
++										? t("paymentReasonFeatured")
++										: purpose === "activation"
++											? t("paymentReasonActivation")
++											: t("paymentReasonBooking")}
++					</p>
++				) : null}
+ 				{status === "verifying" ? (
+ 					<p>{t("paymentVerifying")}</p>
+ 				) : status === "success" ? (
+@@ -172,7 +195,7 @@ function PayDoneContent() {
+ 				)}
+ 				{txRef ? <p className="font-mono text-xs">{txRef}</p> : null}
+ 				<Link
+-					href={continueHref(purpose, bookingId)}
++					href={continueHref(purpose, bookingId, Boolean(readServiceDraft()))}
+ 					className="inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+ 				>
+ 					{t("commonContinue")}
+diff --git a/app/provider/bookings/[id]/page.tsx b/app/provider/bookings/[id]/page.tsx
+index 3c852c3..c7a9e33 100644
+--- a/app/provider/bookings/[id]/page.tsx
++++ b/app/provider/bookings/[id]/page.tsx
+@@ -25,6 +25,7 @@ import {
+ 	isRecurringPricingType,
+ } from "@/lib/recurring";
+ import {
++	rejectBookingWithRefund,
+ 	saveBookingExtraCharge,
+ 	saveBookingServiceProof,
+ 	updateBookingStatus,
+@@ -103,6 +104,20 @@ export default function BookingDetailPage() {
+ 		if (!booking) return;
+ 		setBusy(true);
+ 		setError(null);
++		if (status === BOOKING_STATUS.rejected) {
++			const res = await rejectBookingWithRefund({
++				bookingId: booking.id,
++				reason: reason ?? null,
++			});
++			setBusy(false);
++			if (!res.ok) {
++				setError(res.error);
++				return;
++			}
++			setShowReject(false);
++			await afterUpdate();
++			return;
++		}
+ 		const res = await updateBookingStatus({
+ 			bookingId: booking.id,
+ 			status,
+diff --git a/app/provider/profile/page.tsx b/app/provider/profile/page.tsx
+index f205f68..4bc31f6 100644
+--- a/app/provider/profile/page.tsx
++++ b/app/provider/profile/page.tsx
+@@ -39,12 +39,13 @@ import {
+ 	type AdminCommission,
+ } from "@/services/provider/profileExtrasApi";
+ import {
+-	fetchProviderTierMax,
++	fetchProviderTierDetails,
+ 	fetchServicePostingTiers,
+ 	isUnlimitedTier,
+ 	purchasableServiceTiers,
+ 	type ServiceTier,
+ } from "@/services/provider/tiersApi";
++import { formatDateTime } from "@/services/bookings/types";
+ import { useAuth } from "@/store/useAuth";
+ 
+ const SUPPORT_EMAIL = "support@zemenservice.com";
+@@ -129,6 +130,7 @@ export default function ProviderProfilePage() {
+ 
+ 	const [tiers, setTiers] = useState<ServiceTier[]>([]);
+ 	const [tierMax, setTierMax] = useState(0);
++	const [tierPaidAt, setTierPaidAt] = useState<string | null>(null);
+ 	const [planLoading, setPlanLoading] = useState(true);
+ 	const [commission, setCommission] = useState<AdminCommission | null>(null);
+ 
+@@ -139,13 +141,14 @@ export default function ProviderProfilePage() {
+ 		}
+ 		void (async () => {
+ 			setPlanLoading(true);
+-			const [tierRes, max, commissionRes] = await Promise.all([
++			const [tierRes, tierDetails, commissionRes] = await Promise.all([
+ 				fetchServicePostingTiers(),
+-				fetchProviderTierMax(providerId),
++				fetchProviderTierDetails(providerId),
+ 				fetchAdminCommission(),
+ 			]);
+ 			setTiers(tierRes.tiers);
+-			setTierMax(max);
++			setTierMax(tierDetails.max);
++			setTierPaidAt(tierDetails.paidAt);
+ 			setCommission(commissionRes);
+ 			setPlanLoading(false);
+ 		})();
+@@ -262,6 +265,18 @@ export default function ProviderProfilePage() {
+ 										<p className="mt-1 text-xs text-muted-foreground">
+ 											{planSubtitle}
+ 										</p>
++										{hasPlan ? (
++											<div className="mt-2 space-y-0.5 text-[11px] text-muted-foreground">
++												<p>
++													{t("providerPlanStarted")}:{" "}
++													{tierPaidAt ? formatDateTime(tierPaidAt) : "—"}
++												</p>
++												<p>
++													{t("providerPlanValidUntil")}:{" "}
++													{t("providerPlanNoExpiry")}
++												</p>
++											</div>
++										) : null}
+ 									</div>
+ 									<span
+ 										className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+diff --git a/app/provider/services/page.tsx b/app/provider/services/page.tsx
+index 1df3039..50bb995 100644
+--- a/app/provider/services/page.tsx
++++ b/app/provider/services/page.tsx
+@@ -1,7 +1,7 @@
+ "use client";
+ 
+ import Link from "next/link";
+-import { useEffect, useMemo, useState } from "react";
++import { useEffect, useMemo, useRef, useState } from "react";
+ import { PlusIcon, SearchIcon } from "lucide-react";
+ 
+ import { ProfileBackLink } from "@/components/provider/profile-back-link";
+@@ -10,6 +10,7 @@ import { AppLoading } from "@/components/ui/app-loading";
+ import { Button, buttonVariants } from "@/components/ui/button";
+ import { Input } from "@/components/ui/input";
+ import { useLocale } from "@/lib/i18n";
++import { clearServiceDraft, readServiceDraft } from "@/lib/service-draft";
+ import { cn } from "@/lib/utils";
+ import {
+ 	canCreateService,
+@@ -20,6 +21,9 @@ import {
+ 	serviceCreateLimit,
+ 	type FreeServiceCategories,
+ } from "@/services/provider/tiersApi";
++import { upsertService } from "@/services/services/servicesApi";
++import { useAppDispatch } from "@/store/hooks";
++import { invalidateProviderServices } from "@/store/providerCacheSlice";
+ import { useAuth } from "@/store/useAuth";
+ import { useCachedProviderServices } from "@/store/useProviderCache";
+ 
+@@ -28,7 +32,9 @@ type ServiceFilter = "active" | "inactive" | "archived";
+ export default function ProviderServicesPage() {
+ 	const { t } = useLocale();
+ 	const { user } = useAuth();
++	const dispatch = useAppDispatch();
+ 	const providerId = user?.provider?.id ?? "";
++	const authUserId = user?.id ?? "";
+ 	const { data: services, loading, error } =
+ 		useCachedProviderServices(providerId);
+ 	const [filter, setFilter] = useState<ServiceFilter>("active");
+@@ -49,6 +55,26 @@ export default function ProviderServicesPage() {
+ 		void fetchFreeServiceCategories().then(setFreeCats);
+ 	}, []);
+ 
++	// Create the service saved before plan payment once the plan is active (item 4).
++	const draftHandledRef = useRef(false);
++	useEffect(() => {
++		if (draftHandledRef.current || !providerId || !authUserId || loading) return;
++		const draft = readServiceDraft();
++		if (!draft || draft.providerId !== providerId) return;
++		draftHandledRef.current = true;
++		void (async () => {
++			const res = await upsertService({
++				authUserId,
++				input: { ...draft, newFiles: [] },
++				isEdit: false,
++			});
++			if (res.serviceId) {
++				clearServiceDraft();
++				dispatch(invalidateProviderServices());
++			}
++		})();
++	}, [providerId, authUserId, loading, dispatch]);
++
+ 	const planUsage = useMemo(() => {
+ 		if (!freeCats) return 0;
+ 		return countPlanUsageServices(services, freeCats);
+diff --git a/app/provider/tier/page.tsx b/app/provider/tier/page.tsx
+index 86906c9..98775ed 100644
+--- a/app/provider/tier/page.tsx
++++ b/app/provider/tier/page.tsx
+@@ -1,8 +1,7 @@
+ "use client";
+ 
+ import { useEffect, useMemo, useState } from "react";
+-import { CheckCircle2Icon, CircleIcon, ShieldCheckIcon } from "lucide-react";
+-import Image from "next/image";
++import { CheckCircle2Icon, CircleIcon } from "lucide-react";
+ import { useRouter } from "next/navigation";
+ 
+ import { TelebirrCheckout } from "@/components/payments/telebirr-checkout";
+@@ -180,6 +179,15 @@ export default function ProviderTierPage() {
+ 												<p className="mt-0.5 text-xs text-muted-foreground">
+ 													{planSubtitleForTier(tier, subtitleLabels)}
+ 												</p>
++												<p className="mt-1 text-[11px] leading-snug text-muted-foreground">
++													{isUnlimitedTier(tier.max_services)
++														? t("providerPlanUnlimitedDesc")
++														: tier.max_services === 1
++															? t("providerPlanStarterDesc")
++															: tier.max_services === 4
++																? t("providerPlanGrowthDesc")
++																: t("providerPlanBusinessDesc")}
++												</p>
+ 												{isUpgrade ? (
+ 													<p className="mt-1 text-[11px] text-muted-foreground">
+ 														{t("providerPlanTotal", {
+@@ -216,27 +224,6 @@ export default function ProviderTierPage() {
+ 										{formatAmount(payAmount)}
+ 									</span>
+ 								</div>
+-								<div className="flex items-center gap-3 rounded-[10px] bg-muted/60 px-3 py-3 ring-1 ring-border">
+-									<Image
+-										src="/marketing/partners/telebirr.png"
+-										alt=""
+-										width={40}
+-										height={40}
+-										className="size-10 shrink-0 object-contain"
+-									/>
+-									<div className="min-w-0 flex-1">
+-										<p className="text-[15px] font-semibold leading-tight">
+-											{t("paymentTelebirr")}
+-										</p>
+-										<p className="mt-0.5 flex items-center gap-1 text-[12px] text-muted-foreground">
+-											<ShieldCheckIcon
+-												className="size-3.5 shrink-0 text-primary"
+-												aria-hidden
+-											/>
+-											{t("providerTelebirrPayHint")}
+-										</p>
+-									</div>
+-								</div>
+ 								<TelebirrCheckout
+ 									variant="cta"
+ 									email={user?.email}
+diff --git a/app/provider/wallet/page.tsx b/app/provider/wallet/page.tsx
+index 9ff3dc4..386f88f 100644
+--- a/app/provider/wallet/page.tsx
++++ b/app/provider/wallet/page.tsx
+@@ -15,6 +15,7 @@ import { getSupabase } from "@/lib/supabase/client";
+ import { cn } from "@/lib/utils";
+ import { formatAmount, formatDateTime } from "@/services/bookings/types";
+ import {
++	requestProviderTelebirrWithdrawal,
+ 	requestWithdrawal,
+ 	restorePrematureWithdrawalDeducts,
+ } from "@/services/wallet/walletApi";
+@@ -92,6 +93,8 @@ export default function WalletPage() {
+ 	const [error, setError] = useState<string | null>(null);
+ 	const [info, setInfo] = useState<string | null>(null);
+ 	const [showWithdraw, setShowWithdraw] = useState(false);
++	const [showTelebirr, setShowTelebirr] = useState(false);
++	const [telebirrPhone, setTelebirrPhone] = useState("");
+ 	const [amount, setAmount] = useState("");
+ 	const [withdrawPassword, setWithdrawPassword] = useState("");
+ 	const [note, setNote] = useState("");
+@@ -124,12 +127,6 @@ export default function WalletPage() {
+ 		[banks, selectedBankId, defaultBank],
+ 	);
+ 
+-	useEffect(() => {
+-		if (!selectedBankId && defaultBank) {
+-			setSelectedBankId(defaultBank.id);
+-		}
+-	}, [defaultBank, selectedBankId]);
+-
+ 	const filteredWithdrawals = wallet.withdrawals.filter((w) => {
+ 		if (withdrawFilter === "approved" && !isApprovedStatus(w.paymentStatus))
+ 			return false;
+@@ -158,6 +155,27 @@ export default function WalletPage() {
+ 		return "bg-amber-100 text-amber-900";
+ 	}
+ 
++	async function verifyWithdrawPassword(): Promise<boolean> {
++		const email = user?.email ?? user?.provider?.email;
++		if (!email) {
++			setError(t("providerPasswordNoEmail"));
++			return false;
++		}
++		if (!withdrawPassword.trim()) {
++			setError(t("providerPasswordIncorrect"));
++			return false;
++		}
++		const { error } = await getSupabase().auth.signInWithPassword({
++			email,
++			password: withdrawPassword,
++		});
++		if (error) {
++			setError(t("providerPasswordIncorrect"));
++			return false;
++		}
++		return true;
++	}
++
+ 	async function submitWithdraw(e: React.FormEvent) {
+ 		e.preventDefault();
+ 		if (!selectedBank) {
+@@ -169,26 +187,11 @@ export default function WalletPage() {
+ 			setError(t("providerWalletValidAmount"));
+ 			return;
+ 		}
+-		const email = user?.email ?? user?.provider?.email;
+-		if (!email) {
+-			setError(t("providerPasswordNoEmail"));
+-			return;
+-		}
+-		if (!withdrawPassword.trim()) {
+-			setError(t("providerPasswordIncorrect"));
+-			return;
+-		}
+ 		setBusy(true);
+ 		setError(null);
+ 		setInfo(null);
+-		const supabase = getSupabase();
+-		const passwordCheck = await supabase.auth.signInWithPassword({
+-			email,
+-			password: withdrawPassword,
+-		});
+-		if (passwordCheck.error) {
++		if (!(await verifyWithdrawPassword())) {
+ 			setBusy(false);
+-			setError(t("providerPasswordIncorrect"));
+ 			return;
+ 		}
+ 		const res = await requestWithdrawal({
+@@ -219,6 +222,43 @@ export default function WalletPage() {
+ 		refresh();
+ 	}
+ 
++	async function submitTelebirrPayout(e: React.FormEvent) {
++		e.preventDefault();
++		const value = Number(amount);
++		if (!value || value <= 0) {
++			setError(t("providerWalletValidAmount"));
++			return;
++		}
++		if (!telebirrPhone.trim()) {
++			setError(t("providerTelebirrPhone"));
++			return;
++		}
++		setBusy(true);
++		setError(null);
++		setInfo(null);
++		if (!(await verifyWithdrawPassword())) {
++			setBusy(false);
++			return;
++		}
++		const res = await requestProviderTelebirrWithdrawal({
++			amount: value,
++			phone: telebirrPhone.trim(),
++			note,
++		});
++		setBusy(false);
++		if (!res.ok) {
++			setError(res.error);
++			return;
++		}
++		setShowTelebirr(false);
++		setAmount("");
++		setNote("");
++		setWithdrawPassword("");
++		setInfo(t("providerTelebirrPayoutSent"));
++		dispatch(invalidateProviderWallet());
++		refresh();
++	}
++
+ 	return (
+ 		<div className="mx-auto max-w-3xl">
+ 			<ProfileBackLink href="/provider/profile" label={t("profileTitle")} />
+@@ -249,6 +289,25 @@ export default function WalletPage() {
+ 					>
+ 						{showWithdraw ? t("commonCancel") : t("requestWithdrawal")}
+ 					</Button>
++					<Button
++						size="sm"
++						variant="secondary"
++						className="border-white/25 bg-white/15 text-white hover:bg-white/25 hover:text-white"
++						onClick={() => {
++							setShowWithdraw(false);
++							setShowTelebirr((v) => {
++								if (!v) {
++									setTelebirrPhone(user?.provider?.phoneNumber ?? "");
++									setError(null);
++									setInfo(null);
++									setWithdrawPassword("");
++								}
++								return !v;
++							});
++						}}
++					>
++						{showTelebirr ? t("commonCancel") : t("providerTelebirrPayout")}
++					</Button>
+ 					<Link
+ 						href="/provider/bank"
+ 						className={cn(
+@@ -284,6 +343,63 @@ export default function WalletPage() {
+ 				</Alert>
+ 			) : null}
+ 
++			{showTelebirr ? (
++				<form
++					onSubmit={(e) => void submitTelebirrPayout(e)}
++					className="mt-4 space-y-3 rounded-xl border border-border bg-white p-4 shadow-xs"
++				>
++					<p className="text-sm font-medium">{t("providerTelebirrPayoutTitle")}</p>
++					<p className="text-xs text-muted-foreground">
++						{t("providerTelebirrPayoutHint")}
++					</p>
++					<div className="space-y-1.5">
++						<Label htmlFor="telebirr-phone">{t("providerTelebirrPhone")}</Label>
++						<Input
++							id="telebirr-phone"
++							type="tel"
++							required
++							value={telebirrPhone}
++							onChange={(e) => setTelebirrPhone(e.target.value)}
++						/>
++					</div>
++					<div className="space-y-1.5">
++						<Label htmlFor="telebirr-amount">{t("commonAmountEtb")}</Label>
++						<Input
++							id="telebirr-amount"
++							type="number"
++							min={1}
++							step="0.01"
++							max={Math.max(0, wallet.balance)}
++							required
++							value={amount}
++							onChange={(e) => setAmount(e.target.value)}
++						/>
++					</div>
++					<div className="space-y-1.5">
++						<Label htmlFor="telebirr-password">
++							{t("providerCurrentPassword")}
++						</Label>
++						<Input
++							id="telebirr-password"
++							type="password"
++							required
++							value={withdrawPassword}
++							onChange={(e) => setWithdrawPassword(e.target.value)}
++						/>
++					</div>
++					<div className="space-y-1.5">
++						<Label htmlFor="telebirr-note">{t("commonNoteOptional")}</Label>
++						<Input
++							id="telebirr-note"
++							value={note}
++							onChange={(e) => setNote(e.target.value)}
++						/>
++					</div>
++					<Button type="submit" disabled={busy}>
++						{t("providerTelebirrPayout")}
++					</Button>
++				</form>
++			) : null}
+ 			{showWithdraw ? (
+ 				<form
+ 					onSubmit={(e) => void submitWithdraw(e)}
+diff --git a/app/service/book/[id]/page.tsx b/app/service/book/[id]/page.tsx
+index 5b4dcd4..266d0c9 100644
+--- a/app/service/book/[id]/page.tsx
++++ b/app/service/book/[id]/page.tsx
+@@ -335,11 +335,6 @@ function BookServiceForm() {
+ 		if (fallback) setPaymentMethod(fallback);
+ 	}, [paymentMethod, paymentOptions]);
+ 
+-	const paymentLabels = {
+-		wallet: t("paymentWallet"),
+-		telebirr: t("paymentTelebirr"),
+-	} as const;
+-
+ 	function descriptionErrorMessage(
+ 		issue: ReturnType<typeof validateBookingDescription>,
+ 	): string | null {
+@@ -1247,41 +1242,6 @@ function BookServiceForm() {
+ 									</span>
+ 								</button>
+ 							) : null}
+-							{paymentOptions.includes("telebirr") ? (
+-								<button
+-									type="button"
+-									onClick={() => setPaymentMethod("telebirr")}
+-									className={cn(
+-										"flex w-full items-center gap-3 rounded-[10px] bg-[#f5f5f5] px-3 py-3 text-left",
+-										paymentMethod === "telebirr"
+-											? "ring-1 ring-primary"
+-											: "ring-1 ring-transparent",
+-									)}
+-								>
+-									<Image
+-										src="/marketing/partners/telebirr.png"
+-										alt=""
+-										width={46}
+-										height={46}
+-										className="size-11 object-contain"
+-									/>
+-									<span className="min-w-0 flex-1 text-[15px] font-medium text-[#1a1a1a]">
+-										{paymentLabels.telebirr}
+-									</span>
+-									<span
+-										className={cn(
+-											"flex size-5 items-center justify-center rounded-full border-2",
+-											paymentMethod === "telebirr"
+-												? "border-primary"
+-												: "border-[#c8c8c8]",
+-										)}
+-									>
+-										{paymentMethod === "telebirr" ? (
+-											<span className="size-2.5 rounded-full bg-primary" />
+-										) : null}
+-									</span>
+-								</button>
+-							) : null}
+ 						</div>
+ 						{paymentMethod ? (
+ 							<div className="mt-3 rounded-[10px] border border-[#e8e8e8] bg-[#f5f5f5] px-3 py-2">
+diff --git a/app/service/bookings/[id]/page.tsx b/app/service/bookings/[id]/page.tsx
+index c243071..865cb74 100644
+--- a/app/service/bookings/[id]/page.tsx
++++ b/app/service/bookings/[id]/page.tsx
+@@ -419,11 +419,8 @@ export default function CustomerBookingDetailPage() {
+ 		!booking.paymentCompleted && offerStatus === "accepted";
+ 	const isAwaitingOfferApproval =
+ 		!booking.paymentCompleted && offerStatus === "pending";
+-	// Remaining balance only after work is submitted for approval.
+-	const workDoneForRemaining =
+-		status === "pending_approval" || status === "pending_extra_payment";
+-	const isRemainingBalanceDue =
+-		remainingDue > 0 && !booking.nextCycleDue && workDoneForRemaining;
++	// Item 10: customer can pay the remaining balance any time after initial payment.
++	const isRemainingBalanceDue = remainingDue > 0 && !booking.nextCycleDue;
+ 	const canCancel =
+ 		(status === "pending" || status === "accepted") &&
+ 		!isAwaitingCustomPricePayment;
+diff --git a/app/service/profile/page.tsx b/app/service/profile/page.tsx
+index 5cd6ff7..bd0c0d9 100644
+--- a/app/service/profile/page.tsx
++++ b/app/service/profile/page.tsx
+@@ -1,6 +1,7 @@
+ "use client";
+ 
+ import Link from "next/link";
++import { useMemo } from "react";
+ import {
+ 	BellIcon,
+ 	ChevronRightIcon,
+@@ -18,14 +19,16 @@ import {
+ } from "lucide-react";
+ 
+ import { LocaleThemeToggle } from "@/components/app/locale-theme-toggle";
++import { RecurringBadge } from "@/components/recurring/recurring-badge";
+ import { NotificationPermissionControl } from "@/components/push/notification-permission-control";
+ import { Button, buttonVariants } from "@/components/ui/button";
+ import { UserAvatar } from "@/components/ui/user-avatar";
+ import { clearGuestBrowse } from "@/lib/guest";
+ import { useLocale } from "@/lib/i18n";
+ import { cn } from "@/lib/utils";
+-import { formatAmount } from "@/services/bookings/types";
++import { formatAmount, formatDateTime } from "@/services/bookings/types";
+ import { useAuth } from "@/store/useAuth";
++import { useCachedBookings } from "@/store/useCustomerCache";
+ 
+ function MenuLink({
+ 	href,
+@@ -56,6 +59,28 @@ export default function CustomerProfilePage() {
+ 	const { user, logout } = useAuth();
+ 	const customer = user?.customer;
+ 	const wallet = customer?.walletAmount ?? "0";
++	const { data: bookings, loading: bookingsLoading } = useCachedBookings(
++		user?.id ?? "",
++	);
++	const subscriptions = useMemo(() => {
++		return bookings
++			.filter((b) => {
++				const status = (b.status ?? "").trim().toLowerCase();
++				if (status === "rejected" || status === "cancelled" || status === "canceled") {
++					return false;
++				}
++				return (
++					b.service?.pricingType === "RECURRING" ||
++					Boolean(b.currentPeriodEnd || b.nextCycleDue)
++				);
++			})
++			.sort(
++				(a, b) =>
++					Number(b.nextCycleDue) - Number(a.nextCycleDue) ||
++					(a.currentPeriodEnd ?? "").localeCompare(b.currentPeriodEnd ?? ""),
++			)
++			.slice(0, 5);
++	}, [bookings]);
+ 
+ 	function onLogout() {
+ 		clearGuestBrowse();
+@@ -167,6 +192,53 @@ export default function CustomerProfilePage() {
+ 				</div>
+ 			</section>
+ 
++			<section className="mt-6">
++				<h2 className="mb-3 text-sm font-semibold">
++					{t("profileSubscriptions")}
++				</h2>
++				<div className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5">
++					{bookingsLoading && subscriptions.length === 0 ? (
++						<p className="px-4 py-6 text-center text-sm text-muted-foreground">
++							{t("commonLoading")}
++						</p>
++					) : subscriptions.length === 0 ? (
++						<p className="px-4 py-6 text-center text-sm text-muted-foreground">
++							{t("profileSubscriptionsEmpty")}
++						</p>
++					) : (
++						subscriptions.map((b, i) => (
++							<div key={b.id}>
++								{i > 0 ? (
++									<div className="mx-4 border-t border-border/60" />
++								) : null}
++								<MenuLink
++									href={`/service/bookings/${b.id}`}
++									icon={ClipboardListIcon}
++									label={
++										b.service?.serviceName ||
++										t("profileSubscriptionService")
++									}
++									trailing={
++										<div className="mr-1 flex flex-col items-end gap-1 text-right">
++											<RecurringBadge
++												interval={b.service?.billingInterval}
++												count={b.service?.billingIntervalCount}
++											/>
++											<span className="text-[11px] text-muted-foreground">
++												{t("profileSubscriptionNextPayment")}:{" "}
++												{b.nextCycleDue
++													? t("profileSubscriptionDueNow")
++													: formatDateTime(b.currentPeriodEnd)}
++											</span>
++										</div>
++									}
++								/>
++							</div>
++						))
++					)}
++				</div>
++			</section>
++
+ 			<section className="mt-6">
+ 				<h2 className="mb-3 text-sm font-semibold">{t("profileMessages")}</h2>
+ 				<div className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5">
+diff --git a/app/service/wallet/page.tsx b/app/service/wallet/page.tsx
+index 4e126d5..b71a77a 100644
+--- a/app/service/wallet/page.tsx
++++ b/app/service/wallet/page.tsx
+@@ -1,11 +1,22 @@
+ "use client";
+ 
++import { useCallback, useEffect, useState } from "react";
++
+ import { ProfileBackLink } from "@/components/provider/profile-back-link";
+ import { GatewayTopUp } from "@/components/payments/gateway-top-up";
+ import { PaymentMethodStubs } from "@/components/payments/payment-method-stubs";
+ import { ServiceLoading } from "@/components/service/service-loading";
++import { Alert, AlertDescription } from "@/components/ui/alert";
++import { Button } from "@/components/ui/button";
++import { Input } from "@/components/ui/input";
++import { Label } from "@/components/ui/label";
+ import { useLocale } from "@/lib/i18n";
+ import { formatAmount, formatDateTime } from "@/services/bookings/types";
++import {
++	fetchWithdrawals,
++	requestCustomerWithdrawal,
++} from "@/services/wallet/walletApi";
++import type { WithdrawRequest } from "@/services/wallet/types";
+ import { useAuth } from "@/store/useAuth";
+ import { useCachedWallet } from "@/store/useCustomerCache";
+ 
+@@ -19,6 +30,65 @@ export default function CustomerWalletPage() {
+ 		customerId,
+ 		balanceHint: user?.customer?.walletAmount,
+ 	});
++	const [showWithdraw, setShowWithdraw] = useState(false);
++	const [amount, setAmount] = useState("");
++	const [phone, setPhone] = useState(user?.customer?.phone ?? "");
++	const [note, setNote] = useState("");
++	const [busy, setBusy] = useState(false);
++	const [actionError, setActionError] = useState<string | null>(null);
++	const [info, setInfo] = useState<string | null>(null);
++	const [withdrawals, setWithdrawals] = useState<WithdrawRequest[]>([]);
++
++	const loadWithdrawals = useCallback(async () => {
++		if (!customerId) return;
++		const res = await fetchWithdrawals({ authUserId, providerId: customerId });
++		setWithdrawals(res.withdrawals);
++	}, [authUserId, customerId]);
++
++	useEffect(() => {
++		if (!customerId) return;
++		let cancelled = false;
++		void (async () => {
++			const res = await fetchWithdrawals({
++				authUserId,
++				providerId: customerId,
++			});
++			if (!cancelled) setWithdrawals(res.withdrawals);
++		})();
++		return () => {
++			cancelled = true;
++		};
++	}, [authUserId, customerId]);
++
++	async function submitWithdraw(e: React.FormEvent) {
++		e.preventDefault();
++		if (!customerId || busy) return;
++		const value = Number(amount);
++		if (!(value > 0)) {
++			setActionError(t("providerWalletValidAmount"));
++			return;
++		}
++		setBusy(true);
++		setActionError(null);
++		setInfo(null);
++		const res = await requestCustomerWithdrawal({
++			customerId,
++			amount: value,
++			phone,
++			holderName: user?.customer?.fullName || user?.name || "",
++			note,
++		});
++		setBusy(false);
++		if (!res.ok) {
++			setActionError(res.error ?? "Withdrawal request failed");
++			return;
++		}
++		setInfo(t("customerWithdrawSubmitted"));
++		setShowWithdraw(false);
++		setAmount("");
++		setNote("");
++		await loadWithdrawals();
++	};
+ 
+ 	return (
+ 		<div className="px-4 pt-4 md:px-6 md:pt-8">
+@@ -35,8 +105,79 @@ export default function CustomerWalletPage() {
+ 				<p className="mt-1 text-3xl font-bold tabular-nums tracking-tight">
+ 					{loading ? "…" : formatAmount(data.balance)}
+ 				</p>
++				<Button
++					size="sm"
++					variant="secondary"
++					className="mt-4 border-white/25 bg-white/15 text-white hover:bg-white/25 hover:text-white"
++					onClick={() => {
++						setShowWithdraw((v) => !v);
++						setActionError(null);
++						setInfo(null);
++					}}
++				>
++					{showWithdraw ? t("commonCancel") : t("customerWithdraw")}
++				</Button>
+ 			</div>
+ 
++			{actionError || error ? (
++				<Alert variant="destructive" className="mt-4">
++					<AlertDescription>{actionError || error}</AlertDescription>
++				</Alert>
++			) : null}
++			{info ? (
++				<Alert className="mt-4">
++					<AlertDescription>{info}</AlertDescription>
++				</Alert>
++			) : null}
++
++			{showWithdraw ? (
++				<form
++					onSubmit={(e) => void submitWithdraw(e)}
++					className="mt-4 space-y-3 rounded-xl border border-border bg-white p-4 shadow-xs"
++				>
++					<p className="text-sm font-semibold">{t("customerWithdrawTitle")}</p>
++					<p className="text-xs text-muted-foreground">
++						{t("customerWithdrawHint")}
++					</p>
++					<div className="space-y-1.5">
++						<Label htmlFor="withdraw-amount">{t("commonAmountEtb")}</Label>
++						<Input
++							id="withdraw-amount"
++							type="number"
++							min={1}
++							step="0.01"
++							max={Math.max(0, data.balance)}
++							required
++							value={amount}
++							onChange={(e) => setAmount(e.target.value)}
++						/>
++					</div>
++					<div className="space-y-1.5">
++						<Label htmlFor="withdraw-phone">
++							{t("customerWithdrawPhone")}
++						</Label>
++						<Input
++							id="withdraw-phone"
++							type="tel"
++							required
++							value={phone}
++							onChange={(e) => setPhone(e.target.value)}
++						/>
++					</div>
++					<div className="space-y-1.5">
++						<Label htmlFor="withdraw-note">{t("commonNoteOptional")}</Label>
++						<Input
++							id="withdraw-note"
++							value={note}
++							onChange={(e) => setNote(e.target.value)}
++						/>
++					</div>
++					<Button type="submit" disabled={busy}>
++						{t("providerWalletSubmitRequest")}
++					</Button>
++				</form>
++			) : null}
++
+ 			<GatewayTopUp
+ 				email={user?.email}
+ 				firstName={user?.customer?.fullName?.split(" ")[0]}
+@@ -47,8 +188,37 @@ export default function CustomerWalletPage() {
+ 			/>
+ 			<PaymentMethodStubs />
+ 
+-			{error ? (
+-				<p className="mt-4 text-sm text-destructive">{error}</p>
++			{withdrawals.length > 0 ? (
++				<section className="mt-6">
++					<h2 className="text-sm font-semibold">
++						{t("customerWithdrawHistory")}
++					</h2>
++					<div className="mt-3 rounded-xl bg-white shadow-sm ring-1 ring-black/5">
++						{withdrawals.map((w) => (
++							<div
++								key={w.id}
++								className="flex items-start justify-between gap-3 border-b border-border px-4 py-3 last:border-b-0"
++							>
++								<div className="min-w-0">
++									<p className="text-sm font-medium">
++										{w.bankName || "Telebirr"} · {w.accountNumber}
++									</p>
++									<p className="mt-0.5 text-xs text-muted-foreground">
++										{formatDateTime(w.createdDate)}
++									</p>
++								</div>
++								<div className="text-right">
++									<p className="text-sm font-semibold tabular-nums">
++										{formatAmount(w.amount)}
++									</p>
++									<p className="text-xs capitalize text-muted-foreground">
++										{w.paymentStatus || "pending"}
++									</p>
++								</div>
++							</div>
++						))}
++					</div>
++				</section>
+ 			) : null}
+ 
+ 			<section className="mt-6">
+diff --git a/components/legal/legal-view.tsx b/components/legal/legal-view.tsx
+index 64e47c8..880daf5 100644
+--- a/components/legal/legal-view.tsx
++++ b/components/legal/legal-view.tsx
+@@ -64,6 +64,37 @@ function AnalyticsNotice() {
+ 	);
+ }
+ 
++/** Refund policy shown under Terms (item 13). */
++function RefundPolicyNotice() {
++	return (
++		<section id="refunds" className="prose prose-sm mt-8 max-w-none dark:prose-invert">
++			<h2>Cancellation and refund policy</h2>
++			<p>
++				<strong>Customer cancellation.</strong> A customer can cancel a booking while it is
++				pending or accepted. The paid amount is refunded to the customer wallet when the
++				booking is cancelled. The refund is reversed from the platform wallet. The customer
++				can then withdraw the balance to their Telebirr account.
++			</p>
++			<p>
++				<strong>Provider rejection.</strong> If a provider rejects a booking before work
++				starts, the full paid amount is refunded to the customer wallet. The customer can
++				withdraw it to their Telebirr account.
++			</p>
++			<p>
++				<strong>Charges.</strong> No cancellation fee applies to a booking that is still
++				pending or accepted. After the provider starts the work, the customer pays the
++				remaining balance before completion. Extra charges approved by the customer are paid
++				shown before payment.
++			</p>
++			<p>
++				<strong>Processing time.</strong> The refund is recorded in the wallet at once. A
++				withdrawal to Telebirr is processed after review, normally within 1-3 working days.
++				You receive a transaction record in your wallet history.
++			</p>
++		</section>
++	);
++}
++
+ /** Legal page body; the policy HTML is fetched on the server so crawlers see it. */
+ export function LegalView({
+ 	slug,
+@@ -102,6 +133,7 @@ export function LegalView({
+ 				/>
+ 			)}
+ 			{slug === "privacy" ? <AnalyticsNotice /> : null}
++			{slug === "terms" ? <RefundPolicyNotice /> : null}
+ 		</div>
+ 	);
+ }
+diff --git a/components/payments/gateway-top-up.tsx b/components/payments/gateway-top-up.tsx
+index 9813b95..2ffb69a 100644
+--- a/components/payments/gateway-top-up.tsx
++++ b/components/payments/gateway-top-up.tsx
+@@ -24,9 +24,11 @@ export function GatewayTopUp({
+ 
+ 	return (
+ 		<div className="mt-4 space-y-3">
+-			<p className="text-xs text-muted-foreground">
+-				{t("providerTelebirrPayHint")}
+-			</p>
++			{accountType === "provider" ? (
++				<p className="text-xs text-muted-foreground">
++					{t("providerTelebirrPayHint")}
++				</p>
++			) : null}
+ 			<TelebirrCheckout
+ 				email={email}
+ 				firstName={firstName}
+@@ -37,6 +39,7 @@ export function GatewayTopUp({
+ 				userId={userId}
+ 				returnPath={returnPath}
+ 				showAmountInput
++				label={accountType === "customer" ? t("walletDeposit") : undefined}
+ 				className="mt-0"
+ 			/>
+ 		</div>
+diff --git a/components/payments/telebirr-checkout.tsx b/components/payments/telebirr-checkout.tsx
+index 86fc4ee..e6c984d 100644
+--- a/components/payments/telebirr-checkout.tsx
++++ b/components/payments/telebirr-checkout.tsx
+@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
+ import { Button } from "@/components/ui/button";
+ import { Input } from "@/components/ui/input";
+ import { useLocale } from "@/lib/i18n";
++import { getSupabase } from "@/lib/supabase/client";
+ import { cn } from "@/lib/utils";
+ import {
+ 	clearPaymentPending,
+@@ -99,9 +100,14 @@ export function TelebirrCheckout({
+ 
+ 		try {
+ 			const mode = getTelebirrPayMode();
++			const session = await getSupabase().auth.getSession();
++			const token = session.data.session?.access_token;
+ 			const res = await fetch("/api/pay/telebirr", {
+ 				method: "POST",
+-				headers: { "Content-Type": "application/json" },
++				headers: {
++					"Content-Type": "application/json",
++					...(token ? { Authorization: `Bearer ${token}` } : {}),
++				},
+ 				body: JSON.stringify({
+ 					amount: payAmount,
+ 					email,
+@@ -113,6 +119,8 @@ export function TelebirrCheckout({
+ 					provider_id: providerId,
+ 					booking_id: bookingId,
+ 					service_id: serviceId,
++					from_tier_max: fromTierMax,
++					to_tier_max: toTierMax,
+ 					mode,
+ 				}),
+ 			});
+diff --git a/components/provider/service-form.tsx b/components/provider/service-form.tsx
+index e38fb5d..b736258 100644
+--- a/components/provider/service-form.tsx
++++ b/components/provider/service-form.tsx
+@@ -1,9 +1,12 @@
+ "use client";
+ 
+ import Image from "next/image";
++import { useRouter } from "next/navigation";
+ import { useEffect, useMemo, useState, type ReactNode } from "react";
+ import { ImagePlusIcon, XIcon } from "lucide-react";
+ 
++import { saveServiceDraft } from "@/lib/service-draft";
++
+ import { PlacesAddressField } from "@/components/addresses/places-address-field";
+ import { SearchableSelect } from "@/components/ui/searchable-select";
+ import {
+@@ -16,6 +19,7 @@ import { fetchRecurringPaymentSettings } from "@/services/config/recurringSettin
+ import {
+ 	fetchCategories,
+ 	fetchSubCategories,
++	uploadServiceImages,
+ 	upsertService,
+ } from "@/services/services/servicesApi";
+ import {
+@@ -149,6 +153,7 @@ export function ServiceForm({
+ 	onSuccess,
+ }: ServiceFormProps) {
+ 	const { t } = useLocale();
++	const router = useRouter();
+ 	const [categories, setCategories] = useState<ServiceCategory[]>([]);
+ 	const [subCategories, setSubCategories] = useState<ServiceSubCategory[]>([]);
+ 	const [serviceName, setServiceName] = useState(initial?.serviceName ?? "");
+@@ -207,6 +212,8 @@ export function ServiceForm({
+ 	const [error, setError] = useState<string | null>(null);
+ 	const [recurringSettings, setRecurringSettings] =
+ 		useState<RecurringPaymentSettings>(RECURRING_PAYMENT_SETTINGS_DEFAULT);
++	const [approvalConfirmed, setApprovalConfirmed] = useState(false);
++	const [approvalFile, setApprovalFile] = useState<File | null>(null);
+ 
+ 	useEffect(() => {
+ 		void fetchRecurringPaymentSettings().then(setRecurringSettings);
+@@ -327,45 +334,87 @@ export function ServiceForm({
+ 			}
+ 		}
+ 
++		if (mode === "create" && (!approvalConfirmed || !approvalFile)) {
++			setError(t("providerApprovalRequired"));
++			setBusy(false);
++			return;
++		}
++		let approvalDocument: string | null = null;
++		if (approvalFile) {
++			const uploadDoc = await uploadServiceImages({
++				authUserId,
++				files: [approvalFile],
++			});
++			if (uploadDoc.error || !uploadDoc.urls[0]) {
++				setBusy(false);
++				setError(uploadDoc.error ?? "Approval document upload failed.");
++				return;
++			}
++			approvalDocument = uploadDoc.urls[0];
++		}
++
++		const baseInput = {
++			id: initial?.id,
++			providerId,
++			serviceName,
++			categoryId,
++			subCategoryId,
++			categoryName: selectedCategory?.categoryName ?? "",
++			subCategoryName: selectedSub?.subCategoryName ?? "",
++			price,
++			discount: discountTrim,
++			description,
++			address,
++			latitude,
++			longitude,
++			status,
++			existingImages,
++			createdAt: initial?.createdAt,
++			slug: initial?.slug,
++			reviewSum: initial?.reviewSum,
++			reviewCount: initial?.reviewCount,
++			feature: initial?.feature ?? false,
++			pricingType,
++			billingInterval,
++			billingIntervalCount: isRecurring ? 1 : undefined,
++			prePayment: !isRecurring,
++			prePaymentPercent: isRecurring ? 100 : prePaymentPercent,
++			allowsCustomOffer: isRecurring ? false : allowsCustomOffer,
++			approvalDocument,
++		};
+ 		const res = await upsertService({
+ 			authUserId,
+ 			isEdit: mode === "edit",
+-			input: {
+-				id: initial?.id,
+-				providerId,
+-				serviceName,
+-				categoryId,
+-				subCategoryId,
+-				categoryName: selectedCategory?.categoryName ?? "",
+-				subCategoryName: selectedSub?.subCategoryName ?? "",
+-				price,
+-				discount: discountTrim,
+-				description,
+-				address,
+-				latitude,
+-				longitude,
+-				status,
+-				existingImages,
+-				newFiles,
+-				createdAt: initial?.createdAt,
+-				slug: initial?.slug,
+-				reviewSum: initial?.reviewSum,
+-				reviewCount: initial?.reviewCount,
+-				feature: initial?.feature ?? false,
+-				pricingType,
+-				billingInterval,
+-				billingIntervalCount: isRecurring ? 1 : undefined,
+-				prePayment: !isRecurring,
+-				prePaymentPercent: isRecurring ? 100 : prePaymentPercent,
+-				allowsCustomOffer: isRecurring ? false : allowsCustomOffer,
+-			},
++			input: { ...baseInput, newFiles },
+ 		});
+ 
+-		setBusy(false);
+ 		if (!res.serviceId) {
++			// Plan payment needed: keep the filled form, then send provider to plans (item 4).
++			const needsPlan =
++				mode === "create" &&
++				Boolean(
++					res.error &&
++						(res.error.includes("listing plan") ||
++							res.error.includes("Service limit reached")),
++				);
++			if (needsPlan) {
++				const upload = await uploadServiceImages({
++					authUserId,
++					files: newFiles,
++				});
++				if (!upload.error) {
++					saveServiceDraft({
++						...baseInput,
++						existingImages: [...existingImages, ...upload.urls],
++					});
++					router.push("/provider/tier");
++				}
++			}
++			setBusy(false);
+ 			setError(res.error);
+ 			return;
+ 		}
++		setBusy(false);
+ 		onSuccess(res.serviceId);
+ 	}
+ 
+@@ -672,7 +721,32 @@ export function ServiceForm({
+ 				<p className="text-[12px] text-muted-foreground">
+ 					{t("providerServiceEditPendingHint")}
+ 				</p>
+-			) : null}
++			) : (
++				<div className="space-y-2 rounded-xl border border-border bg-white p-4">
++					<label className="flex items-start gap-2 text-[13px] leading-snug">
++						<input
++							type="checkbox"
++							checked={approvalConfirmed}
++							onChange={(e) => setApprovalConfirmed(e.target.checked)}
++							className="mt-0.5 size-4 shrink-0"
++						/>
++						<span>{t("providerApprovalConfirm")}</span>
++					</label>
++					<label className="block text-[13px] font-medium">
++						{t("providerApprovalDoc")}
++					</label>
++					<input
++						type="file"
++						accept="image/*,application/pdf"
++						required
++						onChange={(e) => setApprovalFile(e.target.files?.[0] ?? null)}
++						className="block w-full text-[13px]"
++					/>
++					<p className="text-[12px] text-muted-foreground">
++						{t("providerApprovalDocHint")}
++					</p>
++				</div>
++			)}
+ 
+ 			<div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center p-4 lg:pl-60">
+ 				<div className="pointer-events-auto w-full max-w-2xl">
+diff --git a/lib/i18n/messages/am.ts b/lib/i18n/messages/am.ts
+index 7a953ad..caebbd7 100644
+--- a/lib/i18n/messages/am.ts
++++ b/lib/i18n/messages/am.ts
+@@ -62,8 +62,9 @@ export const am: Record<MessageKey, string> = {
+ 	forceUpdateDefaultBody:
+ 		"አዲስ የዘመን ድረ-ገጽ ያስፈልጋል። እባክዎ ያድሱ ወይም የሞባይል መተግበሪያውን ይጠቀሙ።",
+ 	walletTopUp: "ዋሌት ሙላ",
++	walletDeposit: "ገንዘብ አስገባ",
+ 	payWithChapa: "በቻፓ ይክፈሉ",
+-	payWithTelebirr: "በቴሌብር ይክፈሉ",
++	payWithTelebirr: "ገንዘብ አስገባ",
+ 	language: "ቋንቋ",
+ 	theme: "ገጽታ",
+ 	light: "ብርሃን",
+@@ -402,6 +403,11 @@ export const am: Record<MessageKey, string> = {
+ 	paymentSuccess: "ክፍያ በተሳካ ሁኔታ ተረጋግጧል።",
+ 	paymentPending: "ክፍያ እየተሰራ ነው። ትንሽ ቆይተው ያድሱ ወይም ዋሌትዎን ይመልከቱ።",
+ 	paymentSubmitted: "{purpose} ክፍያ{amount} ተልኳል።",
++	paymentReasonBooking: "የአገልግሎት ክፍያ",
++	paymentReasonTier: "የአገልግሎት እቅድ ክፍያ",
++	paymentReasonWallet: "የዋሌት ገንዘብ ማስገባት",
++	paymentReasonFeatured: "የተመረጠ አገልግሎት ክፍያ",
++	paymentReasonActivation: "የአቅራቢ ማግበሪያ ክፍያ",
+ 	paymentSignInVerify: "ክፍያ ለማረጋገጥ ይግቡ።",
+ 	paymentVerifyFailed: "ክፍያ ማረጋገጥ አልተሳካም። ግንኙነትዎን ይመልከቱ።",
+ 	paymentFailed: "ክፍያ አልተሳካም",
+@@ -443,11 +449,11 @@ export const am: Record<MessageKey, string> = {
+ 
+ 	commonEnable: "አንቃ",
+ 	contactUs: "ያግኙን",
+-	deleteAccount: "መለያ ሰርዝ",
++	deleteAccount: "ንቁ ያልሆነ መለያ",
+ 	deleteAccountConfirm:
+-		"መለያዎን ሰርዝ? ይወጣሉ። ለቋሚ ስረዛ ድጋፍን ያግኙ።",
++		"መለያዎን ንቁ ያልሆነ ማድረግ? ይወጣሉ። ለማስጀመር ወይም በቋሚነት ለመሰረዝ ድጋፍን ያግኙ።",
+ 	deleteAccountContactSupport:
+-		"መለያዎን በቋሚነት ለመሰረዝ {email} ይላኩ። አሁን ወጥተዋል።",
++		"መለያዎን ለማስጀመር ወይም በቋሚነት ለመሰረዝ {email} ይላኩ። አሁን ወጥተዋል።",
+ 	notificationsPermission: "የግፊት ማሳወቂያዎች",
+ 	notificationsEnable: "ማሳወቂያዎችን ለመፍቀድ አንቃን ይጫኑ",
+ 	notificationsEnabled: "ማሳወቂያዎች ነቅተዋል",
+@@ -492,6 +498,11 @@ export const am: Record<MessageKey, string> = {
+ 	profileMyProfile: "የእኔ መገለጫ",
+ 	profileService: "አገልግሎት",
+ 	profileWalletBalance: "የዋሌት ቀሪ",
++	profileSubscriptions: "የደንበኝነት አገልግሎቶቼ",
++	profileSubscriptionsEmpty: "እስካሁን ተደጋጋሚ አገልግሎት አለመ።",
++	profileSubscriptionService: "አገልግሎት",
++	profileSubscriptionNextPayment: "ቀጣይ ክፍያ",
++	profileSubscriptionDueNow: "አሁን መክፈል ያስፈልጋል",
+ 
+ 	bookingsSubtitle: "የእርስዎ የአገልግሎት ቀጠሮዎች",
+ 	bookingsMyBookings: "የእኔ ቦታ ማስያዝ",
+@@ -866,6 +877,12 @@ export const am: Record<MessageKey, string> = {
+ 	providerDeleteBankConfirm: "ይህንን የባንክ መለያ ሰርዝ?",
+ 	providerSetDefault: "ነባሪ አድርግ",
+ 	providerWalletAddBankFirst: "ከመውጣት በፊት የባንክ መለያ ያክሉ።",
++	providerTelebirrPayout: "ወደ ቴሌብር ያውጡ",
++	providerTelebirrPayoutTitle: "ክፍያ ወደ ቴሌብር ይላኩ",
++	providerTelebirrPayoutHint:
++		"የዋሌት ቀሪዎን ወደ ቴሌብር ስልክ ቁጥር ይላኩ። ክፍያው ሲላክ ከዋሌት ይቀነሳል።",
++	providerTelebirrPhone: "የቴሌብር ስልክ ቁጥር",
++	providerTelebirrPayoutSent: "ክፍያ ወደ ቴሌብር መለያዎ ተልኳል።",
+ 	providerWalletValidAmount: "ትክክለኛ መጠን ያስገቡ",
+ 	providerWalletPayoutBank: "የክፍያ ባንክ መለያ",
+ 	providerWalletPayoutTo: "ክፍያ ወደ {bank} · {account}",
+@@ -947,6 +964,17 @@ export const am: Record<MessageKey, string> = {
+ 	providerPlanBusiness: "ንግድ",
+ 	providerPlanUnlimitedHint: "ከ10 በላይ አገልግሎቶች ይዘርዝሩ",
+ 	providerPlanOneListing: "1 የአገልግሎት ዝርዝር",
++	providerPlanStarterDesc:
++		"1 የሚከፈል አገልግሎት ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
++	providerPlanGrowthDesc:
++		"እስከ 4 የሚከፈሉ አገልግሎቶች ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
++	providerPlanBusinessDesc:
++		"እስከ 10 የሚከፈሉ አገልግሎቶች ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
++	providerPlanUnlimitedDesc:
++		"ያልተገደቡ የሚከፈሉ አገልግሎቶች ይዘርዝሩ። የቦታ ማስያዝ ጥያቄዎች፣ ውይይት እና የዋሌት ክፍያ ያካትታል።",
++	providerPlanStarted: "የተጀመረበት",
++	providerPlanValidUntil: "የሚያገለግልበት ጊዜ",
++	providerPlanNoExpiry: "የመጨረሻ ቀን የለውም (አንድ ጊዜ እቅድ)",
+ 	providerPlanPricesHint: "{prices} ብር",
+ 	providerPlanNotConfigured: "እቅዶች አልተዋቀሩም",
+ 	providerAdminCommission: "የአስተዳዳሪ ኮሚሽን",
+@@ -962,6 +990,21 @@ export const am: Record<MessageKey, string> = {
+ 	providerMenuAbout: "ስለ",
+ 	providerHelpSupport: "እገዛ እና ድጋፍ",
+ 	providerTierUpgradeDelta: "የማሻሻያ ዋጋ",
++	providerApprovalConfirm:
++		"የፕላትፎርሙ ባለቤት ይህን አገልግሎት በሚኒ አፕ ላይ ለማሳየት እንዳጸደቀ አረጋግጣለሁ።",
++	providerApprovalDoc: "የፈቃድ ሰነድ",
++	providerApprovalDocHint:
++		"ከፕላትፎርሙ ባለቤት የተገኘውን የፈቃድ ሰነድ ይስቀሉ (ምስል ወይም PDF)።",
++	providerApprovalRequired:
++		"የፕላትፎርሙን ባለቤት ፈቃድ ያረጋግጡ እና የፈቃድ ሰነድ ይስቀሉ።",
++	customerWithdraw: "ወደ ቴሌብር አውጣ",
++	customerWithdrawTitle: "ገንዘብ ማውጣት",
++	customerWithdrawHint:
++		"የዋሌት ቀሪዎን ወደ ቴሌብር መለያዎ ይላኩ። ክፍያ ከመፈጸሙ በፊት ጥያቄዎች ይታያሉ።",
++	customerWithdrawPhone: "የቴሌብር ስልክ ቁጥር",
++	customerWithdrawSubmitted: "የገንዘብ ማውጣት ጥያቄ ተልኳል።",
++	customerWithdrawHistory: "የገንዘብ ማውጣት ጥያቄዎች",
++	customerWithdrawEmpty: "እስካሁን የገንዘብ ማውጣት ጥያቄ የለም።",
+ 	providerUpgradeToUnlimited: "ወደ ያልተገደበ ያሳድጉ",
+ 	navMessages: "መልዕክቶች",
+ 	navAccount: "መለያ",
+diff --git a/lib/i18n/messages/en.ts b/lib/i18n/messages/en.ts
+index 562c930..8d91b3e 100644
+--- a/lib/i18n/messages/en.ts
++++ b/lib/i18n/messages/en.ts
+@@ -64,8 +64,9 @@ export const en = {
+ 	forceUpdateDefaultBody:
+ 		"A newer version of Zemen Web is required. Please refresh or use the mobile app.",
+ 	walletTopUp: "Top up wallet",
++	walletDeposit: "Deposit",
+ 	payWithChapa: "Pay with Chapa",
+-	payWithTelebirr: "Pay with Telebirr",
++	payWithTelebirr: "Deposit",
+ 	language: "Language",
+ 	theme: "Theme",
+ 	light: "Light",
+@@ -413,6 +414,11 @@ export const en = {
+ 	paymentPending:
+ 		"Payment is still processing. Refresh in a moment or check your wallet.",
+ 	paymentSubmitted: "{purpose} payment{amount} submitted.",
++	paymentReasonBooking: "Payment for Service",
++	paymentReasonTier: "Payment for Service Subscription",
++	paymentReasonWallet: "Wallet Deposit",
++	paymentReasonFeatured: "Payment for Featured Service",
++	paymentReasonActivation: "Payment for Provider Activation",
+ 	paymentSignInVerify: "Sign in to complete payment verification.",
+ 	paymentVerifyFailed:
+ 		"Could not verify payment. Check your connection and try again.",
+@@ -455,11 +461,11 @@ export const en = {
+ 
+ 	commonEnable: "Enable",
+ 	contactUs: "Contact us",
+-	deleteAccount: "Delete account",
++	deleteAccount: "Inactive account",
+ 	deleteAccountConfirm:
+-		"Delete your account? You will be signed out. Contact support to finish permanent deletion.",
++		"Mark your account inactive? You will be signed out. Contact support to reactivate or permanently delete it.",
+ 	deleteAccountContactSupport:
+-		"To permanently delete your account, email {email}. You are now signed out.",
++		"To reactivate or permanently delete your account, email {email}. You are now signed out.",
+ 	notificationsPermission: "Push notifications",
+ 	notificationsEnable: "Tap Enable to allow notifications",
+ 	notificationsEnabled: "Notifications are enabled",
+@@ -504,6 +510,11 @@ export const en = {
+ 	profileMyProfile: "My Profile",
+ 	profileService: "Service",
+ 	profileWalletBalance: "Wallet Balance",
++	profileSubscriptions: "My subscriptions",
++	profileSubscriptionsEmpty: "No recurring services yet.",
++	profileSubscriptionService: "Service",
++	profileSubscriptionNextPayment: "Next payment",
++	profileSubscriptionDueNow: "Due now",
+ 
+ 	bookingsSubtitle: "Your service appointments",
+ 	bookingsMyBookings: "My bookings",
+@@ -889,6 +900,12 @@ export const en = {
+ 	providerDeleteBankConfirm: "Delete this bank account?",
+ 	providerSetDefault: "Set default",
+ 	providerWalletAddBankFirst: "Add a bank account before withdrawing.",
++	providerTelebirrPayout: "Withdraw to Telebirr",
++	providerTelebirrPayoutTitle: "Send payout to Telebirr",
++	providerTelebirrPayoutHint:
++		"Send your wallet balance to a Telebirr phone number. The wallet is debited when the payout is sent.",
++	providerTelebirrPhone: "Telebirr phone number",
++	providerTelebirrPayoutSent: "Payout sent to your Telebirr account.",
+ 	providerWalletValidAmount: "Enter a valid amount",
+ 	providerWalletPayoutBank: "Payout bank account",
+ 	providerWalletPayoutTo: "Payout to {bank} · {account}",
+@@ -971,6 +988,17 @@ export const en = {
+ 	providerPlanBusiness: "Business",
+ 	providerPlanUnlimitedHint: "List 10+ services",
+ 	providerPlanOneListing: "1 service listing",
++	providerPlanStarterDesc:
++		"List 1 paid service. Includes booking requests, chat and wallet payouts.",
++	providerPlanGrowthDesc:
++		"List up to 4 paid services. Includes booking requests, chat and wallet payouts.",
++	providerPlanBusinessDesc:
++		"List up to 10 paid services. Includes booking requests, chat and wallet payouts.",
++	providerPlanUnlimitedDesc:
++		"List unlimited paid services. Includes booking requests, chat and wallet payouts.",
++	providerPlanStarted: "Started",
++	providerPlanValidUntil: "Valid until",
++	providerPlanNoExpiry: "No expiry (one-time plan)",
+ 	providerPlanPricesHint: "{prices} ETB",
+ 	providerPlanNotConfigured: "Plans not configured",
+ 	providerAdminCommission: "Admin Commission",
+@@ -987,6 +1015,21 @@ export const en = {
+ 	providerHelpSupport: "Help & Support",
+ 	providerTierUpgradeDelta: "upgrade price",
+ 	providerUpgradeToUnlimited: "Upgrade to Unlimited",
++	providerApprovalConfirm:
++		"I confirm the platform owner approved this service for publication on the Mini App.",
++	providerApprovalDoc: "Approval document",
++	providerApprovalDocHint:
++		"Upload the approval document from the platform owner (image or PDF).",
++	providerApprovalRequired:
++		"Confirm the platform owner approval and upload the approval document.",
++	customerWithdraw: "Withdraw to Telebirr",
++	customerWithdrawTitle: "Withdraw funds",
++	customerWithdrawHint:
++		"Send your wallet balance to your Telebirr account. Requests are reviewed before payout.",
++	customerWithdrawPhone: "Telebirr phone number",
++	customerWithdrawSubmitted: "Withdrawal request submitted.",
++	customerWithdrawHistory: "Withdrawal requests",
++	customerWithdrawEmpty: "No withdrawal requests yet.",
+ 	navMessages: "Messages",
+ 	navAccount: "Account",
+ 	navTabsLabel: "Main navigation",
+diff --git a/lib/service-draft.ts b/lib/service-draft.ts
+new file mode 100644
+index 0000000..10148e3
+--- /dev/null
++++ b/lib/service-draft.ts
+@@ -0,0 +1,32 @@
++import type { ServiceFormInput } from "@/services/services/types";
++
++/** Form data kept while the provider pays for a listing plan (item 4). */
++export type ServiceDraft = Omit<ServiceFormInput, "newFiles">;
++
++const KEY = "zemen_service_draft";
++
++export function saveServiceDraft(draft: ServiceDraft): void {
++	if (typeof window === "undefined") return;
++	try {
++		localStorage.setItem(KEY, JSON.stringify(draft));
++	} catch {
++		/* storage full or blocked */
++	}
++}
++
++export function readServiceDraft(): ServiceDraft | null {
++	if (typeof window === "undefined") return null;
++	const raw = localStorage.getItem(KEY);
++	if (!raw) return null;
++	try {
++		const parsed = JSON.parse(raw) as ServiceDraft;
++		return parsed && parsed.serviceName ? parsed : null;
++	} catch {
++		return null;
++	}
++}
++
++export function clearServiceDraft(): void {
++	if (typeof window === "undefined") return;
++	localStorage.removeItem(KEY);
++}
+diff --git a/lib/telebirr.ts b/lib/telebirr.ts
+index 035d95c..18ba0c9 100644
+--- a/lib/telebirr.ts
++++ b/lib/telebirr.ts
+@@ -607,3 +607,243 @@ export function isTelebirrNotifySuccess(
+ 	);
+ 	return tradeStatus !== "" && isSuccessStatus(tradeStatus);
+ }
++
++export interface TelebirrRefundResult {
++	ok: boolean;
++	status: string;
++	refundOrderId: string | null;
++	error: string | null;
++}
++
++/**
++ * Refund a paid Telebirr order back to the customer's Telebirr wallet.
++ * Uses the documented payment.refund gateway call.
++ */
++export async function refundTelebirrOrder(params: {
++	config: ResolvedTelebirrConfig;
++	merchOrderId: string;
++	refundRequestNo: string;
++	amount: string | number;
++	reason?: string;
++}): Promise<TelebirrRefundResult> {
++	const merchOrderId = sanitizeMerchOrderId(params.merchOrderId);
++	const refundRequestNo = params.refundRequestNo
++		.replace(/[^A-Za-z0-9]/g, "")
++		.slice(0, 64);
++	if (!merchOrderId || !refundRequestNo) {
++		return {
++			ok: false,
++			status: "",
++			refundOrderId: null,
++			error: "Missing Telebirr order or refund reference",
++		};
++	}
++
++	try {
++		const amount = formatAmount(params.amount);
++		const fabricToken = await applyFabricToken(params.config);
++		const req: SignableRequest = {
++			timestamp: createTimeStamp(),
++			nonce_str: createNonceStr(),
++			method: "payment.refund",
++			version: "1.0",
++			biz_content: {
++				appid: params.config.merchantAppId,
++				merch_code: params.config.merchantCode,
++				merch_order_id: merchOrderId,
++				refund_request_no: refundRequestNo,
++				refund_reason: sanitizeTitle(params.reason ?? "Booking refund"),
++				actual_amount: amount,
++				trans_currency: "ETB",
++			},
++		};
++		req.sign = signRequestObject(params.config.privateKey, req);
++		req.sign_type = "SHA256WithRSA";
++
++		const result = await sendSignedRequest(
++			params.config,
++			"/payment/v1/merchant/refund",
++			req,
++			fabricToken,
++		);
++		const biz = (result.biz_content ?? {}) as Record<string, unknown>;
++		const refundStatus = String(biz.refund_status ?? "")
++			.trim()
++			.toUpperCase();
++		const topResult = String(result.result ?? "").trim().toUpperCase();
++		const ok =
++			refundStatus === "REFUND_SUCCESS" ||
++			refundStatus === "REFUNDING" ||
++			refundStatus === "REFUND_DUPLICATED" ||
++			(refundStatus === "" && topResult === "SUCCESS");
++		return {
++			ok,
++			status: refundStatus || topResult,
++			refundOrderId:
++				String(biz.refund_order_id ?? "").trim() || null,
++			error: ok
++				? null
++				: String(result.msg ?? "Telebirr refund failed"),
++		};
++	} catch (error: unknown) {
++		const message =
++			error instanceof Error ? error.message : "Telebirr refund failed";
++		if (
++			message.toUpperCase().includes("REFUND_DUPLICATED") ||
++			message.toLowerCase().includes("duplicate")
++		) {
++			return {
++				ok: true,
++				status: "REFUND_DUPLICATED",
++				refundOrderId: null,
++				error: null,
++			};
++		}
++		return {
++			ok: false,
++			status: "",
++			refundOrderId: null,
++			error: message,
++		};
++	}
++}
++
++export interface TelebirrPayoutResult {
++	ok: boolean;
++	paymentOrderId: string | null;
++	status: string;
++	error: string | null;
++	/** True when the request may have reached Telebirr but the result is unknown. */
++	uncertain?: boolean;
++}
++
++export function normalizePayoutMsisdn(raw: string): string {
++	const digits = raw.replace(/\D/g, "");
++	if (digits.length === 9) return `251${digits}`;
++	if (digits.length === 10 && digits.startsWith("0")) {
++		return `251${digits.slice(1)}`;
++	}
++	return digits;
++}
++
++/**
++ * Send a provider payout to a Telebirr wallet through the documented
++ * payment.disbursement gateway call. Returns ok=false when the gateway or
++ * merchant mandate is not configured so callers can fall back safely.
++ */
++export async function disburseTelebirrPayout(params: {
++	config: ResolvedTelebirrConfig;
++	payeeMsisdn: string;
++	amount: string | number;
++	merchOrderId: string;
++	title?: string;
++	reason?: string;
++}): Promise<TelebirrPayoutResult> {
++	const payee = normalizePayoutMsisdn(params.payeeMsisdn);
++	const merchOrderId = params.merchOrderId
++		.replace(/[^A-Za-z0-9]/g, "")
++		.slice(0, 64);
++	if (!/^251\d{9}$/.test(payee)) {
++		return {
++			ok: false,
++			paymentOrderId: null,
++			status: "",
++			error: "Invalid Telebirr phone number",
++		};
++	}
++	if (!merchOrderId) {
++		return {
++			ok: false,
++			paymentOrderId: null,
++			status: "",
++			error: "Missing payout order id",
++		};
++	}
++
++	let amount: string;
++	let fabricToken: string;
++	try {
++		amount = formatAmount(params.amount);
++		fabricToken = await applyFabricToken(params.config);
++	} catch (error: unknown) {
++		return {
++			ok: false,
++			paymentOrderId: null,
++			status: "",
++			error:
++				error instanceof Error ? error.message : "Telebirr payout failed",
++			uncertain: false,
++		};
++	}
++
++	try {
++		const biz: Record<string, unknown> = {
++			appid: params.config.merchantAppId,
++			merch_code: params.config.merchantCode,
++			merch_order_id: merchOrderId,
++			trade_type: "Disbursement",
++			title: sanitizeTitle(params.title ?? "Provider payout"),
++			payee_msisdn: payee,
++			total_amount: amount,
++			trans_currency: "ETB",
++			operator_id: env("TELEBIRR_OPERATOR_ID") || "0000",
++			timeout_express: "120m",
++			business_type: "BuyGoods",
++			note_payer: sanitizeTitle(params.reason ?? "Zemen provider payout"),
++		};
++		const mandateId = env("TELEBIRR_MANDATE_CONTRACT_ID");
++		const contractNo = env("TELEBIRR_MCT_CONTRACT_NO");
++		if (mandateId) biz.mandate_contract_id = mandateId;
++		if (contractNo) biz.mct_contract_no = contractNo;
++
++		const req: SignableRequest = {
++			timestamp: createTimeStamp(),
++			nonce_str: createNonceStr(),
++			method: "payment.disbursement",
++			version: "1.0",
++			biz_content: biz,
++		};
++		req.sign = signRequestObject(params.config.privateKey, req);
++		req.sign_type = "SHA256WithRSA";
++
++		const result = await sendSignedRequest(
++			params.config,
++			"/payment/v1/merchant/disburseOrder",
++			req,
++			fabricToken,
++		);
++		const content = (result.biz_content ?? {}) as Record<string, unknown>;
++		const topResult = String(result.result ?? "").trim().toUpperCase();
++		const paymentOrderId =
++			String(
++				content.payment_order_id ?? content.trans_order_id ?? "",
++			).trim() || null;
++		// Never treat an empty result as success unless an order id came back.
++		const ok =
++			topResult === "SUCCESS" || (topResult === "" && Boolean(paymentOrderId));
++		return {
++			ok,
++			paymentOrderId,
++			status: topResult || (ok ? "SUCCESS" : ""),
++			error: ok ? null : String(result.msg ?? "Telebirr payout failed"),
++			uncertain: false,
++		};
++	} catch (error: unknown) {
++		const message =
++			error instanceof Error ? error.message : "Telebirr payout failed";
++		const statusMatch = /Telebirr request failed \((\d+)\)/.exec(message);
++		const status = statusMatch ? Number(statusMatch[1]) : 0;
++		// A business error or a clear 4xx rejection means no payout was sent.
++		// Network errors, timeouts, and 5xx responses may have reached Telebirr.
++		const definite =
++			message.startsWith("Telebirr API error") ||
++			(status >= 400 && status < 500 && status !== 408 && status !== 429);
++		return {
++			ok: false,
++			paymentOrderId: null,
++			status: status ? String(status) : "",
++			error: message,
++			uncertain: !definite,
++		};
++	}
++}
+diff --git a/services/bookings/bookingsApi.ts b/services/bookings/bookingsApi.ts
+index 6d9a577..8991c2b 100644
+--- a/services/bookings/bookingsApi.ts
++++ b/services/bookings/bookingsApi.ts
+@@ -150,6 +150,41 @@ export async function updateBookingStatus(params: {
+ 	return { ok: true, error: null };
+ }
+ 
++/** Provider rejects a booking; server refunds the customer wallet (item 11). */
++export async function rejectBookingWithRefund(params: {
++	bookingId: string;
++	reason?: string | null;
++}): Promise<{ ok: boolean; refunded: number; error: string | null }> {
++	const { data } = await getSupabase().auth.getSession();
++	const token = data.session?.access_token;
++	if (!token) return { ok: false, refunded: 0, error: "You must be signed in." };
++
++	const res = await fetch("/api/bookings/provider-reject", {
++		method: "POST",
++		headers: {
++			Authorization: `Bearer ${token}`,
++			"Content-Type": "application/json",
++		},
++		body: JSON.stringify({
++			bookingId: params.bookingId,
++			reason: params.reason ?? undefined,
++		}),
++	});
++	const json = (await res.json()) as {
++		ok?: boolean;
++		refunded?: number;
++		error?: string;
++	};
++	if (!res.ok || !json.ok) {
++		return {
++			ok: false,
++			refunded: 0,
++			error: json.error || "Failed to reject booking.",
++		};
++	}
++	return { ok: true, refunded: Number(json.refunded ?? 0) || 0, error: null };
++}
++
+ export async function assignBookingWorker(params: {
+ 	bookingId: string;
+ 	providerMySelf: boolean;
+diff --git a/services/notifications/serverNotify.ts b/services/notifications/serverNotify.ts
+new file mode 100644
+index 0000000..4f595ac
+--- /dev/null
++++ b/services/notifications/serverNotify.ts
+@@ -0,0 +1,43 @@
++import type { SupabaseClient } from "@supabase/supabase-js";
++
++/**
++ * Write an in-app notification row for a customer or provider.
++ * Best-effort: a notification failure must not fail the payment flow.
++ */
++export async function createServerNotification(params: {
++	admin: SupabaseClient;
++	customerId?: string | null;
++	providerId?: string | null;
++	title: string;
++	description: string;
++	type?: string;
++	bookingId?: string | null;
++}): Promise<void> {
++	const customerId = params.customerId?.trim();
++	const providerId = params.providerId?.trim();
++	if (!customerId && !providerId) return;
++
++	const row: Record<string, unknown> = {
++		id: crypto.randomUUID(),
++		title: params.title,
++		description: params.description,
++		type: params.type ?? "payment",
++		is_read: false,
++		created_at: new Date().toISOString(),
++	};
++	if (customerId) row.customer_id = customerId;
++	if (providerId) row.provider_id = providerId;
++	if (params.bookingId) row.booking_id = params.bookingId;
++
++	try {
++		const { error } = await params.admin.from("notification").insert(row);
++		if (error) {
++			console.error("createServerNotification", error.message);
++		}
++	} catch (e) {
++		console.error(
++			"createServerNotification",
++			e instanceof Error ? e.message : e,
++		);
++	}
++}
+diff --git a/services/payments/bookingRefundServer.ts b/services/payments/bookingRefundServer.ts
+new file mode 100644
+index 0000000..abee014
+--- /dev/null
++++ b/services/payments/bookingRefundServer.ts
+@@ -0,0 +1,349 @@
++import { createHash } from "node:crypto";
++
++import type { SupabaseClient } from "@supabase/supabase-js";
++
++import { loadTelebirrConfig, refundTelebirrOrder } from "@/lib/telebirr";
++import {
++	customerBookingRefundAmount,
++	resolveCustomerCancelRefundAmount,
++} from "@/services/customer/bookingRefund";
++import { createServerNotification } from "@/services/notifications/serverNotify";
++import { adjustWalletBalance } from "@/services/wallet/walletAdjustServer";
++
++function asNumber(value: unknown): number {
++	const n = Number(value ?? 0);
++	return Number.isFinite(n) ? n : 0;
++}
++
++/** Stable UUID so a second refund attempt hits the ledger primary key. */
++function claimUuid(seed: string): string {
++	const h = createHash("sha256").update(seed).digest("hex");
++	return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
++}
++
++function isDuplicateTx(error: { code?: string | null; message?: string | null }) {
++	return (
++		error.code === "23505" ||
++		String(error.message ?? "")
++			.toLowerCase()
++			.includes("duplicate")
++	);
++}
++
++/**
++ * Refund a cancelled/rejected booking to the customer wallet once per booking.
++ * The wallet_transaction row with `booking-refund:{id}` is inserted before any
++ * gateway or wallet money movement, so only one request can claim the refund.
++ */
++async function refundTelebirrPayments(params: {
++	admin: SupabaseClient;
++	bookingId: string;
++	amount: number;
++	reason: string;
++}): Promise<{ refunded: number; error: string | null }> {
++	const { admin, bookingId } = params;
++	const { data: rows, error } = await admin
++		.from("wallet_transaction")
++		.select("amount, transactionId, note, paymentType, isCredit, type")
++		.eq("type", "customer")
++		.eq("isCredit", false)
++		.or(`transactionId.eq.${bookingId},note.like.%booking:${bookingId}%`);
++	if (error) return { refunded: 0, error: error.message };
++
++	const byRef = new Map<string, number>();
++	for (const raw of rows ?? []) {
++		const row = raw as Record<string, unknown>;
++		const paymentType = String(row.paymentType ?? "").toLowerCase();
++		const note = String(row.note ?? "");
++		if (!paymentType.includes("telebirr") && !note.includes("Telebirr")) {
++			continue;
++		}
++		const transactionId = String(row.transactionId ?? "").trim();
++		const noteRef = /via Telebirr:([A-Za-z0-9]+)/i.exec(note)?.[1];
++		const txRef =
++			transactionId && transactionId !== bookingId
++				? transactionId
++				: (noteRef ?? "").trim();
++		if (!txRef) continue;
++		const amount = asNumber(row.amount);
++		if (amount <= 0) continue;
++		byRef.set(txRef, (byRef.get(txRef) ?? 0) + amount);
++	}
++	if (byRef.size === 0) {
++		return { refunded: 0, error: "No Telebirr payment reference" };
++	}
++
++	const config = await loadTelebirrConfig(admin);
++	if (!config) return { refunded: 0, error: "Telebirr not configured" };
++
++	let remaining = params.amount;
++	let refunded = 0;
++	let lastError: string | null = null;
++	let index = 0;
++	for (const [txRef, paid] of byRef) {
++		if (remaining <= 0.009) break;
++		index += 1;
++		const part = Math.min(remaining, paid);
++		if (part <= 0) continue;
++		const result = await refundTelebirrOrder({
++			config,
++			merchOrderId: txRef,
++			refundRequestNo: `br${bookingId.replace(/[^A-Za-z0-9]/g, "")}${index}`,
++			amount: part,
++			reason: params.reason,
++		});
++		if (result.ok) {
++			refunded += part;
++			remaining -= part;
++		} else {
++			lastError = result.error;
++		}
++	}
++	return {
++		refunded: Math.round(refunded * 100) / 100,
++		error: lastError,
++	};
++}
++
++export async function refundBookingToWallet(params: {
++	admin: SupabaseClient;
++	bookingId: string;
++	bookingRow: Record<string, unknown>;
++	note?: string;
++}): Promise<{
++	ok: boolean;
++	refunded: number;
++	newBalance: number | null;
++	method?: "wallet" | "telebirr" | "none";
++	alreadyRefunded?: boolean;
++	error: string | null;
++}> {
++	const { admin, bookingId, bookingRow } = params;
++	const refundTransactionId = `booking-refund:${bookingId}`;
++
++	const { data: existingRows, error: lookupErr } = await admin
++		.from("wallet_transaction")
++		.select("id")
++		.eq("transactionId", refundTransactionId)
++		.eq("type", "customer")
++		.eq("isCredit", true)
++		.limit(1);
++	if (lookupErr) {
++		return { ok: false, refunded: 0, newBalance: null, error: lookupErr.message };
++	}
++	const existingRefund = existingRows?.[0] ?? null;
++
++	const bookingCustomerId = String(
++		bookingRow.customer_id ?? bookingRow.customerId ?? "",
++	).trim();
++	let customer: Record<string, unknown> | null = null;
++	if (bookingCustomerId) {
++		const { data, error } = await admin
++			.from("customer")
++			.select("id, user_id, wallet_amount")
++			.or(`id.eq.${bookingCustomerId},user_id.eq.${bookingCustomerId}`)
++			.maybeSingle();
++		if (error) {
++			return { ok: false, refunded: 0, newBalance: null, error: error.message };
++		}
++		customer = (data as Record<string, unknown> | null) ?? null;
++	}
++
++	const balance = customer ? asNumber(customer.wallet_amount) : null;
++	if (existingRefund) {
++		return {
++			ok: true,
++			refunded: 0,
++			newBalance: balance,
++			alreadyRefunded: true,
++			error: null,
++		};
++	}
++
++	const { data: debits, error: debitErr } = await admin
++		.from("wallet_transaction")
++		.select("amount, userId")
++		.eq("transactionId", bookingId)
++		.eq("type", "customer")
++		.eq("isCredit", false);
++	if (debitErr) {
++		return { ok: false, refunded: 0, newBalance: null, error: debitErr.message };
++	}
++
++	const debitTotal = customerBookingRefundAmount(debits ?? []);
++	const paymentType = String(bookingRow.paymentType ?? "");
++	let escrowAmount: number | null = null;
++	if (paymentType.toLowerCase().includes("chapa")) {
++		const { data: paymentRow } = await admin
++			.from("payments")
++			.select("amount")
++			.eq("booking_id", bookingId)
++			.maybeSingle();
++		escrowAmount = asNumber(
++			(paymentRow as { amount?: unknown } | null)?.amount,
++		);
++		if (escrowAmount <= 0) escrowAmount = null;
++	}
++
++	const refunded = resolveCustomerCancelRefundAmount({
++		paymentCompleted: bookingRow.paymentCompleted,
++		paymentType,
++		totalAmount: bookingRow.totalAmount,
++		subTotal: bookingRow.subTotal,
++		debitTotal,
++		escrowAmount,
++	});
++	if (refunded <= 0) {
++		return {
++			ok: true,
++			refunded: 0,
++			newBalance: balance,
++			error: null,
++		};
++	}
++
++	const customerId = String(customer?.id ?? "").trim();
++	if (!customer || !customerId) {
++		return {
++			ok: false,
++			refunded: 0,
++			newBalance: null,
++			error: "Customer wallet not found.",
++		};
++	}
++
++	const txUserId = String(
++		debits?.[0]?.userId ?? customerId ?? bookingCustomerId,
++	);
++	const orderShort = bookingId.slice(0, 6);
++	const note = params.note ?? `Order #${orderShort} cancel refund`;
++
++	// Claim the refund before any gateway refund or wallet credit.
++	const claimId = claimUuid(refundTransactionId);
++	const { error: claimErr } = await admin.from("wallet_transaction").insert({
++		id: claimId,
++		userId: txUserId,
++		amount: refunded.toFixed(2),
++		createdDate: new Date().toISOString(),
++		paymentType: paymentType.trim() || "wallet",
++		transactionId: refundTransactionId,
++		isCredit: true,
++		type: "customer",
++		note: `${note} (refund processing)`,
++	});
++	if (claimErr) {
++		if (isDuplicateTx(claimErr)) {
++			return {
++				ok: true,
++				refunded: 0,
++				newBalance: balance,
++				method: "none",
++				alreadyRefunded: true,
++				error: null,
++			};
++		}
++		return { ok: false, refunded: 0, newBalance: null, error: claimErr.message };
++	}
++
++	let telebirrRefunded = 0;
++	if (paymentType.toLowerCase().includes("telebirr")) {
++		const gateway = await refundTelebirrPayments({
++			admin,
++			bookingId,
++			amount: refunded,
++			reason: note,
++		});
++		telebirrRefunded = gateway.refunded;
++		if (gateway.error && telebirrRefunded <= 0) {
++			console.warn("Telebirr refund failed; crediting customer wallet", {
++				bookingId,
++				error: gateway.error,
++			});
++		}
++	}
++
++	const walletCredit = Math.max(
++		0,
++		Math.round((refunded - telebirrRefunded) * 100) / 100,
++	);
++	const method: "wallet" | "telebirr" | "none" =
++		walletCredit > 0 ? "wallet" : telebirrRefunded > 0 ? "telebirr" : "none";
++	let newBalance = balance;
++
++	if (walletCredit > 0) {
++		const adjusted = await adjustWalletBalance(
++			admin,
++			{ type: "customer", id: customerId },
++			walletCredit,
++		);
++		if (!adjusted.ok) {
++			if (telebirrRefunded <= 0) {
++				// Release the claim so a later request can retry the wallet credit.
++				const { error: releaseErr } = await admin
++					.from("wallet_transaction")
++					.delete()
++					.eq("id", claimId);
++				if (releaseErr) {
++					console.error("refund claim release failed", {
++						bookingId,
++						error: releaseErr.message,
++					});
++				}
++			} else {
++				await admin.from("wallet_transaction").update({
++					amount: telebirrRefunded.toFixed(2),
++					paymentType: "telebirr",
++					note: `${note} (Telebirr part refunded; wallet credit failed: ${adjusted.error})`,
++				}).eq("id", claimId);
++			}
++			return {
++				ok: false,
++				refunded: 0,
++				newBalance: balance,
++				error: "Refund recorded but wallet update failed. Contact support.",
++			};
++		}
++		newBalance = adjusted.balance;
++	}
++
++	const ledgerNote =
++		telebirrRefunded > 0 && walletCredit <= 0
++			? `${note} (refunded to Telebirr)`
++			: telebirrRefunded > 0
++				? `${note} (${telebirrRefunded.toFixed(2)} ETB to Telebirr, ${walletCredit.toFixed(2)} ETB to wallet)`
++				: note;
++	const { error: ledgerErr } = await admin
++		.from("wallet_transaction")
++		.update({
++			amount: (walletCredit > 0 ? walletCredit : refunded).toFixed(2),
++			paymentType:
++				telebirrRefunded > 0 && walletCredit <= 0
++					? "telebirr"
++					: paymentType.trim() || "wallet",
++			note: ledgerNote,
++		})
++		.eq("id", claimId);
++	if (ledgerErr) {
++		console.error("refund ledger note update failed", {
++			bookingId,
++			error: ledgerErr.message,
++		});
++	}
++
++	const destination =
++		method === "telebirr"
++			? "your Telebirr account"
++			: method === "wallet"
++				? "your Zemen wallet"
++				: "your account";
++	await createServerNotification({
++		admin,
++		customerId,
++		bookingId,
++		title: "Booking refund",
++		description: `Order #${orderShort}: ${refunded.toFixed(2)} ETB was refunded to ${destination}.`,
++		type: "refund",
++	});
++
++	return { ok: true, refunded, newBalance, method, error: null };
++}
+diff --git a/services/payments/telebirrServer.ts b/services/payments/telebirrServer.ts
+index 0251cd5..dcc5321 100644
+--- a/services/payments/telebirrServer.ts
++++ b/services/payments/telebirrServer.ts
+@@ -194,6 +194,65 @@ export async function verifyProviderActivation(params: {
+ 	return { ok: true, error: null };
+ }
+ 
++interface TelebirrTierOrder {
++	providerId: string;
++	userId: string;
++	fromTierMax: number;
++	toTierMax: number;
++	amount: string;
++	status: string;
++}
++
++async function loadTelebirrTierOrder(
++	admin: SupabaseClient,
++	txRef: string,
++): Promise<TelebirrTierOrder | null> {
++	const { data } = await admin
++		.from("service_tier_payment")
++		.select("provider_id, user_id, from_tier_max, to_tier_max, amount, chapa_status")
++		.eq("tx_ref", txRef)
++		.maybeSingle();
++	if (!data) return null;
++	const row = data as Record<string, unknown>;
++	return {
++		providerId: String(row.provider_id ?? "").trim(),
++		userId: String(row.user_id ?? "").trim(),
++		fromTierMax: Number(row.from_tier_max ?? 0) || 0,
++		toTierMax: Number(row.to_tier_max ?? 0) || 0,
++		amount: String(row.amount ?? ""),
++		status: String(row.chapa_status ?? "").toLowerCase(),
++	};
++}
++
++/**
++ * Provider id for the signed-in provider user (active or not).
++ * If the client sends an id, it must match the caller's provider.
++ */
++export async function resolveTierProviderId(
++	admin: SupabaseClient,
++	authUserId: string,
++	requestedProviderId?: string,
++): Promise<string | null> {
++	let { data } = await admin
++		.from("provider")
++		.select("id, user_id")
++		.eq("id", authUserId)
++		.maybeSingle();
++	if (!data) {
++		({ data } = await admin
++			.from("provider")
++			.select("id, user_id")
++			.eq("user_id", authUserId)
++			.maybeSingle());
++	}
++	if (!data) return null;
++	const id = String((data as { id?: unknown }).id ?? "").trim();
++	if (!id) return null;
++	const requested = requestedProviderId?.trim();
++	if (requested && requested !== id) return null;
++	return id;
++}
++
+ async function applyPaidTelebirrServiceTier(params: {
+ 	admin: SupabaseClient;
+ 	txRef: string;
+@@ -211,12 +270,6 @@ async function applyPaidTelebirrServiceTier(params: {
+ 	const amountStr = amount.toFixed(2);
+ 	const now = new Date().toISOString();
+ 
+-	const { data: existingPayment } = await admin
+-		.from("service_tier_payment")
+-		.select("id, to_tier_max")
+-		.eq("tx_ref", txRef)
+-		.maybeSingle();
+-
+ 	const { data: provider, error: providerErr } = await admin
+ 		.from("provider")
+ 		.select("id, user_id, service_tier_max, service_tier_tx_ref, walletAmount")
+@@ -224,17 +277,47 @@ async function applyPaidTelebirrServiceTier(params: {
+ 		.maybeSingle();
+ 	if (providerErr) return { ok: false, error: providerErr.message };
+ 	if (!provider) return { ok: false, error: "Provider not found" };
++	const providerRow = provider as Record<string, unknown>;
+ 
+ 	const fromTierMax =
+ 		Number.isFinite(params.fromTierMax) && params.fromTierMax >= 0
+ 			? params.fromTierMax
+-			: Number(provider.service_tier_max ?? 0) || 0;
++			: Number(providerRow.service_tier_max ?? 0) || 0;
+ 	const userId =
+ 		params.userId.trim() ||
+-		String(provider.user_id ?? providerId).trim() ||
++		String(providerRow.user_id ?? providerId).trim() ||
+ 		providerId;
+ 
+-	if (!existingPayment) {
++	const { data: existingPayment, error: lookupErr } = await admin
++		.from("service_tier_payment")
++		.select("id, chapa_status")
++		.eq("tx_ref", txRef)
++		.maybeSingle();
++	if (lookupErr) return { ok: false, error: lookupErr.message };
++
++	const existingStatus = String(
++		(existingPayment as { chapa_status?: unknown } | null)?.chapa_status ?? "",
++	).toLowerCase();
++	if (existingPayment && existingStatus === "success") {
++		return { ok: true, error: null };
++	}
++
++	// Claim this tx_ref so notify and return-page verify cannot apply it twice.
++	let claimedRowId: string | null = null;
++	if (existingPayment) {
++		const rowId = String(
++			(existingPayment as { id?: unknown }).id ?? "",
++		).trim();
++		const { data: claimed, error: claimErr } = await admin
++			.from("service_tier_payment")
++			.update({ chapa_status: "success" })
++			.eq("id", rowId)
++			.neq("chapa_status", "success")
++			.select("id");
++		if (claimErr) return { ok: false, error: claimErr.message };
++		if (!claimed || claimed.length === 0) return { ok: true, error: null };
++		claimedRowId = rowId;
++	} else {
+ 		const { error: tierErr } = await admin.from("service_tier_payment").insert({
+ 			provider_id: providerId,
+ 			user_id: userId,
+@@ -245,24 +328,34 @@ async function applyPaidTelebirrServiceTier(params: {
+ 			chapa_status: "success",
+ 			created_at: now,
+ 		});
+-		if (
+-			tierErr &&
+-			tierErr.code !== "23505" &&
+-			!tierErr.message.toLowerCase().includes("duplicate")
+-		) {
++		if (tierErr) {
++			if (
++				tierErr.code === "23505" ||
++				tierErr.message.toLowerCase().includes("duplicate")
++			) {
++				return { ok: true, error: null };
++			}
+ 			return { ok: false, error: tierErr.message };
+ 		}
+ 	}
+ 
++	const releaseClaim = async () => {
++		if (!claimedRowId) return;
++		await admin
++			.from("service_tier_payment")
++			.update({ chapa_status: "pending" })
++			.eq("id", claimedRowId);
++	};
++
+ 	const { data: existingWalletTx } = await admin
+ 		.from("wallet_transaction")
+ 		.select("id")
+ 		.eq("transactionId", txRef)
+ 		.maybeSingle();
+ 
+-	let nextWallet = String(provider.walletAmount ?? "0");
++	let nextWallet = String(providerRow.walletAmount ?? "0");
+ 	if (!existingWalletTx) {
+-		const currentWallet = Number(provider.walletAmount ?? 0) || 0;
++		const currentWallet = Number(providerRow.walletAmount ?? 0) || 0;
+ 		nextWallet = (currentWallet + amount).toFixed(2);
+ 		const { error: walletTxErr } = await admin.from("wallet_transaction").insert({
+ 			id: crypto.randomUUID(),
+@@ -278,7 +371,10 @@ async function applyPaidTelebirrServiceTier(params: {
+ 					? "Service listing plan activation (Telebirr)"
+ 					: "Service listing plan upgrade (Telebirr)",
+ 		});
+-		if (walletTxErr) return { ok: false, error: walletTxErr.message };
++		if (walletTxErr) {
++			await releaseClaim();
++			return { ok: false, error: walletTxErr.message };
++		}
+ 	}
+ 
+ 	const providerUpdate: Record<string, unknown> = {
+@@ -298,7 +394,10 @@ async function applyPaidTelebirrServiceTier(params: {
+ 		.from("provider")
+ 		.update(providerUpdate)
+ 		.eq("id", providerId);
+-	if (updateErr) return { ok: false, error: updateErr.message };
++	if (updateErr) {
++		await releaseClaim();
++		return { ok: false, error: updateErr.message };
++	}
+ 	return { ok: true, error: null };
+ }
+ 
+@@ -311,10 +410,32 @@ export async function verifyServiceTierPayment(params: {
+ 	toTierMax: number;
+ 	amount: string;
+ }): Promise<{ ok: boolean; pending?: boolean; error: string | null }> {
++	// Orders created by /api/pay/telebirr carry a pending row with server-side values.
++	const order = await loadTelebirrTierOrder(params.admin, params.txRef);
++	if (order && order.providerId && order.providerId !== params.providerId) {
++		return { ok: false, error: "Forbidden" };
++	}
++	const ctx = order
++		? {
++				providerId: order.providerId,
++				userId: order.userId || params.userId,
++				fromTierMax: order.fromTierMax,
++				toTierMax: order.toTierMax,
++				amount: order.amount,
++			}
++		: {
++				providerId: params.providerId,
++				userId: params.userId,
++				fromTierMax: params.fromTierMax,
++				toTierMax: params.toTierMax,
++				amount: params.amount,
++			};
++	if (!ctx.providerId) return { ok: false, error: "Tier order not found" };
++
+ 	const verified = await verifyTelebirrPaid({
+ 		admin: params.admin,
+ 		txRef: params.txRef,
+-		fallbackAmount: params.amount,
++		fallbackAmount: ctx.amount,
+ 	});
+ 	if (!verified.ok) {
+ 		return {
+@@ -329,14 +450,57 @@ export async function verifyServiceTierPayment(params: {
+ 	return applyPaidTelebirrServiceTier({
+ 		admin: params.admin,
+ 		txRef: params.txRef,
+-		providerId: params.providerId,
+-		userId: params.userId,
+-		fromTierMax: params.fromTierMax,
+-		toTierMax: params.toTierMax,
++		providerId: ctx.providerId,
++		userId: ctx.userId,
++		fromTierMax: ctx.fromTierMax,
++		toTierMax: ctx.toTierMax,
+ 		amount: verified.amount,
+ 	});
+ }
+ 
++/**
++ * Server-to-server fulfillment from Telebirr notify.
++ * Uses the pending order row saved when the order was created.
++ */
++export async function fulfillTelebirrTierByRef(params: {
++	admin: SupabaseClient;
++	txRef: string;
++	paidAmount?: string;
++}): Promise<{ ok: boolean; error: string | null; found: boolean }> {
++	const order = await loadTelebirrTierOrder(params.admin, params.txRef);
++	if (!order || !order.providerId) {
++		return { ok: true, error: null, found: false };
++	}
++	if (order.status === "success") {
++		return { ok: true, error: null, found: true };
++	}
++	let paidAmount =
++		params.paidAmount && Number(params.paidAmount) > 0
++			? Number(params.paidAmount).toFixed(2)
++			: "";
++	if (!paidAmount) {
++		const verified = await verifyTelebirrPaid({
++			admin: params.admin,
++			txRef: params.txRef,
++			fallbackAmount: order.amount,
++		});
++		if (!verified.ok) {
++			return { ok: false, error: verified.error, found: true };
++		}
++		paidAmount = verified.amount;
++	}
++	const result = await applyPaidTelebirrServiceTier({
++		admin: params.admin,
++		txRef: params.txRef,
++		providerId: order.providerId,
++		userId: order.userId,
++		fromTierMax: order.fromTierMax,
++		toTierMax: order.toTierMax,
++		amount: paidAmount,
++	});
++	return { ...result, found: true };
++}
++
+ export async function finalizeBookingTelebirrPayment(params: {
+ 	admin: SupabaseClient;
+ 	txRef: string;
+diff --git a/services/provider/tiersApi.ts b/services/provider/tiersApi.ts
+index 8d4c2fe..0ba912e 100644
+--- a/services/provider/tiersApi.ts
++++ b/services/provider/tiersApi.ts
+@@ -87,6 +87,35 @@ export async function fetchServicePostingTiers(): Promise<{
+ 	return { tiers, currentMax: 0, error: null };
+ }
+ 
++export interface ProviderTierDetails {
++	max: number;
++	paidAt: string | null;
++}
++
++/** Plan max + start date for the provider profile subscription card (item 1). */
++export async function fetchProviderTierDetails(
++	providerId: string,
++): Promise<ProviderTierDetails> {
++	if (!providerId) return { max: 0, paidAt: null };
++	const { data, error } = await getSupabase()
++		.from("provider")
++		.select("service_tier_max, service_tier_paid_at")
++		.eq("id", providerId)
++		.maybeSingle();
++	if (error) return { max: await fetchProviderTierMax(providerId), paidAt: null };
++	const row = data as {
++		service_tier_max?: unknown;
++		service_tier_paid_at?: unknown;
++	} | null;
++	return {
++		max: parseTierMax(row?.service_tier_max),
++		paidAt:
++			row?.service_tier_paid_at != null
++				? String(row.service_tier_paid_at)
++				: null,
++	};
++}
++
+ export async function fetchProviderTierMax(
+ 	providerId: string,
+ ): Promise<number> {
+diff --git a/services/services/servicesApi.ts b/services/services/servicesApi.ts
+index 3d1b666..8cda77a 100644
+--- a/services/services/servicesApi.ts
++++ b/services/services/servicesApi.ts
+@@ -389,6 +389,13 @@ export async function upsertService(params: {
+ 			categoryName: params.input.categoryName,
+ 			image: "",
+ 			active: true,
++			// ponytail: approval doc lives in existing JSON column, no schema change.
++			...(params.input.approvalDocument
++				? {
++						approvalDocument: params.input.approvalDocument,
++						approvalConfirmed: true,
++					}
++				: {}),
+ 		},
+ 		subCategoryModel: {
+ 			id: params.input.subCategoryId,
+diff --git a/services/services/types.ts b/services/services/types.ts
+index bc1fa01..766e72e 100644
+--- a/services/services/types.ts
++++ b/services/services/types.ts
+@@ -80,6 +80,8 @@ export interface ServiceFormInput {
+ 	prePayment?: boolean;
+ 	prePaymentPercent?: number | null;
+ 	allowsCustomOffer?: boolean;
++	/** Platform-owner approval document URL (item 3). */
++	approvalDocument?: string | null;
+ }
+ 
+ function asString(value: unknown): string | null {
+diff --git a/services/wallet/walletAdjustServer.ts b/services/wallet/walletAdjustServer.ts
+new file mode 100644
+index 0000000..3047af4
+--- /dev/null
++++ b/services/wallet/walletAdjustServer.ts
+@@ -0,0 +1,74 @@
++import type { SupabaseClient } from "@supabase/supabase-js";
++
++export type WalletOwner =
++	| { type: "provider"; id: string }
++	| { type: "customer"; id: string };
++
++const WALLET_COLUMN = {
++	provider: { table: "provider", column: "walletAmount" },
++	customer: { table: "customer", column: "wallet_amount" },
++} as const;
++
++export type WalletAdjustResult = {
++	ok: boolean;
++	balance: number | null;
++	error: string | null;
++};
++
++/**
++ * Change a wallet balance with compare-and-swap so concurrent payouts,
++ * refunds, credits, and rollbacks cannot overwrite each other.
++ */
++export async function adjustWalletBalance(
++	admin: SupabaseClient,
++	owner: WalletOwner,
++	delta: number,
++): Promise<WalletAdjustResult> {
++	const { table, column } = WALLET_COLUMN[owner.type];
++	for (let attempt = 0; attempt < 5; attempt++) {
++		const { data: row, error: readErr } = await admin
++			.from(table)
++			.select(column)
++			.eq("id", owner.id)
++			.maybeSingle();
++		if (readErr) return { ok: false, balance: null, error: readErr.message };
++		if (!row) {
++			return {
++				ok: false,
++				balance: null,
++				error:
++					owner.type === "provider"
++						? "Provider not found"
++						: "Customer wallet not found.",
++			};
++		}
++
++		const currentRaw = (row as Record<string, unknown>)[column];
++		const current = Number(currentRaw ?? 0) || 0;
++		const next = Math.round((current + delta) * 100) / 100;
++		if (next < 0) {
++			return {
++				ok: false,
++				balance: current,
++				error: `Amount exceeds available wallet balance (${current.toFixed(2)} ETB)`,
++			};
++		}
++
++		let query = admin
++			.from(table)
++			.update({ [column]: next.toFixed(2) })
++			.eq("id", owner.id);
++		query =
++			currentRaw == null ? query.is(column, null) : query.eq(column, currentRaw);
++		const { data: updated, error: writeErr } = await query
++			.select(column)
++			.maybeSingle();
++		if (writeErr) return { ok: false, balance: null, error: writeErr.message };
++		if (updated) return { ok: true, balance: next, error: null };
++	}
++	return {
++		ok: false,
++		balance: null,
++		error: "Wallet changed during update. Try again.",
++	};
++}
+diff --git a/services/wallet/walletApi.ts b/services/wallet/walletApi.ts
+index 1972245..1e64066 100644
+--- a/services/wallet/walletApi.ts
++++ b/services/wallet/walletApi.ts
+@@ -189,6 +189,114 @@ export async function requestWithdrawal(params: {
+ 	return { ok: true, error: null, updatedPending: false };
+ }
+ 
++/** Customer withdrawal request to Telebirr (item 14). Queue-only; admin pays out. */
++export async function requestCustomerWithdrawal(params: {
++	customerId: string;
++	amount: number;
++	phone: string;
++	holderName: string;
++	note?: string;
++}): Promise<{ ok: boolean; error: string | null }> {
++	if (!(params.amount > 0)) {
++		return { ok: false, error: "Enter a valid amount" };
++	}
++	const phone = params.phone.trim();
++	if (!phone) {
++		return { ok: false, error: "Enter your Telebirr phone number" };
++	}
++	const supabase = getSupabase();
++	const { data: customer, error: balErr } = await supabase
++		.from("customer")
++		.select("wallet_amount")
++		.eq("id", params.customerId)
++		.maybeSingle();
++	if (balErr) return { ok: false, error: balErr.message };
++	const balance = Number((customer as { wallet_amount?: unknown } | null)?.wallet_amount ?? 0) || 0;
++
++	const { data: recentRows, error: pendingErr } = await supabase
++		.from("withdrawal_history")
++		.select("amount, paymentStatus")
++		.eq("providerId", params.customerId)
++		.order("createdDate", { ascending: false })
++		.limit(20);
++	if (pendingErr) return { ok: false, error: pendingErr.message };
++	const pendingTotal = (recentRows ?? []).reduce((sum, row) => {
++		const r = row as { amount?: unknown; paymentStatus?: unknown };
++		return isPendingWithdrawalStatus(r.paymentStatus)
++			? sum + (Number(r.amount ?? 0) || 0)
++			: sum;
++	}, 0);
++	if (params.amount + pendingTotal > balance) {
++		return {
++			ok: false,
++			error: `Amount exceeds available wallet balance (${balance.toFixed(2)} ETB)`,
++		};
++	}
++
++	const { error } = await supabase.from("withdrawal_history").insert({
++		id: crypto.randomUUID(),
++		providerId: params.customerId,
++		amount: String(params.amount),
++		note: params.note?.trim() || null,
++		paymentStatus: "pending",
++		paymentMethodId: "telebirr",
++		holderName: params.holderName,
++		bankName: "Telebirr",
++		accountNumber: phone,
++		swiftCode: null,
++		createdDate: new Date().toISOString(),
++	});
++	if (error) return { ok: false, error: error.message };
++	return { ok: true, error: null };
++}
++
++/** Provider Telebirr payout. Debits the wallet through the server route. */
++export async function requestProviderTelebirrWithdrawal(params: {
++	amount: number;
++	phone: string;
++	note?: string;
++}): Promise<{
++	ok: boolean;
++	error: string | null;
++	balance?: number;
++	paymentOrderId?: string | null;
++}> {
++	try {
++		const { data } = await getSupabase().auth.getSession();
++		const token = data.session?.access_token;
++		if (!token) return { ok: false, error: "Please sign in again." };
++
++		const res = await fetch("/api/wallet/provider-withdraw-telebirr", {
++			method: "POST",
++			headers: {
++				Authorization: `Bearer ${token}`,
++				"Content-Type": "application/json",
++			},
++			body: JSON.stringify(params),
++		});
++		const json = (await res.json()) as {
++			ok?: boolean;
++			error?: string;
++			balance?: number;
++			paymentOrderId?: string | null;
++		};
++		if (!res.ok) {
++			return { ok: false, error: json.error ?? "Payout failed" };
++		}
++		return {
++			ok: true,
++			error: null,
++			balance: json.balance,
++			paymentOrderId: json.paymentOrderId ?? null,
++		};
++	} catch (e) {
++		return {
++			ok: false,
++			error: e instanceof Error ? e.message : "Payout failed",
++		};
++	}
++}
++
+ /** Restore funds when admin rejected after deducting (debit row present). */
+ export async function restorePrematureWithdrawalDeducts(): Promise<{
+ 	refunded: number;
+diff --git a/telebirr.env.example b/telebirr.env.example
+index e5454b9..eda5275 100644
+--- a/telebirr.env.example
++++ b/telebirr.env.example
+@@ -12,4 +12,8 @@ TELEBIRR_PRIVATE_KEY=
+ # TELEBIRR_BASE_URL=
+ # TELEBIRR_WEB_BASE_URL=
+ # Telebirr gateway often uses a private CA; set true only if Node trusts their certs.
++# Optional for Telebirr provider payouts (payment.disbursement):
++# TELEBIRR_OPERATOR_ID=0000
++# TELEBIRR_MANDATE_CONTRACT_ID=
++# TELEBIRR_MCT_CONTRACT_NO=
+ TELEBIRR_VERIFY_SSL=false
+diff --git a/tests/unit/postgrest-columns.test.ts b/tests/unit/postgrest-columns.test.ts
+index 1fb65da..04ea8a0 100644
+--- a/tests/unit/postgrest-columns.test.ts
++++ b/tests/unit/postgrest-columns.test.ts
+@@ -20,11 +20,11 @@ describe("customer PostgREST column safety", () => {
+ 
+ 	it("updates customer wallet with snake_case only", () => {
+ 		const pay = read("services/customer/bookingsApi.ts");
+-		const cancel = read("app/api/bookings/cancel/route.ts");
++		const wallet = read("services/wallet/walletAdjustServer.ts");
+ 		expect(pay).toMatch(/wallet_amount:\s*String\(newBalance\)/);
+ 		expect(pay).not.toMatch(/walletAmount:\s*String\(newBalance\)/);
+-		expect(cancel).toMatch(/wallet_amount:\s*newBalance\.toFixed\(2\)/);
+-		expect(cancel).not.toMatch(/walletAmount:\s*newBalance\.toFixed\(2\)/);
++		expect(wallet).toMatch(/column:\s*"wallet_amount"/);
++		expect(wallet).toMatch(/column:\s*"walletAmount"/);
+ 	});
+ 
+ 	it("selects allows_custom_offer without camelCase twin", () => {
+diff --git a/tests/unit/wallet-adjust-refund.test.ts b/tests/unit/wallet-adjust-refund.test.ts
+new file mode 100644
+index 0000000..eebb12a
+--- /dev/null
++++ b/tests/unit/wallet-adjust-refund.test.ts
+@@ -0,0 +1,245 @@
++import type { SupabaseClient } from "@supabase/supabase-js";
++import { describe, expect, it, vi } from "vitest";
++
++vi.mock("@/lib/telebirr", () => ({
++	loadTelebirrConfig: vi.fn(async () => null),
++	refundTelebirrOrder: vi.fn(async () => ({
++		ok: false,
++		status: "",
++		refundOrderId: null,
++		error: "not used",
++	})),
++}));
++
++vi.mock("@/services/notifications/serverNotify", () => ({
++	createServerNotification: vi.fn(async () => true),
++}));
++
++import { refundBookingToWallet } from "@/services/payments/bookingRefundServer";
++import { adjustWalletBalance } from "@/services/wallet/walletAdjustServer";
++
++type Row = Record<string, unknown>;
++type FakeError = { code?: string; message: string };
++
++type FakeTable = {
++	rows: Row[];
++	failInsert?: FakeError;
++	onUpdate?: (table: FakeTable) => void;
++};
++
++/** Small in-memory Supabase query builder for the calls these helpers make. */
++function createAdmin(tables: Record<string, FakeTable>) {
++	const from = (name: string) => {
++		const table = tables[name] ?? { rows: [] };
++		const filters: Array<(row: Row) => boolean> = [];
++		let action: "select" | "insert" | "update" | "delete" = "select";
++		let payload: Row | null = null;
++		let limit: number | null = null;
++
++		const run = (): { data: Row[] | null; error: FakeError | null } => {
++			if (action === "select") {
++				let rows = table.rows.filter((row) =>
++					filters.every((filter) => filter(row)),
++				);
++				if (limit !== null) rows = rows.slice(0, limit);
++				return { data: rows.map((row) => ({ ...row })), error: null };
++			}
++			if (action === "insert") {
++				if (table.failInsert) return { data: null, error: table.failInsert };
++				table.rows.push({ ...(payload ?? {}) });
++				return { data: null, error: null };
++			}
++			if (action === "update") {
++				table.onUpdate?.(table);
++				const matched = table.rows.filter((row) =>
++					filters.every((filter) => filter(row)),
++				);
++				for (const row of matched) Object.assign(row, payload ?? {});
++				return {
++					data: matched.map((row) => ({ ...row })),
++					error: null,
++				};
++			}
++			const matched = table.rows.filter((row) =>
++				filters.every((filter) => filter(row)),
++			);
++			table.rows = table.rows.filter((row) => !matched.includes(row));
++			return { data: matched, error: null };
++		};
++
++		const builder = {
++			select: () => builder,
++			insert: (row: Row) => {
++				action = "insert";
++				payload = row;
++				return builder;
++			},
++			update: (row: Row) => {
++				action = "update";
++				payload = row;
++				return builder;
++			},
++			delete: () => {
++				action = "delete";
++				return builder;
++			},
++			eq: (column: string, value: unknown) => {
++				filters.push((row) => row[column] === value);
++				return builder;
++			},
++			is: (column: string, value: unknown) => {
++				filters.push((row) => (row[column] ?? null) === value);
++				return builder;
++			},
++			or: () => builder,
++			limit: (count: number) => {
++				limit = count;
++				return builder;
++			},
++			maybeSingle: async () => {
++				const { data, error } = run();
++				if (error) return { data: null, error };
++				return { data: data?.[0] ?? null, error: null };
++			},
++			then: (
++				resolve: (value: { data: Row[] | null; error: FakeError | null }) => unknown,
++				reject?: (reason: unknown) => unknown,
++			) => Promise.resolve(run()).then(resolve, reject),
++		};
++
++		return builder;
++	};
++	return { from } as unknown as SupabaseClient;
++}
++
++describe("adjustWalletBalance compare-and-swap", () => {
++	it("retries after a concurrent change and uses the right wallet column", async () => {
++		let conflicted = false;
++		const tables: Record<string, FakeTable> = {
++			provider: {
++				rows: [{ id: "p1", walletAmount: "100.00" }],
++				onUpdate: (table) => {
++					if (conflicted) return;
++					conflicted = true;
++					table.rows[0]!.walletAmount = "150.00";
++				},
++			},
++			customer: { rows: [{ id: "c1", wallet_amount: "10.00" }] },
++		};
++		const admin = createAdmin(tables);
++
++		const provider = await adjustWalletBalance(
++			admin,
++			{ type: "provider", id: "p1" },
++			20,
++		);
++		expect(provider).toEqual({ ok: true, balance: 170, error: null });
++		expect(tables.provider!.rows[0]!.walletAmount).toBe("170.00");
++
++		const tooMuch = await adjustWalletBalance(
++			admin,
++			{ type: "customer", id: "c1" },
++			-50,
++		);
++		expect(tooMuch.ok).toBe(false);
++		expect(tooMuch.balance).toBe(10);
++
++		const customer = await adjustWalletBalance(
++			admin,
++			{ type: "customer", id: "c1" },
++			2.5,
++		);
++		expect(customer).toEqual({ ok: true, balance: 12.5, error: null });
++		expect(tables.customer!.rows[0]!.wallet_amount).toBe("12.50");
++	});
++});
++
++describe("refundBookingToWallet claim path", () => {
++	const bookingRow = {
++		customer_id: "cust-1",
++		paymentCompleted: true,
++		paymentType: "wallet",
++		totalAmount: 100,
++		subTotal: 100,
++	};
++
++	function setup(failInsert?: FakeError) {
++		const tables: Record<string, FakeTable> = {
++			wallet_transaction: {
++				rows: [
++					{
++						id: "debit-1",
++						transactionId: "b1",
++						type: "customer",
++						isCredit: false,
++						amount: "100.00",
++						userId: "user-1",
++						paymentType: "wallet",
++					},
++				],
++				failInsert,
++			},
++			customer: {
++				rows: [
++					{ id: "cust-1", user_id: "user-1", wallet_amount: "10.00" },
++				],
++			},
++		};
++		return { tables, admin: createAdmin(tables) };
++	}
++
++	it("credits once and returns alreadyRefunded on the next call", async () => {
++		const { tables, admin } = setup();
++
++		const first = await refundBookingToWallet({
++			admin,
++			bookingId: "b1",
++			bookingRow,
++		});
++		expect(first).toMatchObject({
++			ok: true,
++			refunded: 100,
++			newBalance: 110,
++			method: "wallet",
++		});
++		expect(tables.customer!.rows[0]!.wallet_amount).toBe("110.00");
++		const claim = tables.wallet_transaction!.rows.find(
++			(row) => row.transactionId === "booking-refund:b1",
++		);
++		expect(claim?.isCredit).toBe(true);
++
++		const second = await refundBookingToWallet({
++			admin,
++			bookingId: "b1",
++			bookingRow,
++		});
++		expect(second).toMatchObject({
++			ok: true,
++			refunded: 0,
++			newBalance: 110,
++			alreadyRefunded: true,
++		});
++		expect(tables.customer!.rows[0]!.wallet_amount).toBe("110.00");
++	});
++
++	it("does not credit when the claim row already exists", async () => {
++		const { tables, admin } = setup({
++			code: "23505",
++			message: "duplicate key value violates unique constraint",
++		});
++
++		const result = await refundBookingToWallet({
++			admin,
++			bookingId: "b1",
++			bookingRow,
++		});
++		expect(result).toMatchObject({
++			ok: true,
++			refunded: 0,
++			newBalance: 10,
++			method: "none",
++			alreadyRefunded: true,
++		});
++		expect(tables.customer!.rows[0]!.wallet_amount).toBe("10.00");
++	});
++});
+-- 
+2.51.0
+

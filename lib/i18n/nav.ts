@@ -8,6 +8,7 @@ import {
 	CalendarDaysIcon,
 	ClipboardListIcon,
 	HomeIcon,
+	LogInIcon,
 	MessagesSquareIcon,
 	TagIcon,
 	UserIcon,
@@ -36,17 +37,51 @@ function withLabels<const T extends readonly NavItem[]>(
 	return items.map((item) => ({ ...item, label: t(item.labelKey) }));
 }
 
-export function useServiceTabNavItems(): NavItemWithLabel[] {
+export type ServiceTabKey = "home" | "requests" | "bookings" | "messages" | "account";
+
+export interface ServiceTabItem extends NavItemWithLabel {
+	key: ServiceTabKey;
+	/** Other paths that belong to this tab (active state). */
+	match: string[];
+}
+
+/** Customer app tabs (bottom bar on phones, top nav on desktop). */
+export function useServiceTabNavItems(guest = false): ServiceTabItem[] {
 	const { t } = useLocale();
-	return withLabels(
-		[
-			{ href: "/service", labelKey: "navHome", icon: HomeIcon },
-			{ href: "/service/bookings", labelKey: "navBookings", icon: CalendarDaysIcon },
-			{ href: "/service/requests", labelKey: "navRequests", icon: ClipboardListIcon },
-			{ href: "/service/profile", labelKey: "navProfile", icon: UserIcon },
-		] as const,
-		t,
-	);
+	const items: Omit<ServiceTabItem, "label">[] = [
+		{ key: "home", href: "/service", labelKey: "navHome", icon: HomeIcon, match: ["/"] },
+		{
+			key: "requests",
+			href: "/service/requests",
+			labelKey: "navRequests",
+			icon: ClipboardListIcon,
+			match: [],
+		},
+		{
+			key: "bookings",
+			href: "/service/bookings",
+			labelKey: "navBookings",
+			icon: CalendarDaysIcon,
+			match: [],
+		},
+		{
+			key: "messages",
+			href: "/service/inbox",
+			labelKey: "navMessages",
+			icon: MessagesSquareIcon,
+			match: ["/service/notifications"],
+		},
+		guest
+			? { key: "account", href: "/service/profile", labelKey: "signIn", icon: LogInIcon, match: [] }
+			: {
+					key: "account",
+					href: "/service/profile",
+					labelKey: "navAccount",
+					icon: UserIcon,
+					match: ["/service/addresses", "/service/wallet", "/service/contact", "/service/my-services"],
+				},
+	];
+	return items.map((item) => ({ ...item, label: t(item.labelKey) }));
 }
 
 export function useProviderSidebarNavItems(): NavItemWithLabel[] {

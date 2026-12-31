@@ -1,4 +1,10 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { assertDataModeConfig, isBackendMode } from "@/lib/env";
+import { createSupabaseBackendStub } from "@/lib/supabase/backend-stub";
+
+function assertSupabaseAdminAllowed(): void {
+	assertDataModeConfig();
+}
 
 function supabaseUrl(): string {
 	const url =
@@ -30,6 +36,9 @@ function serviceRoleKey(): string {
 
 /** Privileged server client — never import into client components. */
 export function getSupabaseAdmin(): SupabaseClient {
+	// ponytail: stub leftover callers until supabase paths are deleted
+	if (isBackendMode()) return createSupabaseBackendStub();
+	assertSupabaseAdminAllowed();
 	return createClient(supabaseUrl(), serviceRoleKey(), {
 		auth: { persistSession: false, autoRefreshToken: false },
 	});
@@ -37,6 +46,8 @@ export function getSupabaseAdmin(): SupabaseClient {
 
 /** User-scoped client from a bearer access token. */
 export function getSupabaseForToken(accessToken: string): SupabaseClient {
+	if (isBackendMode()) return createSupabaseBackendStub();
+	assertSupabaseAdminAllowed();
 	return createClient(supabaseUrl(), anonKey(), {
 		global: {
 			headers: { Authorization: `Bearer ${accessToken}` },

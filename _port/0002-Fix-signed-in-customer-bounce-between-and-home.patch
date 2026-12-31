@@ -1,0 +1,64 @@
+From 1f80202d4ce1073450fcba055c465ca814f3dce3 Mon Sep 17 00:00:00 2001
+From: fi-taa <fi27ta@gmail.com>
+Date: Thu, 26 Nov 2026 11:26:20 +0300
+Subject: [PATCH 02/35] Fix signed-in customer bounce between / and /home.
+
+Keep the app root open for customers and guests outside Telebirr so landing no longer loops with the mini-app marketing redirect.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ app/page.tsx | 22 ++++++++++------------
+ 1 file changed, 10 insertions(+), 12 deletions(-)
+
+diff --git a/app/page.tsx b/app/page.tsx
+index d6168a8..93115ea 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -7,7 +7,7 @@ import { ServiceAppLayout } from "@/components/service/service-app-layout";
+ import { ServiceHomePage } from "@/components/service/service-home-page";
+ import { AppLoading } from "@/components/ui/app-loading";
+ import { homePathForMode } from "@/lib/brand";
+-import { enableGuestBrowse } from "@/lib/guest";
++import { enableGuestBrowse, isGuestBrowse } from "@/lib/guest";
+ import { isTelebirrMiniApp } from "@/lib/telebirr-miniapp";
+ import { selectAuthSessionPending } from "@/store/authSlice";
+ import { useAppSelector } from "@/store/hooks";
+@@ -27,26 +27,24 @@ export default function RootCustomerHome() {
+ 	);
+ 	const { user } = useAuth();
+ 	const sessionPending = useAppSelector(selectAuthSessionPending);
++	// Miniapp, signed-in customer, or guest browse → app. Else marketing.
++	const allowApp =
++		isMiniApp || Boolean(user && user.mode !== "provider") || isGuestBrowse();
+ 
+ 	useEffect(() => {
+-		if (!isTelebirrMiniApp()) {
+-			router.replace("/home");
+-			return;
+-		}
+-	}, [router]);
+-
+-	useEffect(() => {
+-		if (!isMiniApp) return;
+ 		if (sessionPending) return;
+ 		if (user?.mode === "provider") {
+ 			router.replace(homePathForMode("provider"));
++			return;
+ 		}
+-	}, [isMiniApp, user, router, sessionPending]);
++		// ponytail: avoid / ↔ /home loop when landing redirects signed-in users to `/`
++		if (!allowApp) router.replace("/home");
++	}, [allowApp, user, router, sessionPending]);
+ 
+ 	// Sync before ServiceAppLayout auth gate so `/` does not bounce to login.
+-	if (isMiniApp && !user && !sessionPending) enableGuestBrowse();
++	if (allowApp && !user && !sessionPending) enableGuestBrowse();
+ 
+-	if (!isMiniApp || sessionPending || user?.mode === "provider") {
++	if (!allowApp || sessionPending || user?.mode === "provider") {
+ 		return (
+ 			<div className="flex min-h-svh items-center justify-center">
+ 				<AppLoading />
+-- 
+2.51.0
+

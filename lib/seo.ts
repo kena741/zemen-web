@@ -29,6 +29,32 @@ export function getMetadataBaseUrl(): URL {
 	return url;
 }
 
+/**
+ * Search engine ownership tags for the root layout (rendered on every page,
+ * including `/`, which is where Bing and Google look).
+ *
+ * Bing: `BING_SITE_VERIFICATION` (server-only), falling back to the older
+ * `NEXT_PUBLIC_BING_SITE_VERIFICATION`. Google:
+ * `GOOGLE_SITE_VERIFICATION`, falling back to
+ * `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`. Statically rendered pages bake the
+ * values in at build time and ISR re-renders read them at runtime, so set them
+ * in both places (see Dockerfile and compose.yaml).
+ */
+export function getSiteVerification(): Metadata["verification"] {
+	const google =
+		process.env.GOOGLE_SITE_VERIFICATION?.trim() ||
+		process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim() ||
+		undefined;
+	const bing =
+		process.env.BING_SITE_VERIFICATION?.trim() ||
+		process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION?.trim() ||
+		undefined;
+	return {
+		google,
+		other: bing ? { "msvalidate.01": bing } : undefined,
+	};
+}
+
 export const SEO_TITLE_DEFAULT =
 	"Zemen Service | Premium Home Services in Addis Ababa, Ethiopia";
 
@@ -150,7 +176,6 @@ export function buildOpenGraph({
 		siteName: BRAND_NAME,
 		type: "website",
 		locale: "en_ET",
-		alternateLocale: ["am_ET"],
 		images: [
 			{
 				url: OG_IMAGE_PATH,

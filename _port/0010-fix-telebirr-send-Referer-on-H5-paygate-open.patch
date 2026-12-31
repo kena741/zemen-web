@@ -1,0 +1,61 @@
+From 5c52cf4f8b2173ff1541c324f33f7d863cff5b66 Mon Sep 17 00:00:00 2001
+From: fi-taa <fi27ta@gmail.com>
+Date: Wed, 2 Dec 2026 09:43:07 +0300
+Subject: [PATCH 10/35] fix(telebirr): send Referer on H5 paygate open
+
+Use same-tab assign in browsers and origin referrer policy so Telebirr stops rejecting checkout with 60320006.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ lib/telebirr-client-pay.ts | 10 +++++++++-
+ next.config.ts             |  9 +++++++++
+ 2 files changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/lib/telebirr-client-pay.ts b/lib/telebirr-client-pay.ts
+index dbd7f73..76ddd93 100644
+--- a/lib/telebirr-client-pay.ts
++++ b/lib/telebirr-client-pay.ts
+@@ -21,11 +21,19 @@ export type LaunchTelebirrPaymentResult =
+ 
+ export { getTelebirrPayMode, isTelebirrMiniApp };
+ 
+-/** Telebirr H5 paygate rejects missing Referer (and `location.href` in some WebViews). */
++/**
++ * Telebirr H5 paygate returns 60320006 without a Referer.
++ * Same-tab assign sends Referer in Safari/desktop; SuperApp WebView keeps `<a>` + origin policy.
++ */
+ function openCheckoutUrl(url: string): void {
++	if (!isTelebirrMiniApp()) {
++		window.location.assign(url);
++		return;
++	}
+ 	const a = document.createElement("a");
+ 	a.href = url;
+ 	a.rel = "noopener";
++	a.referrerPolicy = "origin";
+ 	a.style.display = "none";
+ 	document.body.appendChild(a);
+ 	a.click();
+diff --git a/next.config.ts b/next.config.ts
+index 228e89b..01c6585 100644
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -95,6 +95,15 @@ const nextConfig: NextConfig = {
+ 			})),
+ 		];
+ 	},
++	// Telebirr H5 paygate rejects empty Referer (60320006); keep origin on cross-origin nav.
++	async headers() {
++		return [
++			{
++				source: "/:path*",
++				headers: [{ key: "Referrer-Policy", value: "origin" }],
++			},
++		];
++	},
+ 	images: {
+ 		qualities: [65, 70, 75],
+ 		remotePatterns: [
+-- 
+2.51.0
+

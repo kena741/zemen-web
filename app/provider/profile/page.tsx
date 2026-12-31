@@ -15,6 +15,7 @@ import {
 	LogOutIcon,
 	MailIcon,
 	PercentIcon,
+	FileTextIcon,
 	TagIcon,
 	Trash2Icon,
 	TrendingUpIcon,
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { LocaleThemeToggle } from "@/components/app/locale-theme-toggle";
+import { AccountRoleSwitcher } from "@/components/app/account-role-switcher";
 import { TelegramLink } from "@/components/app/telegram-link";
 import { WhatsAppLink } from "@/components/app/whatsapp-link";
 import { NotificationPermissionControl } from "@/components/push/notification-permission-control";
@@ -39,12 +41,13 @@ import {
 	type AdminCommission,
 } from "@/services/provider/profileExtrasApi";
 import {
-	fetchProviderTierMax,
+	fetchProviderTierDetails,
 	fetchServicePostingTiers,
 	isUnlimitedTier,
 	purchasableServiceTiers,
 	type ServiceTier,
 } from "@/services/provider/tiersApi";
+import { formatDateTime } from "@/services/bookings/types";
 import { useAuth } from "@/store/useAuth";
 
 const SUPPORT_EMAIL = "support@zemenservice.com";
@@ -129,6 +132,8 @@ export default function ProviderProfilePage() {
 
 	const [tiers, setTiers] = useState<ServiceTier[]>([]);
 	const [tierMax, setTierMax] = useState(0);
+	const [tierPaidAt, setTierPaidAt] = useState<string | null>(null);
+	const [tierError, setTierError] = useState<string | null>(null);
 	const [planLoading, setPlanLoading] = useState(true);
 	const [commission, setCommission] = useState<AdminCommission | null>(null);
 
@@ -139,13 +144,15 @@ export default function ProviderProfilePage() {
 		}
 		void (async () => {
 			setPlanLoading(true);
-			const [tierRes, max, commissionRes] = await Promise.all([
+			const [tierRes, tierDetails, commissionRes] = await Promise.all([
 				fetchServicePostingTiers(),
-				fetchProviderTierMax(providerId),
+				fetchProviderTierDetails(providerId),
 				fetchAdminCommission(),
 			]);
 			setTiers(tierRes.tiers);
-			setTierMax(max);
+			setTierMax(tierDetails.max);
+			setTierPaidAt(tierDetails.paidAt);
+			setTierError(tierDetails.error);
 			setCommission(commissionRes);
 			setPlanLoading(false);
 		})();
@@ -240,6 +247,8 @@ export default function ProviderProfilePage() {
 					</div>
 				</div>
 
+				<AccountRoleSwitcher targetMode="service" />
+
 				<section className="mt-6">
 					<h2 className="mb-3 text-base font-bold text-[#464646]">
 						{t("providerListingPlan")}
@@ -249,6 +258,11 @@ export default function ProviderProfilePage() {
 							<p className="text-sm text-muted-foreground">{t("commonLoading")}</p>
 						) : (
 							<>
+								{tierError ? (
+									<p role="alert" className="mb-3 text-sm text-destructive">
+										{tierError}
+									</p>
+								) : null}
 								<div className="flex items-start gap-3">
 									{hasPlan ? (
 										<VerifiedIcon className="mt-0.5 size-6 shrink-0 text-muted-foreground" />
@@ -262,18 +276,24 @@ export default function ProviderProfilePage() {
 										<p className="mt-1 text-xs text-muted-foreground">
 											{planSubtitle}
 										</p>
+										{hasPlan ? (
+											<div className="mt-2 space-y-0.5 text-[11px] text-muted-foreground">
+												<p>
+													{t("providerPlanStarted")}:{" "}
+													{tierPaidAt ? formatDateTime(tierPaidAt) : "—"}
+												</p>
+												<p>
+													{t("providerPlanValidUntil")}:{" "}
+													{t("providerPlanNoExpiry")}
+												</p>
+											</div>
+										) : null}
 									</div>
-									<span
-										className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-											hasPlan
-												? "bg-primary/10 text-primary"
-												: "bg-destructive/10 text-destructive"
-										}`}
-									>
-										{hasPlan
-											? t("providerPlanActive")
-											: t("providerPlanInactive")}
-									</span>
+									{hasPlan ? (
+										<span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+											{t("providerPlanActive")}
+										</span>
+									) : null}
 								</div>
 								<Link
 									href="/provider/tier"
@@ -349,6 +369,12 @@ export default function ProviderProfilePage() {
 
 				<MenuGroup title={t("providerMenuAbout")}>
 					<MenuItem
+						href="/provider/documents"
+						icon={FileTextIcon}
+						label={t("providerDocumentsTitle")}
+					/>
+					<Divider />
+					<MenuItem
 						href="/provider/verify-id"
 						icon={FileCheckIcon}
 						label={t("profileVerifyDocuments")}
@@ -376,7 +402,7 @@ export default function ProviderProfilePage() {
 					/>
 					<Divider />
 					<MenuItem
-						href="/legal/about"
+						href="/about"
 						icon={InfoIcon}
 						label={t("legalAbout")}
 					/>

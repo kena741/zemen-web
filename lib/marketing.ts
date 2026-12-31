@@ -1,11 +1,16 @@
 export const SHORT_CODE = "8323";
-export const TELEGRAM_URL = "https://t.me/zemenservicediscussion";
+export const TELEGRAM_URL = "https://t.me/zemenserv";
 /** E.164 without + for wa.me links */
 export const WHATSAPP_PHONE = "251951175959";
 export const WHATSAPP_DISPLAY = "+251 951 175 959";
 export const WHATSAPP_URL = `https://wa.me/${WHATSAPP_PHONE}`;
 export const PLAY_STORE_URL =
 	"https://play.google.com/store/apps/details?id=com.zemen.service";
+/** Provider app on the App Store (the Android listing is not linked yet). */
+export const PROVIDER_APP_STORE_URL =
+	"https://apps.apple.com/us/app/zemen-provider/id6763142218";
+/** Company that builds and runs Zemen Service. */
+export const OPERATOR_NAME = "Zulu Tech PLC";
 export const APP_STORE_URL =
 	"https://apps.apple.com/us/app/zemen-service/id6763512421";
 
@@ -26,7 +31,7 @@ export const OFFICE = {
 /** Public trust metrics for marketing / SEO surfaces. */
 export const TRUST_STATS = [
 	{ value: "1.5+", label: "Years of experience" },
-	{ value: "5k+", label: "Providers" },
+	{ value: "5k+", label: "Service providers" },
 	{ value: "10k+", label: "Services delivered" },
 ] as const;
 
@@ -37,9 +42,9 @@ export const TRUST_STATS = [
  */
 export const PRIORITY_SERVICE_LINKS = [
 	{ label: "Cleaning", href: "/services/domestic-help/cleaning-service" },
+	{ label: "Nanny & Babysitting", href: "/services/domestic-help/babysitting" },
 	{ label: "Housemaid", href: "/services/domestic-help/housemaid" },
 	{ label: "Cooking", href: "/services/domestic-help/cooking-service" },
-	{ label: "Babysitting", href: "/services/domestic-help/babysitting" },
 	{ label: "Plumbing", href: "/services/maintenance/plumber" },
 	{ label: "Electrical", href: "/services/maintenance/electrician" },
 	{ label: "AC Repair", href: "/services/maintenance/ac-repair-and-service" },
@@ -47,21 +52,35 @@ export const PRIORITY_SERVICE_LINKS = [
 	{ label: "Movers", href: "/services/logistics/furniture-moving" },
 ] as const;
 
-export const SPONSORS = [
-	{ src: "/marketing/partners/chapa.png", alt: "Chapa" },
-	{ src: "/marketing/partners/telebirr.png", alt: "Telebirr" },
-	{ src: "/marketing/partners/cbe.png", alt: "CBE" },
-	{ src: "/marketing/partners/et.png", alt: "Ethio Telecom" },
-	{ src: "/marketing/partners/ibex.png", alt: "Ibex" },
-	{ src: "/marketing/partners/zulu.png", alt: "Zulu" },
-] as const;
-
-/** Home page FAQ — rendered on the page and emitted as FAQPage JSON-LD. */
+/** Home page FAQ — rendered on the page and emitted as FAQPage JSON-LD. The first six show by default. */
 export const HOME_FAQS = [
 	{
 		question: "What is Zemen Service?",
 		answer:
 			"Zemen Service is a premium home services platform in Addis Ababa, Ethiopia. You can book verified professionals for cleaning, housemaid and domestic help, cooking, babysitting, plumbing, electrical work, CCTV and security cameras, movers and furniture moving, beauty, and home nursing.",
+	},
+	{
+		question: "How do I book a home service?",
+		answer: `Browse services on the website or the Zemen Service app, choose a listing, and book. You can also call our short code ${SHORT_CODE} or message us on WhatsApp and our team will book for you.`,
+	},
+	{
+		question: "How are Zemen Service providers vetted?",
+		answer:
+			"Every provider goes through identity and document checks, a skills review for their service category, and verification of training or work history. Childcare providers also complete a medical checkup, and we keep supervising performance after placement.",
+	},
+	{
+		question: "How much does a service cost?",
+		answer:
+			"Prices depend on the service and the provider. Every listing on Zemen Service shows its price in ETB before you book. For custom jobs you can send your own price, and you only pay once the provider accepts it.",
+	},
+	{
+		question: "How do I pay?",
+		answer:
+			"You can pay securely in the app or on the website with Telebirr. Listing prices are shown before you book.",
+	},
+	{
+		question: "What if I am not satisfied with a service?",
+		answer: `Contact our support team by calling ${SHORT_CODE} or on WhatsApp. We follow up on every booking and work with you and the provider to make it right.`,
 	},
 	{
 		question: "How do I book a cleaning service in Addis Ababa?",
@@ -107,23 +126,5 @@ export const HOME_FAQS = [
 		question: "Which areas of Addis Ababa do you serve?",
 		answer:
 			"Zemen Service providers work across Addis Ababa. When you book, share your location and we match you with an available verified provider nearby.",
-	},
-	{
-		question: "How are Zemen Service providers vetted?",
-		answer:
-			"Every provider goes through identity and document checks, a skills review for their service category, and verification of training or work history. Childcare providers also complete a medical checkup, and we keep supervising performance after placement.",
-	},
-	{
-		question: "How do I book a home service?",
-		answer: `Browse services on the website or the Zemen Service app, choose a listing, and book. You can also call our short code ${SHORT_CODE} or message us on WhatsApp and our team will book for you.`,
-	},
-	{
-		question: "How do I pay?",
-		answer:
-			"You can pay securely in the app or on the website using local payment options such as Telebirr, CBE, and Chapa. Listing prices are shown before you book.",
-	},
-	{
-		question: "What if I am not satisfied with a service?",
-		answer: `Contact our support team by calling ${SHORT_CODE} or on WhatsApp. We follow up on every booking and work with you and the provider to make it right.`,
 	},
 ] as const;

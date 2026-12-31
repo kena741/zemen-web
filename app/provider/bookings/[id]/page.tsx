@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeftIcon, MessageSquareIcon } from "lucide-react";
+import { ArrowLeftIcon } from "lucide-react";
 
+import { PartyCard } from "@/components/booking/party-card";
 import { StatusBadge } from "@/components/provider/status-badge";
 import { RecurringBadge } from "@/components/recurring/recurring-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -25,10 +26,13 @@ import {
 	isRecurringPricingType,
 } from "@/lib/recurring";
 import {
+	declineBooking,
+	refundBookingOnDecline,
 	saveBookingExtraCharge,
 	saveBookingServiceProof,
 	updateBookingStatus,
 	uploadProofImages,
+	verifyBookingOtp,
 } from "@/services/bookings/bookingsApi";
 import {
 	customerDisplayName,
@@ -119,6 +123,31 @@ export default function BookingDetailPage() {
 		await afterUpdate();
 	}
 
+	async function rejectBooking(reason?: string | null) {
+		if (!booking) return;
+		setBusy(true);
+		setError(null);
+		const res = await declineBooking({
+			bookingId: booking.id,
+			reason: reason ?? null,
+		});
+		if (!res.ok) {
+			setBusy(false);
+			setError(res.error);
+			return;
+		}
+		if (booking.paymentCompleted) {
+			const refund = await refundBookingOnDecline(booking.id);
+			if (!refund.ok) {
+				setBusy(false);
+				setError(refund.error);
+				return;
+			}
+		}
+		setBusy(false);
+		await afterUpdate();
+	}
+
 	function handleStartService() {
 		if (booking?.otp) {
 			setShowOtp(true);
@@ -127,13 +156,21 @@ export default function BookingDetailPage() {
 		void setStatus(BOOKING_STATUS.inProgress);
 	}
 
-	function confirmOtp() {
+	async function confirmOtp() {
 		if (!booking?.otp) {
 			void setStatus(BOOKING_STATUS.inProgress);
 			return;
 		}
-		if (otpInput.trim() !== booking.otp.trim()) {
-			setError(t("providerIncorrectOtp"));
+		setBusy(true);
+		setError(null);
+		const res = await verifyBookingOtp({
+			bookingId: booking.id,
+			otp: otpInput,
+			expectedOtp: booking.otp,
+		});
+		setBusy(false);
+		if (!res.ok) {
+			setError(res.error || t("providerIncorrectOtp"));
 			return;
 		}
 		void setStatus(BOOKING_STATUS.inProgress);
@@ -313,9 +350,22 @@ export default function BookingDetailPage() {
 						</Alert>
 					) : null}
 
-					<dl className="mt-6 rounded-xl border border-border bg-white px-4 shadow-xs">
-						<DetailRow label={t("customer")} value={customerDisplayName(booking)} />
-						<DetailRow label={t("phone")} value={booking.phoneNumber} />
+					<div className="mt-6">
+						<PartyCard
+							title={t("providerAboutCustomer")}
+							name={customerDisplayName(booking)}
+							phone={booking.phoneNumber}
+							email={booking.email}
+							messageHref={
+								booking.customerId && booking.paymentCompleted
+									? `/provider/inbox/${booking.customerId}`
+									: null
+							}
+							messageLabel={t("providerMessageCustomer")}
+						/>
+					</div>
+
+					<dl className="mt-4 rounded-xl border border-border bg-white px-4 shadow-xs">
 						{assigneeLabel ? (
 							<DetailRow label={t("providerAssignedTo")} value={assigneeLabel} />
 						) : null}
@@ -397,15 +447,6 @@ export default function BookingDetailPage() {
 								{t("providerViewService")}
 							</Link>
 						) : null}
-						{booking.customerId && booking.paymentCompleted ? (
-							<Link
-								href={`/provider/inbox/${booking.customerId}`}
-								className="inline-flex items-center gap-1 text-brand-ink underline-offset-4 hover:underline"
-							>
-								<MessageSquareIcon className="size-3.5" />
-								{t("providerMessageCustomer")}
-							</Link>
-						) : null}
 					</div>
 
 					{booking.serviceProof?.image?.length ? (
@@ -422,18 +463,23 @@ export default function BookingDetailPage() {
 						</div>
 					) : null}
 
-					<div className="mt-6 flex flex-col gap-2">
+					<div className="mt-6 flex flex-col gap-3">
 						{status === BOOKING_STATUS.pending ? (
 							<>
 								<Link
 									href={`/provider/bookings/${booking.id}/assign`}
-									className={cn(buttonVariants(), "justify-center")}
+									className={cn(
+										buttonVariants({ size: "lg" }),
+										"h-12 min-h-12 justify-center text-base",
+									)}
 								>
 									{t("providerAssignWorker")}
 								</Link>
 								{!showReject ? (
 									<Button
 										variant="outline"
+										size="lg"
+										className="h-12 min-h-12 text-base"
 										disabled={busy}
 										onClick={() => setShowReject(true)}
 									>
@@ -449,20 +495,23 @@ export default function BookingDetailPage() {
 											placeholder={t("providerRejectPlaceholder")}
 										/>
 										<div className="flex gap-2">
-					<Button
+											<Button
 												variant="destructive"
+												size="lg"
+												className="h-12 min-h-12 flex-1 text-base"
 												disabled={busy}
 												onClick={() =>
-													void setStatus(
-														BOOKING_STATUS.rejected,
-														rejectReason.trim() || null,
-													)
+							void rejectBooking(
+								rejectReason.trim() || null,
+							)
 												}
 											>
 												{t("providerConfirmReject")}
 											</Button>
 											<Button
 												variant="ghost"
+												size="lg"
+												className="h-12 min-h-12"
 												onClick={() => setShowReject(false)}
 											>
 												{t("commonCancel")}
@@ -521,7 +570,7 @@ export default function BookingDetailPage() {
 											autoComplete="one-time-code"
 										/>
 										<div className="flex gap-2">
-					<Button disabled={busy} onClick={confirmOtp}>
+					<Button disabled={busy} onClick={() => void confirmOtp()}>
 												{t("providerConfirmStart")}
 											</Button>
 											<Button

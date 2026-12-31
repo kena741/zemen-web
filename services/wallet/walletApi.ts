@@ -1,3 +1,5 @@
+import { apiFetch } from "@/lib/backend/client";
+import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import {
 	mapWalletTxRow,
@@ -16,6 +18,24 @@ function ownerIds(authUserId: string, providerId: string | null): string[] {
 export async function fetchWalletBalance(
 	providerId: string,
 ): Promise<{ balance: number; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<{ balance?: number; walletAmount?: string }>(
+				"/wallet/balance",
+				{ auth: true },
+			);
+			return {
+				balance: Number(row.balance ?? row.walletAmount ?? 0) || 0,
+				error: null,
+			};
+		} catch (e) {
+			return {
+				balance: 0,
+				error: e instanceof Error ? e.message : "Failed to load balance",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("provider")
 		.select("walletAmount")
@@ -37,6 +57,24 @@ export async function fetchWalletTransactions(params: {
 	providerId: string | null;
 	type?: "provider" | "customer";
 }): Promise<{ transactions: WalletTransaction[]; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const page = await apiFetch<
+				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
+			>("/wallet/transactions", { auth: true });
+			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			return {
+				transactions: rows.map((row) => mapWalletTxRow(row)),
+				error: null,
+			};
+		} catch (e) {
+			return {
+				transactions: [],
+				error: e instanceof Error ? e.message : "Failed to load transactions",
+			};
+		}
+	}
+
 	const ids = ownerIds(params.authUserId, params.providerId);
 	if (!ids.length) return { transactions: [], error: "Missing user id" };
 
@@ -64,6 +102,24 @@ export async function fetchWithdrawals(params: {
 	authUserId: string;
 	providerId: string | null;
 }): Promise<{ withdrawals: WithdrawRequest[]; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const page = await apiFetch<
+				{ items?: Record<string, unknown>[] } | Record<string, unknown>[]
+			>("/wallet/withdrawals", { auth: true });
+			const rows = Array.isArray(page) ? page : (page.items ?? []);
+			return {
+				withdrawals: rows.map((row) => mapWithdrawRow(row)),
+				error: null,
+			};
+		} catch (e) {
+			return {
+				withdrawals: [],
+				error: e instanceof Error ? e.message : "Failed to load withdrawals",
+			};
+		}
+	}
+
 	const ids = ownerIds(params.authUserId, params.providerId);
 	if (!ids.length) return { withdrawals: [], error: "Missing user id" };
 
@@ -91,6 +147,20 @@ function isPendingWithdrawalStatus(status: unknown): boolean {
 	return s === "pending" || s === "" || s === "hold";
 }
 
+export function resolveCustomerWithdrawalWallet(
+	customerByAuthId: { id?: unknown; wallet_amount?: unknown } | null,
+	customerByProfileId: { id?: unknown; wallet_amount?: unknown } | null,
+	fallbackCustomerId: string,
+): { ownerId: string; balance: number } | null {
+	const customer = customerByAuthId ?? customerByProfileId;
+	if (!customer) return null;
+	const balance = Number(customer.wallet_amount ?? 0);
+	return {
+		ownerId: String(customer.id ?? fallbackCustomerId),
+		balance: Number.isFinite(balance) ? balance : 0,
+	};
+}
+
 export async function requestWithdrawal(params: {
 	providerId: string;
 	amount: number;
@@ -103,6 +173,26 @@ export async function requestWithdrawal(params: {
 }): Promise<{ ok: boolean; error: string | null; updatedPending?: boolean }> {
 	if (params.amount <= 0) {
 		return { ok: false, error: "Enter a valid amount" };
+	}
+
+	if (isBackendMode()) {
+		try {
+			await apiFetch("/wallet/withdrawals", {
+				method: "POST",
+				auth: true,
+				body: {
+					amount: params.amount,
+					paymentMethodId: params.paymentMethodId,
+					note: params.note?.trim() || null,
+				},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Withdrawal failed",
+			};
+		}
 	}
 
 	const supabase = getSupabase();
@@ -189,11 +279,169 @@ export async function requestWithdrawal(params: {
 	return { ok: true, error: null, updatedPending: false };
 }
 
+/** Customer withdrawal request to Telebirr (item 14). Queue-only; admin pays out. */
+export async function requestCustomerWithdrawal(params: {
+	customerId: string;
+	authUserId: string;
+	amount: number;
+	phone: string;
+	holderName: string;
+	note?: string;
+}): Promise<{ ok: boolean; error: string | null }> {
+	if (!(params.amount > 0)) {
+		return { ok: false, error: "Enter a valid amount" };
+	}
+	const phone = params.phone.trim();
+	if (!phone) {
+		return { ok: false, error: "Enter your Telebirr phone number" };
+	}
+	const supabase = getSupabase();
+	const { data: customer, error: balErr } = await supabase
+		.from("customer")
+		.select("id, wallet_amount")
+		.eq("id", params.customerId)
+		.maybeSingle();
+	if (balErr) return { ok: false, error: balErr.message };
+	let customerByAuthId: { id?: unknown; wallet_amount?: unknown } | null = null;
+	const customerByProfileId = customer as
+		| { id?: unknown; wallet_amount?: unknown }
+		| null;
+	if (params.authUserId) {
+		const { data, error } = await supabase
+			.from("customer")
+			.select("id, wallet_amount")
+			.eq("user_id", params.authUserId)
+			.maybeSingle();
+		if (error) return { ok: false, error: error.message };
+		customerByAuthId = data as
+			| { id?: unknown; wallet_amount?: unknown }
+			| null;
+	}
+	const wallet = resolveCustomerWithdrawalWallet(
+		customerByAuthId,
+		customerByProfileId,
+		params.customerId,
+	);
+	if (!wallet) {
+		return { ok: false, error: "Customer wallet was not found." };
+	}
+	const { ownerId, balance } = wallet;
+
+	const { data: recentRows, error: pendingErr } = await supabase
+		.from("withdrawal_history")
+		.select("amount, paymentStatus")
+		.eq("providerId", ownerId)
+		.order("createdDate", { ascending: false })
+		.limit(20);
+	if (pendingErr) return { ok: false, error: pendingErr.message };
+	const pendingTotal = (recentRows ?? []).reduce((sum, row) => {
+		const r = row as { amount?: unknown; paymentStatus?: unknown };
+		return isPendingWithdrawalStatus(r.paymentStatus)
+			? sum + (Number(r.amount ?? 0) || 0)
+			: sum;
+	}, 0);
+	if (params.amount + pendingTotal > balance) {
+		return {
+			ok: false,
+			error: `Amount exceeds available wallet balance (${balance.toFixed(2)} ETB)`,
+		};
+	}
+
+	const { error } = await supabase.from("withdrawal_history").insert({
+		id: crypto.randomUUID(),
+		providerId: ownerId,
+		amount: String(params.amount),
+		note: params.note?.trim() || null,
+		paymentStatus: "pending",
+		paymentMethodId: "telebirr",
+		holderName: params.holderName,
+		bankName: "Telebirr",
+		accountNumber: phone,
+		swiftCode: null,
+		createdDate: new Date().toISOString(),
+	});
+	if (error) return { ok: false, error: error.message };
+	return { ok: true, error: null };
+}
+
+/** Provider Telebirr payout. Debits the wallet through the server route. */
+export async function requestProviderTelebirrWithdrawal(params: {
+	amount: number;
+	phone: string;
+	note?: string;
+}): Promise<{
+	ok: boolean;
+	error: string | null;
+	balance?: number;
+	paymentOrderId?: string | null;
+}> {
+	if (isBackendMode()) {
+		try {
+			await apiFetch("/wallet/withdrawals", {
+				method: "POST",
+				auth: true,
+				body: {
+					amount: params.amount,
+					paymentMethodId: null,
+					note:
+						params.note?.trim() || `Telebirr payout to ${params.phone}`,
+				},
+			});
+			return { ok: true, error: null, paymentOrderId: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Payout failed",
+			};
+		}
+	}
+
+	try {
+		const { data } = await getSupabase().auth.getSession();
+		const token = data.session?.access_token;
+		if (!token) return { ok: false, error: "Please sign in again." };
+
+		const res = await fetch("/api/wallet/provider-withdraw-telebirr", {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${token}`,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify(params),
+		});
+		const json = (await res.json()) as {
+			ok?: boolean;
+			error?: string;
+			balance?: number;
+			paymentOrderId?: string | null;
+		};
+		if (!res.ok) {
+			return { ok: false, error: json.error ?? "Payout failed" };
+		}
+		return {
+			ok: true,
+			error: null,
+			balance: json.balance,
+			paymentOrderId: json.paymentOrderId ?? null,
+		};
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Payout failed",
+		};
+	}
+}
+
 /** Restore funds when admin rejected after deducting (debit row present). */
 export async function restorePrematureWithdrawalDeducts(): Promise<{
 	refunded: number;
 	error: string | null;
 }> {
+	if (isBackendMode()) {
+		// ponytail: backend owns wallet correction; no Next refund route in API mode
+		return { refunded: 0, error: null };
+	}
+
 	try {
 		const { data } = await getSupabase().auth.getSession();
 		const token = data.session?.access_token;

@@ -10,6 +10,8 @@ import {
 	type ReactNode,
 } from "react";
 
+import { isAuthMessageKey, toAuthErrorKey } from "@/lib/auth/errors";
+
 import { am } from "./messages/am";
 import { en, type MessageKey } from "./messages/en";
 
@@ -21,20 +23,23 @@ interface LocaleContextValue {
 	locale: Locale;
 	setLocale: (locale: Locale) => void;
 	t: (key: MessageKey, vars?: Record<string, string | number>) => string;
+	te: (rawError: string | null | undefined) => string;
 }
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
 
 function readLocale(): Locale {
-	if (typeof window === "undefined") return "am";
+	if (typeof window === "undefined") return "en";
 	const raw = window.localStorage.getItem(STORAGE_KEY);
-	return raw === "en" ? "en" : "am";
+	return raw === "am" ? "am" : "en";
 }
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
-	const [locale, setLocaleState] = useState<Locale>("am");
+	const [locale, setLocaleState] = useState<Locale>("en");
 
 	useEffect(() => {
+		// Apply saved preferences after hydration so server output stays English.
+		// eslint-disable-next-line react-hooks/set-state-in-effect
 		setLocaleState(readLocale());
 	}, []);
 
@@ -61,9 +66,17 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
 		[locale],
 	);
 
+	const te = useCallback(
+		(rawError: string | null | undefined) => {
+			const resolved = toAuthErrorKey(rawError);
+			return isAuthMessageKey(resolved) ? t(resolved) : resolved;
+		},
+		[t],
+	);
+
 	const value = useMemo(
-		() => ({ locale, setLocale, t }),
-		[locale, setLocale, t],
+		() => ({ locale, setLocale, t, te }),
+		[locale, setLocale, t, te],
 	);
 
 	return (

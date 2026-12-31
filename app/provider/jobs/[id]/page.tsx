@@ -17,6 +17,7 @@ import { AppLoading } from "@/components/ui/app-loading";
 import { Button } from "@/components/ui/button";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { useLocale } from "@/lib/i18n";
 import { formatAmount } from "@/services/bookings/types";
 import {
@@ -37,6 +38,7 @@ export default function ProviderJobDetailPage() {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [bidPrice, setBidPrice] = useState("");
+	const [bidDescription, setBidDescription] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [showBidForm, setShowBidForm] = useState(false);
 	const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -69,6 +71,7 @@ export default function ProviderJobDetailPage() {
 			jobId: job.id,
 			providerId,
 			price: bidPrice,
+			note: bidDescription,
 		});
 		setBusy(false);
 		if (!res.ok) {
@@ -76,6 +79,7 @@ export default function ProviderJobDetailPage() {
 			return;
 		}
 		setBidPrice("");
+		setBidDescription("");
 		setShowBidForm(false);
 		await load();
 	}
@@ -233,6 +237,15 @@ export default function ProviderJobDetailPage() {
 								onChange={(e) => setBidPrice(e.target.value)}
 								placeholder={t("providerBidPlaceholder")}
 								className="h-11"
+							/>
+							<Textarea
+								value={bidDescription}
+								onChange={(e) => setBidDescription(e.target.value)}
+								placeholder={t("providerBidDescriptionPlaceholder")}
+								aria-label={t("providerBidDescription")}
+								maxLength={1000}
+								rows={2}
+								className="min-h-18 resize-y"
 							/>
 							<div className="flex gap-2">
 								<Button type="submit" className="flex-1" disabled={busy}>

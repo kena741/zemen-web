@@ -36,9 +36,8 @@ export function useCachedHomeFeed() {
 		void dispatch(loadHomeFeed(undefined));
 	}, [dispatch]);
 
-	const refresh = useCallback(() => {
-		void dispatch(loadHomeFeed(true));
-	}, [dispatch]);
+	// Returns the request so pull-to-refresh can wait for it.
+	const refresh = useCallback(() => dispatch(loadHomeFeed(true)), [dispatch]);
 
 	return { ...view, refresh };
 }
@@ -72,6 +71,7 @@ export function useCachedCategories() {
 
 export function useCachedServiceList(params?: {
 	categoryId?: string;
+	subCategoryId?: string;
 	featuredOnly?: boolean;
 }) {
 	const dispatch = useAppDispatch();
@@ -91,9 +91,10 @@ export function useCachedServiceList(params?: {
 		void dispatch(loadServiceList({ ...params }));
 	}, [dispatch, key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-	const refresh = useCallback(() => {
-		void dispatch(loadServiceList({ ...params, force: true }));
-	}, [dispatch, params?.categoryId, params?.featuredOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+	const refresh = useCallback(
+		() => dispatch(loadServiceList({ ...params, force: true })),
+		[dispatch, params?.categoryId, params?.subCategoryId, params?.featuredOnly], // eslint-disable-line react-hooks/exhaustive-deps
+	);
 
 	return { ...view, refresh };
 }
@@ -134,9 +135,9 @@ export function useCachedBookings(customerId: string) {
 		void dispatch(loadBookings({ customerId }));
 	}, [dispatch, customerId]);
 
-	const refresh = useCallback(() => {
+	const refresh = useCallback(async () => {
 		if (!customerId) return;
-		void dispatch(loadBookings({ customerId, force: true }));
+		await dispatch(loadBookings({ customerId, force: true }));
 	}, [dispatch, customerId]);
 
 	return { ...view, refresh };

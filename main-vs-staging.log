@@ -1,0 +1,70 @@
+5e347e0 fix(nav): highlight the home tab only on the home screen
+ab7c764 feat(seo): add cost tools, price index, trust and contact pages
+91fac7b Improve registration tracking and domestic service SEO
+80e6587 feat(payments): add telebirr notifications, subscriptions, and withdrawals
+f1b8441 feat(auth): shorten sign-up and keep the booking through it
+a04ee61 fix(telebirr): prevent incorrect H5 fallback for InApp mini-app checkout
+4058a2e feat(marketing): implement marketing font styles and layouts for blog and home pages
+da1772e refactor(blog): update blog layout and components for improved readability and navigation
+1a4ae47 fix(tsconfig): set baseUrl for module resolution and update import path in blog-pages component
+a8832b7 feat(blog): add blog article and blog surface structures, implement reading progress and navigation
+669d4e4 fix: remaining-balance pay CTA, time picker, location select, provider button size.
+2476753 fix(booking): create Booking only after Initial Payment settles.
+97d9103 feat(navigation): update home links to point to /service instead of /
+21dda04 feat(validation): implement Zod schemas for login and signup validation
+61ff449 feat(blog): topic and language filters, cleaner cards, better reading page
+ec99738 feat(marketing): refine About page
+1897e6a fix(router): refine user mode handling for routing in customer home
+d3fa0ea feat(marketing): simplify home page and unify service cards
+ec38f8b feat(analytics): send GA4 User-ID and user_role for signed-in users
+21b402d feat(mobile): native app-like shell, home and service discovery
+b9681de feat(seo): Bing verification, IndexNow, and technical SEO fixes
+502bee9 fix(seo): lead service page titles with "<Service> in Addis Ababa"
+b20d540 feat(analytics): add Microsoft Clarity behind consent on marketing pages
+bce1bf7 fix(auth): tighten client field validation on login and recovery flows
+1870ed0 fix(book): replace back to service detail so history does not loop
+5c52cf4 fix(telebirr): send Referer on H5 paygate open
+7c461e2 fix(pay): unblock Telebirr H5 Referer and booking verify column select
+75b3541 Load the service hero video only after the visitor interacts
+36358cd fix(payments): persist Telebirr service-tier payments on verify
+7d18ea0 fix(telebirr): harden SuperApp mini-app payment launch
+5fbe17a feat(chat): port shared inbox/thread UI to main
+5909e8f fix(payments): keep bookingId through Telebirr return on main
+9376b2d fix(provider): drop planId from tier page for main build.
+1f80202 Fix signed-in customer bounce between / and /home.
+b4f55b4 fix(payments): Telebirr-only checkout on main
++ b4f55b49efdbf221210d0ff10c33665d5d8ffbd2 fix(payments): Telebirr-only checkout on main
+- 1f80202d4ce1073450fcba055c465ca814f3dce3 Fix signed-in customer bounce between / and /home.
++ 9376b2d0ddac7856fe24f21d49e49ba020455781 fix(provider): drop planId from tier page for main build.
++ 5909e8fd8ad618ac2df56f24a4ebb07fff98da76 fix(payments): keep bookingId through Telebirr return on main
++ 5fbe17a86efe478d8c0dfd3cfd6195c4762267d3 feat(chat): port shared inbox/thread UI to main
+- 7d18ea04a92166b8b2275616106e5a5c053ba6da fix(telebirr): harden SuperApp mini-app payment launch
++ 36358cd7c8f6982553aa154f291cd34d3203ba3a fix(payments): persist Telebirr service-tier payments on verify
++ 75b3541b032a74e8c09a94ae8640c2025162d2e4 Load the service hero video only after the visitor interacts
++ 7c461e2fe0fc12cb59650aecc959d326746e5fb8 fix(pay): unblock Telebirr H5 Referer and booking verify column select
++ 5c52cf4f8b2173ff1541c324f33f7d863cff5b66 fix(telebirr): send Referer on H5 paygate open
++ 1870ed0a74fbf2a6c7087a834171fd510ce4df4c fix(book): replace back to service detail so history does not loop
++ bce1bf7625f12f60b0b2b83bfde7ea40603d8ec2 fix(auth): tighten client field validation on login and recovery flows
++ b20d540c2e603f58b3116679faf971b0b5c8c0c7 feat(analytics): add Microsoft Clarity behind consent on marketing pages
++ 502bee951fbf7b856c708c11f4c57938869d1628 fix(seo): lead service page titles with "<Service> in Addis Ababa"
++ b9681dee66ec7815836ecf791bf8e66ae4d22d8c feat(seo): Bing verification, IndexNow, and technical SEO fixes
++ 21b402d1bb025a8932abbb68f44228541a9ec59b feat(mobile): native app-like shell, home and service discovery
++ ec38f8bfe952fadf7cc088531d9f20adfa81983a feat(analytics): send GA4 User-ID and user_role for signed-in users
++ d3fa0eabefa4cc8181d41ca6ad1104981bcf1756 feat(marketing): simplify home page and unify service cards
++ 1897e6aeb2082ab4a6910ef97389e01fc1c93098 fix(router): refine user mode handling for routing in customer home
++ ec99738a47d94afe4e45b8b30afa55481dc7aaa0 feat(marketing): refine About page
++ 61ff4493ef830c2aa7c337d4636c824556968866 feat(blog): topic and language filters, cleaner cards, better reading page
++ 21dda041752dfcae303aa58f235ed0103fa87ea3 feat(validation): implement Zod schemas for login and signup validation
++ 97d910334fbd1d32de4c9f888008bfe4d84317ba feat(navigation): update home links to point to /service instead of /
++ 24767531486f74f86ba0a74c2ff4255386d45f0e fix(booking): create Booking only after Initial Payment settles.
++ 669d4e4743ca2afb20a0bc3f18e5011cb2ca894e fix: remaining-balance pay CTA, time picker, location select, provider button size.
++ a8832b758489c2dba1d0f990b1bd9dbc871f2504 feat(blog): add blog article and blog surface structures, implement reading progress and navigation
++ 1a4ae47188dd31eccac700f3c7e008aa00189875 fix(tsconfig): set baseUrl for module resolution and update import path in blog-pages component
++ da1772ef380ae9275782dc3ef1f5a6d6eeea9041 refactor(blog): update blog layout and components for improved readability and navigation
++ 4058a2e215cfdc41b7ab7a318f0fc68e0ed18b4a feat(marketing): implement marketing font styles and layouts for blog and home pages
++ a04ee618d419b075f2ccdf52544e2a7a48e93fa1 fix(telebirr): prevent incorrect H5 fallback for InApp mini-app checkout
++ f1b844141359b4243351ed01ed6614bf017d9818 feat(auth): shorten sign-up and keep the booking through it
++ 80e6587bdce990717dd081b278468b781dbcbb0a feat(payments): add telebirr notifications, subscriptions, and withdrawals
++ 91fac7b94af972a2bc2d50f2a51d39c1a9d3d12a Improve registration tracking and domestic service SEO
++ ab7c76419ba3de7df4c0173ed3bc9c52091641c8 feat(seo): add cost tools, price index, trust and contact pages
++ 5e347e097d8a0547280f1da6f7b05431facc788b fix(nav): highlight the home tab only on the home screen

@@ -1,3 +1,5 @@
+import { apiFetch } from "@/lib/backend/client";
+import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import { friendlyLoginError } from "./authApi";
 
@@ -48,6 +50,50 @@ export async function uploadVerifyDocument(params: {
 	file: File;
 	previousImageUrl?: string | null;
 }): Promise<{ error: string | null }> {
+	if (isBackendMode()) {
+		const form = new FormData();
+		form.append("file", params.file);
+		try {
+			const uploaded = await apiFetch<{ url?: string; publicUrl?: string }>(
+					"/storage/upload",
+					{
+						method: "POST",
+						auth: true,
+						formData: form,
+						query: { folder: `documentImage/${params.documentId}` },
+					},
+				);
+			const imageUrl = uploaded.url ?? uploaded.publicUrl;
+			if (!imageUrl) return { error: "Upload returned no URL" };
+			await apiFetch("/providers/me/documents", {
+				method: "PUT",
+				auth: true,
+				body: {
+					documents: [
+						{
+							documentId: params.documentId,
+							documentImage: String(imageUrl),
+						},
+					],
+					providerName: params.providerName ?? null,
+					providerEmail: params.providerEmail ?? null,
+				},
+			});
+			if (params.previousImageUrl) {
+				await apiFetch("/storage/delete", {
+					method: "DELETE",
+					auth: true,
+					query: { url: params.previousImageUrl },
+				});
+			}
+			return { error: null };
+		} catch (e) {
+			return {
+				error: e instanceof Error ? e.message : "Document upload failed",
+			};
+		}
+	}
+
 	const supabase = getSupabase();
 	const {
 		data: { user },
@@ -96,10 +142,29 @@ export async function saveFcmToken(params: {
 	mode: "provider" | "service";
 	token: string;
 }): Promise<void> {
+	if (isBackendMode()) {
+		if (params.mode === "provider") {
+			await apiFetch("/providers/me", {
+				method: "PUT",
+				auth: true,
+				body: { fcmToken: params.token },
+			});
+		} else {
+			// No /customers/me/fcm-token route on the backend; PATCH /customers/me accepts fcmToken.
+			await apiFetch("/customers/me", {
+				method: "PATCH",
+				auth: true,
+				body: { fcmToken: params.token },
+			});
+		}
+		return;
+	}
+
 	const supabase = getSupabase();
 	const table = params.mode === "provider" ? "provider" : "customer";
-	await supabase
+	const { error } = await supabase
 		.from(table)
 		.update({ fcm_token: params.token })
 		.eq("id", params.userId);
+	if (error) throw new Error(error.message);
 }

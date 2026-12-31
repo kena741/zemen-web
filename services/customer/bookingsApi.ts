@@ -1,18 +1,26 @@
+import { trackEvent } from "@/lib/analytics";
 import {
 	isRecurringPricingType,
 	stampRecurringPeriod,
 } from "@/lib/recurring";
+import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import {
 	mapBookingRow,
+	parseService,
 	type Booking,
 } from "@/services/bookings/types";
+import {
+	mergeService,
+	needsServiceInfo,
+} from "@/services/bookings/hydrateServices";
+import * as backend from "./bookingsBackend";
 
 async function attachServiceNames(bookings: Booking[]): Promise<Booking[]> {
 	const ids = [
 		...new Set(
 			bookings
-				.filter((b) => b.serviceId && !b.service?.serviceName)
+				.filter((b) => b.serviceId && needsServiceInfo(b.service))
 				.map((b) => b.serviceId!),
 		),
 	];
@@ -20,35 +28,31 @@ async function attachServiceNames(bookings: Booking[]): Promise<Booking[]> {
 
 	const { data } = await getSupabase()
 		.from("service")
-		.select("id, serviceName, price, duration, serviceImage")
+		.select("*")
 		.in("id", ids);
 
 	const map = new Map<string, Booking["service"]>();
 	for (const row of data ?? []) {
 		const r = row as Record<string, unknown>;
 		const id = String(r.id ?? "");
-		map.set(id, {
-			id,
-			serviceName: r.serviceName != null ? String(r.serviceName) : null,
-			price: r.price != null ? String(r.price) : null,
-			duration: r.duration != null ? String(r.duration) : null,
-			serviceImage: Array.isArray(r.serviceImage)
-				? r.serviceImage.map(String)
-				: [],
-		});
+		map.set(id, parseService(r, id));
 	}
 
 	return bookings.map((b) => {
-		if (b.service?.serviceName || !b.serviceId || !map.has(b.serviceId)) {
+		if (!b.serviceId || !map.has(b.serviceId)) {
 			return b;
 		}
-		return { ...b, service: map.get(b.serviceId)! };
+		return {
+			...b,
+			service: mergeService(b.service, b.serviceId, map.get(b.serviceId) ?? null),
+		};
 	});
 }
 
 export async function fetchCustomerBookings(
 	customerId: string,
 ): Promise<{ bookings: Booking[]; error: string | null }> {
+	if (isBackendMode()) return backend.fetchCustomerBookings(customerId);
 	if (!customerId) return { bookings: [], error: "Missing customer id" };
 
 	const { data, error } = await getSupabase()
@@ -71,6 +75,8 @@ export async function fetchCustomerBookings(
 export async function fetchCustomerBookingById(
 	id: string,
 ): Promise<{ booking: Booking | null; error: string | null }> {
+	if (isBackendMode()) return backend.fetchCustomerBookingById(id);
+
 	const { data, error } = await getSupabase()
 		.from("booked_service")
 		.select("*")
@@ -121,9 +127,141 @@ export type CreateBookingInput = {
 	billingIntervalCount?: number | null;
 };
 
+export async function createBookingWithWallet(
+	input: CreateBookingInput,
+): Promise<{
+	ok: boolean;
+	bookingId: string | null;
+	newBalance: number | null;
+	error: string | null;
+}> {
+	if (isBackendMode()) return backend.createBookingWithWallet(input);
+
+	// Supabase: create paid only after debit succeeds — never leave unpaid Booking.
+	const paid = await payBookingWithWalletAfterCreate(input);
+	return paid;
+}
+
+/** Debit first into a temp ref, then create paid booking; refund debit if create fails. */
+async function payBookingWithWalletAfterCreate(
+	input: CreateBookingInput,
+): Promise<{
+	ok: boolean;
+	bookingId: string | null;
+	newBalance: number | null;
+	error: string | null;
+}> {
+	const amount = Number(input.totalAmount ?? 0);
+	if (!(amount > 0)) {
+		const created = await createCustomerBooking({
+			...input,
+			paymentCompleted: true,
+			paymentType: "wallet",
+		});
+		return {
+			ok: Boolean(created.bookingId),
+			bookingId: created.bookingId,
+			newBalance: null,
+			error: created.error,
+		};
+	}
+
+	const supabase = getSupabase();
+	const { data: customer, error: custErr } = await supabase
+		.from("customer")
+		.select("id, wallet_amount")
+		.eq("id", input.customerId)
+		.maybeSingle();
+	if (custErr || !customer) {
+		return {
+			ok: false,
+			bookingId: null,
+			newBalance: null,
+			error: custErr?.message ?? "Customer not found.",
+		};
+	}
+	const balance = Number((customer as { wallet_amount?: unknown }).wallet_amount ?? 0) || 0;
+	if (balance < amount) {
+		return {
+			ok: false,
+			bookingId: null,
+			newBalance: balance,
+			error: "Wallet amount insufficient.",
+		};
+	}
+	const newBalance = Math.round((balance - amount) * 100) / 100;
+	const holdRef = `wallet-hold-${crypto.randomUUID()}`;
+	const { error: txErr } = await supabase.from("wallet_transaction").insert({
+		id: crypto.randomUUID(),
+		amount: String(amount),
+		createdDate: new Date().toISOString(),
+		paymentType: "wallet",
+		transactionId: holdRef,
+		userId: input.customerId,
+		isCredit: false,
+		type: "customer",
+		note: "Booking wallet hold",
+	});
+	if (txErr) {
+		return { ok: false, bookingId: null, newBalance: null, error: txErr.message };
+	}
+	const { error: balErr } = await supabase
+		.from("customer")
+		.update({ wallet_amount: String(newBalance) })
+		.eq("id", input.customerId);
+	if (balErr) {
+		return { ok: false, bookingId: null, newBalance: null, error: balErr.message };
+	}
+
+	const created = await createCustomerBooking({
+		...input,
+		paymentCompleted: true,
+		paymentType: "wallet",
+	});
+	if (!created.bookingId) {
+		await supabase.from("wallet_transaction").insert({
+			id: crypto.randomUUID(),
+			amount: String(amount),
+			createdDate: new Date().toISOString(),
+			paymentType: "wallet",
+			transactionId: holdRef,
+			userId: input.customerId,
+			isCredit: true,
+			type: "customer",
+			note: "Booking wallet hold refund",
+		});
+		await supabase
+			.from("customer")
+			.update({ wallet_amount: String(balance) })
+			.eq("id", input.customerId);
+		return {
+			ok: false,
+			bookingId: null,
+			newBalance: balance,
+			error: created.error ?? "Failed to create booking",
+		};
+	}
+	await supabase
+		.from("wallet_transaction")
+		.update({
+			transactionId: created.bookingId,
+			note: "Service fee paid via wallet",
+		})
+		.eq("transactionId", holdRef)
+		.eq("isCredit", false);
+	return {
+		ok: true,
+		bookingId: created.bookingId,
+		newBalance,
+		error: null,
+	};
+}
+
 export async function createCustomerBooking(
 	input: CreateBookingInput,
 ): Promise<{ bookingId: string | null; error: string | null }> {
+	if (isBackendMode()) return backend.createCustomerBooking(input);
+
 	const id = crypto.randomUUID();
 	const otp = String(Math.floor(100000 + Math.random() * 900000));
 	const lineGross = input.price * input.quantity;
@@ -191,6 +329,7 @@ export async function createCustomerBooking(
 		console.error("createCustomerBooking", error);
 		return { bookingId: null, error: error.message };
 	}
+	trackEvent("booking_created", { value: totalAmount, currency: "ETB" });
 	return { bookingId: id, error: null };
 }
 
@@ -212,12 +351,34 @@ export async function payBookingWithWallet(params: {
 		return { ok: false, newBalance: null, error: "Invalid amount." };
 	}
 
+	if (isBackendMode()) {
+		return backend.payBookingWithWallet({
+			bookingId: params.bookingId,
+			amount,
+			extraPayment: params.extraPayment,
+			remainingBalance: params.remainingBalance,
+			fullObligation: params.fullObligation,
+		});
+	}
+
 	const supabase = getSupabase();
-	const { data: customer, error: custErr } = await supabase
+	let customerId = params.customerId;
+	let { data: customer, error: custErr } = await supabase
 		.from("customer")
 		.select("id, wallet_amount")
-		.eq("id", params.customerId)
+		.eq("id", customerId)
 		.maybeSingle();
+
+	if (!customer) {
+		const byUser = await supabase
+			.from("customer")
+			.select("id, wallet_amount")
+			.eq("user_id", customerId)
+			.maybeSingle();
+		customer = byUser.data;
+		custErr = byUser.error;
+		if (customer) customerId = String((customer as { id: string }).id);
+	}
 
 	if (custErr || !customer) {
 		return {
@@ -247,7 +408,7 @@ export async function payBookingWithWallet(params: {
 		transactionId: params.bookingId,
 		note: "Service fee debited",
 		type: "customer",
-		userId: params.customerId,
+		userId: customerId,
 		isCredit: false,
 	});
 
@@ -261,7 +422,7 @@ export async function payBookingWithWallet(params: {
 		.update({
 			wallet_amount: String(newBalance),
 		})
-		.eq("id", params.customerId);
+		.eq("id", customerId);
 
 	if (walletErr) {
 		console.error("payBookingWithWallet wallet", walletErr);
@@ -324,6 +485,27 @@ export async function acceptJobBid(params: {
 	providerId: string;
 	bidPrice: string;
 }): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			await (
+				await import("@/lib/backend/client")
+			).apiFetch(`/customers/me/jobs/${params.jobId}/accept-bid`, {
+				method: "POST",
+				auth: true,
+				body: {
+					providerId: params.providerId,
+					bidPrice: params.bidPrice,
+				},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Failed to accept bid",
+			};
+		}
+	}
+
 	const { error } = await getSupabase()
 		.from("job_request")
 		.update({
@@ -349,6 +531,8 @@ export async function cancelCustomerBooking(
 	refunded: number;
 	error: string | null;
 }> {
+	if (isBackendMode()) return backend.cancelCustomerBooking(bookingId, reason);
+
 	const { data, error: sessionError } = await getSupabase().auth.getSession();
 	if (sessionError) {
 		return {
@@ -402,6 +586,8 @@ export async function cancelCustomerBooking(
 export async function completeCustomerBooking(
 	bookingId: string,
 ): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) return backend.completeCustomerBooking(bookingId);
+
 	const { data } = await getSupabase().auth.getSession();
 	const token = data.session?.access_token;
 	if (!token) return { ok: false, error: "You must be signed in." };
@@ -424,6 +610,8 @@ export async function completeCustomerBooking(
 export async function fetchCustomerJobRequests(
 	customerId: string,
 ): Promise<{ jobs: Record<string, unknown>[]; error: string | null }> {
+	if (isBackendMode()) return backend.fetchCustomerJobRequests(customerId);
+
 	const supabase = getSupabase();
 
 	const primary = await supabase
@@ -449,6 +637,21 @@ export async function fetchCustomerJobRequests(
 	return { jobs: (retry.data ?? []) as Record<string, unknown>[], error: null };
 }
 
+export async function fetchCustomerJobRequestById(
+	id: string,
+): Promise<{ job: Record<string, unknown> | null; error: string | null }> {
+	if (isBackendMode()) return backend.fetchCustomerJobRequestById(id);
+
+	const { data, error } = await getSupabase()
+		.from("job_request")
+		.select("*")
+		.eq("id", id)
+		.maybeSingle();
+	if (error) return { job: null, error: error.message };
+	if (!data) return { job: null, error: "Job not found" };
+	return { job: data as Record<string, unknown>, error: null };
+}
+
 export async function createJobRequest(params: {
 	customerId: string;
 	title: string;
@@ -456,6 +659,33 @@ export async function createJobRequest(params: {
 	price?: string;
 	serviceModelList?: Array<Record<string, unknown>>;
 }): Promise<{ id: string | null; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const row = await (
+				await import("@/lib/backend/client")
+			).apiFetch<Record<string, unknown>>("/customers/me/jobs", {
+				method: "POST",
+				auth: true,
+				body: {
+					title: params.title.trim(),
+					description: params.description.trim(),
+					price: params.price?.trim() || null,
+					serviceModelList: params.serviceModelList ?? [],
+					status: "accepted",
+				},
+			});
+			return {
+				id: row.id != null ? String(row.id) : null,
+				error: null,
+			};
+		} catch (e) {
+			return {
+				id: null,
+				error: e instanceof Error ? e.message : "Failed to create job",
+			};
+		}
+	}
+
 	const id = crypto.randomUUID();
 	const payload: Record<string, unknown> = {
 		id,
@@ -485,9 +715,49 @@ export async function createJobRequest(params: {
 export async function deleteJobRequest(
 	id: string,
 ): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) return backend.deleteJobRequest(id);
+
 	const { error } = await getSupabase().from("job_request").delete().eq("id", id);
 	if (error) {
 		console.error("deleteJobRequest", error);
+		return { ok: false, error: error.message };
+	}
+
+	return { ok: true, error: null };
+}
+
+export async function updateJobRequest(
+	id: string,
+	patch: { title: string; description: string; price: string | null },
+): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) return backend.updateJobRequest(id, patch);
+
+	const { error } = await getSupabase()
+		.from("job_request")
+		.update({
+			title: patch.title,
+			description: patch.description,
+			price: patch.price,
+		})
+		.eq("id", id);
+	if (error) {
+		console.error("updateJobRequest", error);
+		return { ok: false, error: error.message };
+	}
+	return { ok: true, error: null };
+}
+
+export async function closeJobRequest(
+	id: string,
+): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) return backend.closeJobRequest(id);
+
+	const { error } = await getSupabase()
+		.from("job_request")
+		.update({ status: "rejected", accepted: false })
+		.eq("id", id);
+	if (error) {
+		console.error("closeJobRequest", error);
 		return { ok: false, error: error.message };
 	}
 	return { ok: true, error: null };

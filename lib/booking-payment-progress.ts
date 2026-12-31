@@ -84,7 +84,6 @@ export function customerPaidAmount(input: BookingPaymentAmounts): number {
 
 export function remainingServiceBalance(input: BookingPaymentAmounts): number {
 	if (isRecurringBooking(input)) return 0;
-	if (input.paymentCompleted !== true) return 0;
 	const status = String(input.status ?? "")
 		.trim()
 		.toLowerCase();
@@ -93,7 +92,11 @@ export function remainingServiceBalance(input: BookingPaymentAmounts): number {
 	const paid = customerPaidAmount(input);
 	if (full <= 0) return 0;
 	const remaining = full - paid;
-	return remaining < 0.01 ? 0 : remaining;
+	if (remaining < 0.01) return 0;
+	// Match complete API: leftover prepaid is due even if paymentCompleted flag is wrong.
+	// Truly unpaid (no money recorded) is Initial Payment, not remaining.
+	if (input.paymentCompleted !== true && paid < 0.01) return 0;
+	return remaining;
 }
 
 export function isAwaitingInitialPayment(input: BookingPaymentAmounts): boolean {
@@ -105,13 +108,14 @@ export function isAwaitingInitialPayment(input: BookingPaymentAmounts): boolean 
 	return true;
 }
 
-/** 0 when unpaid flag; else totalAmount ÷ obligation. */
+/** 0 when no money recorded; else totalAmount ÷ obligation. */
 export function paidPercentage(input: BookingPaymentAmounts): number {
-	if (input.paymentCompleted !== true) return 0;
+	const paidRaw = customerPaidAmount(input);
+	if (input.paymentCompleted !== true && paidRaw < 0.01) return 0;
 	const full = customerObligationAmount(input);
 	if (full <= 0) return 100;
 	if (!isRecurringBooking(input) && remainingServiceBalance(input) <= 0) return 100;
-	const paid = Math.min(Math.max(customerPaidAmount(input), 0), full);
+	const paid = Math.min(Math.max(paidRaw, 0), full);
 	return Math.min(100, Math.max(0, Math.round((paid / full) * 100)));
 }
 
@@ -121,8 +125,11 @@ export function resolveBookingPaymentSettlement(
 	const status = String(input.payment_status ?? "")
 		.trim()
 		.toLowerCase();
+	const paid = customerPaidAmount(input);
 	const flagged =
-		input.paymentCompleted === true || status === "payment_completed";
+		input.paymentCompleted === true ||
+		status === "payment_completed" ||
+		paid >= 0.01;
 	if (!flagged) return "unpaid";
 	if (remainingServiceBalance(input) > 0) return "partial";
 	return "paid";

@@ -1,3 +1,5 @@
+import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
+import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
 import {
 	mapServiceRow,
@@ -23,7 +25,9 @@ export type ProviderJobRequest = {
 	customerImage: string | null;
 	address: string | null;
 	providerId: string | null;
+	bidPrice: string | null;
 	accepted: boolean;
+	isPaid: boolean;
 	status: string | null;
 	bidList: JobBid[];
 	createdAt: string | null;
@@ -44,6 +48,14 @@ function asString(value: unknown): string | null {
 	return s.length ? s : null;
 }
 
+function asBool(value: unknown): boolean {
+	return (
+		value === true ||
+		value === 1 ||
+		(typeof value === "string" && value.trim().toLowerCase() === "true")
+	);
+}
+
 function mapBid(raw: unknown): JobBid | null {
 	if (!raw || typeof raw !== "object") return null;
 	const m = raw as Record<string, unknown>;
@@ -59,7 +71,7 @@ function mapBid(raw: unknown): JobBid | null {
 				m.profileImage ??
 				m.profile_image,
 		),
-		note: asString(m.note ?? m.description),
+		note: asString(m.note ?? m.message ?? m.description),
 		createdAt: asString(m.createdAt ?? m.created_at ?? m.date),
 	};
 }
@@ -136,8 +148,12 @@ export function jobDisplayFromRow(row: Record<string, unknown>): {
 	title: string | null;
 	description: string | null;
 	price: string | null;
+	status: string | null;
 	createdAt: string | null;
 	accepted: boolean;
+	providerId: string | null;
+	bidPrice: string | null;
+	isPaid: boolean;
 	imageUrl: string | null;
 	imageUrls: string[];
 	categoryName: string | null;
@@ -149,8 +165,12 @@ export function jobDisplayFromRow(row: Record<string, unknown>): {
 		title: mapped.title,
 		description: mapped.description,
 		price: mapped.price,
+		status: mapped.status,
 		createdAt: mapped.createdAt,
 		accepted: mapped.accepted,
+		providerId: mapped.providerId,
+		bidPrice: mapped.bidPrice,
+		isPaid: mapped.isPaid,
 		imageUrl: mapped.imageUrl,
 		imageUrls: mapped.imageUrls,
 		categoryName: mapped.categoryName,
@@ -271,7 +291,7 @@ function subCategoryIdsFromServiceModelList(raw: unknown): string[] {
 }
 
 /**
- * Match job to provider on subcategory first.
+ * Match job to provider on subcategory of their listed services.
  * Parent category alone is too broad (Cleaning ≠ Catering under Domestic).
  */
 export function jobMatchesProviderCategories(
@@ -279,15 +299,9 @@ export function jobMatchesProviderCategories(
 	provider: { categoryIds: Set<string>; subCategoryIds: Set<string> },
 ): boolean {
 	if (provider.subCategoryIds.size > 0) {
-		if (job.subCategoryIds.some((id) => provider.subCategoryIds.has(id))) {
-			return true;
-		}
-		// Job missing subcategory ids — allow parent category only as last resort.
-		if (job.subCategoryIds.length === 0) {
-			return job.categoryIds.some((id) => provider.categoryIds.has(id));
-		}
-		return false;
+		return job.subCategoryIds.some((id) => provider.subCategoryIds.has(id));
 	}
+	// Provider has no subcategory on listings yet — fall back to parent category.
 	return job.categoryIds.some((id) => provider.categoryIds.has(id));
 }
 
@@ -307,21 +321,46 @@ export function mapJobRequestRow(
 		description: asString(row.description),
 		price: asString(row.price),
 		customerId: asString(row.customerId ?? row.customer_id),
-		customerName: null,
+		customerName: asString(
+			row.customerDisplayName ?? row.customer_name ?? row.customerName,
+		),
 		customerImage: null,
 		address: meta.address,
 		providerId: asString(row.providerId ?? row.provider_id),
-		accepted: row.accepted === true,
+		bidPrice: asString(row.bidPrice ?? row.bid_price),
+		accepted: asBool(row.accepted),
+		isPaid: asBool(
+			row.isPaid ??
+				row.is_paid ??
+				row.paymentCompleted ??
+				row.payment_completed,
+		),
 		status: asString(row.status),
 		bidList,
 		createdAt: asString(row.createdAt ?? row.created_at),
-		categoryIds: categoryIdsFromServiceModelList(serviceModelList),
-		subCategoryIds: subCategoryIdsFromServiceModelList(serviceModelList),
+		categoryIds: (() => {
+			const fromList = categoryIdsFromServiceModelList(serviceModelList);
+			if (fromList.length) return fromList;
+			const top = asString(row.categoryId ?? row.category_id);
+			return top ? [top] : [];
+		})(),
+		subCategoryIds: (() => {
+			const fromList = subCategoryIdsFromServiceModelList(serviceModelList);
+			if (fromList.length) return fromList;
+			const top = asString(row.subCategoryId ?? row.sub_category_id);
+			return top ? [top] : [];
+		})(),
 		imageUrl: meta.imageUrl,
 		imageUrls: meta.imageUrls,
 		categoryName: meta.categoryName,
 		serviceName: meta.serviceName ?? asString(row.title),
 	};
+}
+
+export function isAdminApprovedJobRequest(
+	job: Pick<ProviderJobRequest, "status">,
+): boolean {
+	return job.status?.trim().toLowerCase() === "accepted";
 }
 
 export async function hydrateJobCustomers(
@@ -388,6 +427,26 @@ export async function fetchProviderVerifiedSubCategoryIds(
 	return raw.map((id) => String(id).trim()).filter(Boolean);
 }
 
+function scopeFromServiceRows(
+	rows: Record<string, unknown>[],
+): { categoryIds: string[]; subCategoryIds: string[] } {
+	const categoryIds = new Set<string>();
+	const subCategoryIds = new Set<string>();
+	for (const row of rows) {
+		const archived = row.isArchived === true || row.isArchived === "true";
+		const inactive = row.status === false || row.status === "false";
+		if (archived || inactive) continue;
+		const cat = asString(row.categoryId ?? row.category_id);
+		const sub = asString(row.subCategoryId ?? row.sub_category_id);
+		if (cat) categoryIds.add(cat);
+		if (sub) subCategoryIds.add(sub);
+	}
+	return {
+		categoryIds: [...categoryIds],
+		subCategoryIds: [...subCategoryIds],
+	};
+}
+
 /**
  * Categories + subcategories from the provider's own service listings.
  * This is the source of truth for "jobs in my category" — not verified_* alone.
@@ -396,6 +455,19 @@ export async function fetchProviderServiceCategoryScope(
 	providerId: string,
 ): Promise<{ categoryIds: string[]; subCategoryIds: string[] }> {
 	if (!providerId) return { categoryIds: [], subCategoryIds: [] };
+
+	if (isBackendMode()) {
+		try {
+			const rows = await apiFetch<Record<string, unknown>[]>(
+				"/providers/me/services",
+				{ auth: true, query: { includeArchived: false } },
+			);
+			return scopeFromServiceRows(rows ?? []);
+		} catch {
+			return { categoryIds: [], subCategoryIds: [] };
+		}
+	}
+
 	// Same lookup path as fetchProviderServices (provider_id, then providerId).
 	let { data, error } = await getSupabase()
 		.from("service")
@@ -410,23 +482,7 @@ export async function fetchProviderServiceCategoryScope(
 			.limit(200));
 	}
 	if (error || !data) return { categoryIds: [], subCategoryIds: [] };
-
-	const categoryIds = new Set<string>();
-	const subCategoryIds = new Set<string>();
-	for (const row of data) {
-		const r = row as Record<string, unknown>;
-		const archived = r.isArchived === true || r.isArchived === "true";
-		const inactive = r.status === false || r.status === "false";
-		if (archived || inactive) continue;
-		const cat = asString(r.categoryId);
-		const sub = asString(r.subCategoryId);
-		if (cat) categoryIds.add(cat);
-		if (sub) subCategoryIds.add(sub);
-	}
-	return {
-		categoryIds: [...categoryIds],
-		subCategoryIds: [...subCategoryIds],
-	};
+	return scopeFromServiceRows(data as Record<string, unknown>[]);
 }
 
 /** @deprecated use fetchProviderServiceCategoryScope */
@@ -441,16 +497,12 @@ async function providerMatchingScope(providerId: string): Promise<{
 	categoryIds: Set<string>;
 	subCategoryIds: Set<string>;
 }> {
+	// Only services the provider listed — not verified_* alone.
 	const scope = await fetchProviderServiceCategoryScope(providerId);
-	const categoryIds = new Set(scope.categoryIds);
-	const subCategoryIds = new Set(scope.subCategoryIds);
-	// If they have no active services yet, fall back to verified subcategories.
-	if (categoryIds.size === 0 && subCategoryIds.size === 0) {
-		for (const id of await fetchProviderVerifiedSubCategoryIds(providerId)) {
-			subCategoryIds.add(id);
-		}
-	}
-	return { categoryIds, subCategoryIds };
+	return {
+		categoryIds: new Set(scope.categoryIds),
+		subCategoryIds: new Set(scope.subCategoryIds),
+	};
 }
 
 /** Open marketplace jobs (not yet assigned to a provider). */
@@ -461,10 +513,39 @@ export async function fetchOpenJobRequests(params?: {
 	jobs: ProviderJobRequest[];
 	error: string | null;
 }> {
+	if (isBackendMode()) {
+		try {
+			const rows = await apiFetchAllPages<Record<string, unknown>>(
+					"/providers/me/jobs/open",
+				{},
+				{ auth: true },
+			);
+			let jobs = rows
+				.map((row) => mapJobRequestRow(row))
+				.filter(isAdminApprovedJobRequest);
+			if (params?.providerId) {
+				const scope = await providerMatchingScope(params.providerId);
+				if (scope.categoryIds.size === 0 && scope.subCategoryIds.size === 0) {
+					jobs = [];
+				} else {
+					jobs = jobs.filter((job) =>
+						jobMatchesProviderCategories(job, scope),
+					);
+				}
+			}
+			return { jobs, error: null };
+		} catch (e) {
+			return {
+				jobs: [],
+				error: e instanceof Error ? e.message : "Failed to load jobs",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("job_request")
 		.select("*")
-		.or("status.eq.accepted,status.is.null")
+		.eq("status", "accepted")
 		.order("createdAt", { ascending: false })
 		.limit(100);
 
@@ -476,6 +557,7 @@ export async function fetchOpenJobRequests(params?: {
 	let jobs = (data ?? [])
 		.map((row) => mapJobRequestRow(row as Record<string, unknown>))
 		.filter((job) => {
+			if (!isAdminApprovedJobRequest(job)) return false;
 			const pid = job.providerId?.trim() ?? "";
 			const hasProvider = Boolean(pid) && pid.toLowerCase() !== "null";
 			if (hasProvider) return false;
@@ -500,6 +582,24 @@ export async function fetchJobRequestById(
 	id: string,
 ): Promise<{ job: ProviderJobRequest | null; error: string | null }> {
 	if (!id) return { job: null, error: "Missing id" };
+
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<Record<string, unknown>>(`/jobs/${id}`, {
+				auth: true,
+			});
+			const job = mapJobRequestRow(row);
+			return isAdminApprovedJobRequest(job)
+				? { job, error: null }
+				: { job: null, error: "This job request is not approved yet." };
+		} catch (e) {
+			return {
+				job: null,
+				error: e instanceof Error ? e.message : "Job not found",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("job_request")
 		.select("*")
@@ -511,8 +611,12 @@ export async function fetchJobRequestById(
 		return { job: null, error: error.message };
 	}
 	if (!data) return { job: null, error: "Job not found" };
+	const mapped = mapJobRequestRow(data as Record<string, unknown>);
+	if (!isAdminApprovedJobRequest(mapped)) {
+		return { job: null, error: "This job request is not approved yet." };
+	}
 	const [job] = await hydrateJobCustomers([
-		mapJobRequestRow(data as Record<string, unknown>),
+		mapped,
 	]);
 	return { job, error: null };
 }
@@ -565,29 +669,45 @@ export async function fetchJobServiceForBooking(
 			error: "Missing job id",
 		};
 	}
-	const { data, error } = await getSupabase()
-		.from("job_request")
-		.select("*")
-		.eq("id", jobId)
-		.maybeSingle();
-	if (error) {
-		console.error("fetchJobServiceForBooking", error);
-		return {
-			service: null,
-			job: null,
-			serviceDetails: [],
-			error: error.message,
-		};
+	let row: Record<string, unknown> | null = null;
+	if (isBackendMode()) {
+		try {
+			row = await apiFetch<Record<string, unknown>>(`/jobs/${jobId}`, {
+				auth: true,
+			});
+		} catch (e) {
+			return {
+				service: null,
+				job: null,
+				serviceDetails: [],
+				error: e instanceof Error ? e.message : "Job not found",
+			};
+		}
+	} else {
+		const { data, error } = await getSupabase()
+			.from("job_request")
+			.select("*")
+			.eq("id", jobId)
+			.maybeSingle();
+		if (error) {
+			console.error("fetchJobServiceForBooking", error);
+			return {
+				service: null,
+				job: null,
+				serviceDetails: [],
+				error: error.message,
+			};
+		}
+		if (!data) {
+			return {
+				service: null,
+				job: null,
+				serviceDetails: [],
+				error: "Job not found",
+			};
+		}
+		row = data as Record<string, unknown>;
 	}
-	if (!data) {
-		return {
-			service: null,
-			job: null,
-			serviceDetails: [],
-			error: "Job not found",
-		};
-	}
-	const row = data as Record<string, unknown>;
 	const list = serviceModelListOf(row);
 	const serviceDetails = Array.isArray(list)
 		? list.filter(
@@ -617,6 +737,21 @@ export async function markJobRequestPaid(
 ): Promise<{ ok: boolean; error: string | null }> {
 	const id = jobId.trim();
 	if (!id) return { ok: false, error: "Missing job id" };
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/customers/me/jobs/${id}/pay`, {
+				method: "POST",
+				auth: true,
+				body: {},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Failed to mark paid",
+			};
+		}
+	}
 	const { error } = await getSupabase()
 		.from("job_request")
 		.update({ is_paid: true })
@@ -634,6 +769,25 @@ export async function fetchMyBidJobs(
 ): Promise<{ jobs: ProviderJobRequest[]; error: string | null }> {
 	if (!providerId) return { jobs: [], error: "Missing provider id" };
 
+	if (isBackendMode()) {
+		try {
+			const rows = await apiFetchAllPages<Record<string, unknown>>(
+					"/providers/me/jobs/bids",
+				{},
+				{ auth: true },
+			);
+			const jobs = rows
+				.map((row) => mapJobRequestRow(row))
+				.filter(isAdminApprovedJobRequest);
+			return { jobs, error: null };
+		} catch (e) {
+			return {
+				jobs: [],
+				error: e instanceof Error ? e.message : "Failed to load bids",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("job_request")
 		.select("*")
@@ -649,8 +803,10 @@ export async function fetchMyBidJobs(
 	const jobs = await hydrateJobCustomers(
 		(data ?? [])
 			.map((row) => mapJobRequestRow(row as Record<string, unknown>))
-			.filter((job) =>
-				job.bidList.some((b) => b.providerId === providerId),
+			.filter(
+				(job) =>
+					isAdminApprovedJobRequest(job) &&
+					job.bidList.some((b) => b.providerId === providerId),
 			),
 	);
 
@@ -661,11 +817,32 @@ export async function placeJobBid(params: {
 	jobId: string;
 	providerId: string;
 	price: string;
+	note?: string;
 }): Promise<{ ok: boolean; error: string | null }> {
 	const price = params.price.trim();
 	const amount = Number(price);
 	if (!price || Number.isNaN(amount) || amount < 1) {
 		return { ok: false, error: "Enter a valid bid amount (min 1 ETB)." };
+	}
+
+	if (isBackendMode()) {
+		try {
+			const note = params.note?.trim();
+			await apiFetch(`/providers/me/jobs/${params.jobId}/bid`, {
+				method: "POST",
+				auth: true,
+				body: {
+					bidPrice: price,
+					...(note ? { note, message: note } : {}),
+				},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Bid failed",
+			};
+		}
 	}
 
 	const current = await fetchJobRequestById(params.jobId);
@@ -684,6 +861,7 @@ export async function placeJobBid(params: {
 		{
 			price,
 			providerId: params.providerId,
+			note: params.note?.trim() || null,
 			createdAt: new Date().toISOString(),
 		},
 	];

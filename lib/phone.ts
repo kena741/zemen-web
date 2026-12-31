@@ -20,6 +20,12 @@ export function normalizeLocalEthiopianPhone(raw: string): string {
 	return digits;
 }
 
+export function ethiopianPhoneVariants(raw: string): string[] {
+	const local = normalizeLocalEthiopianPhone(raw);
+	if (local.length !== 9) return [];
+	return [local, `0${local}`, `251${local}`, `+251${local}`];
+}
+
 export function validateLoginPhoneNumber(value: string): string | null {
 	const raw = value.trim();
 	if (!raw) return "Phone number is Required";

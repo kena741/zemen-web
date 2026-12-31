@@ -1,5 +1,6 @@
 import { BRAND_NAME } from "@/lib/brand";
-import { OFFICE, SHORT_CODE } from "@/lib/marketing";
+import { blogLanguage } from "@/lib/blog-taxonomy";
+import { OFFICE, WHATSAPP_PHONE } from "@/lib/marketing";
 import { getMetadataBaseUrl, SEO_DESCRIPTION, SEO_GEO } from "@/lib/seo";
 
 const AREA_SERVED = [
@@ -7,11 +8,16 @@ const AREA_SERVED = [
 	{ "@type": "Country", name: "Ethiopia" },
 ];
 
+/** JSON for a <script> tag: `<` is escaped so content such as a blog title cannot close the tag. */
+export function serializeJsonLd(data: unknown): string {
+	return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
 export function JsonLd({ data }: { data: Record<string, unknown> | Record<string, unknown>[] }) {
 	return (
 		<script
 			type="application/ld+json"
-			dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+			dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
 		/>
 	);
 }
@@ -74,6 +80,30 @@ export function faqJsonLd(
 	};
 }
 
+/** A free browser tool (calculator or checklist). */
+export function webApplicationJsonLd(input: {
+	name: string;
+	description: string;
+	path: string;
+	language: string;
+}): Record<string, unknown> {
+	const base = getMetadataBaseUrl().origin;
+	return {
+		"@context": "https://schema.org",
+		"@type": "WebApplication",
+		name: input.name,
+		description: input.description,
+		url: `${base}${input.path}`,
+		applicationCategory: "UtilitiesApplication",
+		operatingSystem: "Any",
+		browserRequirements: "Requires JavaScript",
+		inLanguage: input.language,
+		isAccessibleForFree: true,
+		offers: { "@type": "Offer", price: 0, priceCurrency: "ETB" },
+		publisher: { "@id": `${base}/#organization` },
+	};
+}
+
 export function localBusinessJsonLd(): Record<string, unknown> {
 	const base = getMetadataBaseUrl().origin;
 	return {
@@ -85,7 +115,15 @@ export function localBusinessJsonLd(): Record<string, unknown> {
 		url: base,
 		image: `${base}/og-image.jpg`,
 		logo: `${base}/app-icon.png`,
-		telephone: SHORT_CODE,
+		// Same number as the Google Business Profile; 8323 is listed on the Organization.
+		telephone: `+${WHATSAPP_PHONE}`,
+		// Matches the "Open 24 hours" shown on the Google Business Profile.
+		openingHoursSpecification: {
+			"@type": "OpeningHoursSpecification",
+			dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+			opens: "00:00",
+			closes: "23:59",
+		},
 		parentOrganization: { "@id": `${base}/#organization` },
 		areaServed: AREA_SERVED,
 		hasMap: OFFICE.mapsUrl,
@@ -126,7 +164,7 @@ export function blogPostingJsonLd(post: {
 		mainEntityOfPage: url,
 		datePublished: post.publishedAt ?? undefined,
 		dateModified: post.updatedAt,
-		inLanguage: "en",
+		inLanguage: blogLanguage(post),
 		author: post.authorName
 			? { "@type": "Person", name: post.authorName }
 			: { "@id": `${base}/#organization` },
@@ -136,6 +174,7 @@ export function blogPostingJsonLd(post: {
 }
 
 export function videoJsonLd(video: {
+	slug: string;
 	title: string;
 	description: string;
 	src: string;
@@ -149,6 +188,7 @@ export function videoJsonLd(video: {
 		"@type": "VideoObject",
 		name: video.title,
 		description: video.description,
+		url: `${base}/videos/${video.slug}`,
 		thumbnailUrl: `${base}${video.poster}`,
 		contentUrl: `${base}${video.src}`,
 		uploadDate: video.uploadDate,

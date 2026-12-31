@@ -1,0 +1,118 @@
+From a04ee618d419b075f2ccdf52544e2a7a48e93fa1 Mon Sep 17 00:00:00 2001
+From: fi-taa <fi27ta@gmail.com>
+Date: Mon, 14 Dec 2026 12:10:52 +0300
+Subject: [PATCH 30/35] fix(telebirr): prevent incorrect H5 fallback for InApp
+ mini-app checkout
+
+- Avoid opening `trade_type=InApp` checkout URLs in the H5 paygate, which causes Telebirr error messages.
+- Redirect to `/pay/done` for transaction verification when startPay fails or misses callbacks.
+- Clear `checkoutUrl` for miniapp mode to prevent accidental fallback.
+---
+ lib/telebirr-client-pay.ts | 53 +++++++++++++++++++++-----------------
+ lib/telebirr.ts            |  3 ++-
+ 2 files changed, 32 insertions(+), 24 deletions(-)
+
+diff --git a/lib/telebirr-client-pay.ts b/lib/telebirr-client-pay.ts
+index 76ddd93..d860bb7 100644
+--- a/lib/telebirr-client-pay.ts
++++ b/lib/telebirr-client-pay.ts
+@@ -40,10 +40,23 @@ function openCheckoutUrl(url: string): void {
+ 	a.remove();
+ }
+ 
++function donePathFor(
++	options: { donePath?: string } | undefined,
++	txRef: string,
++): string {
++	if (options?.donePath) return options.donePath;
++	return `/pay/done?purpose=wallet${txRef ? `&tx_ref=${encodeURIComponent(txRef)}` : ""}`;
++}
++
+ /**
+  * After `/api/pay/telebirr` succeeds:
+  * - SuperApp (`window.consumerapp`) → `js_fun_start_pay`
+- * - Browser / fallback → H5 paygate via `<a>` click
++ * - Browser → H5 paygate via location / `<a>` click
++ *
++ * Never open a miniapp (`trade_type=InApp`) checkout URL on the H5 paygate —
++ * Telebirr shows "The trade type is not filled in, or it is incorrect."
++ * If startPay fails/times out after money may already have cleared, go to
++ * /pay/done so queryOrder can still fulfill.
+  */
+ export async function launchTelebirrPayment(
+ 	data: TelebirrPayApiResponse,
+@@ -56,15 +69,15 @@ export async function launchTelebirrPayment(
+ 		data.mode === "miniapp" || (data.mode == null && isTelebirrMiniApp());
+ 
+ 	if (useMiniApp) {
+-		// Never fall back to checkout URL query — it URL-encodes `sign` and adds
+-		// trade_type/version, which SuperApp rejects as "parameter incorrectly filled".
+ 		if (!rawRequest) {
+-			if (checkoutUrl) {
++			// InApp preOrder cannot be opened on H5 paygate. Verify if we have a ref.
++			if (txRef) {
+ 				console.warn(
+-					"[telebirr] miniapp missing raw_request; falling back to H5 paygate",
++					"[telebirr] miniapp missing raw_request; verifying via /pay/done",
++					{ txRef },
+ 				);
+-				openCheckoutUrl(checkoutUrl);
+-				return { ok: true, mode: "h5" };
++				window.location.href = donePathFor(options, txRef);
++				return { ok: true, mode: "miniapp" };
+ 			}
+ 			return { ok: false, error: "Missing Telebirr rawRequest for mini app" };
+ 		}
+@@ -80,25 +93,19 @@ export async function launchTelebirrPayment(
+ 		if (result.canceled) {
+ 			return { ok: false, canceled: true, error: result.message || "Canceled" };
+ 		}
++
++		const done = donePathFor(options, txRef);
+ 		if (!result.ok) {
+-			// SuperApp often returns this when startPay payload is rejected; H5
+-			// paygate URL for the same prepay is a workable escape hatch.
+-			if (checkoutUrl) {
+-				console.warn("[telebirr] startPay failed; falling back to H5", {
+-					message: result.message,
+-				});
+-				openCheckoutUrl(checkoutUrl);
+-				return { ok: true, mode: "h5" };
+-			}
+-			return {
+-				ok: false,
+-				error: result.message || "Mini-app payment failed",
+-			};
++			// Callback miss / timeout often happens AFTER Telebirr already charged.
++			// Old H5 fallback used the InApp checkout URL → "trade type … incorrect".
++			console.warn("[telebirr] startPay inconclusive; verifying via /pay/done", {
++				message: result.message,
++				txRef: txRef || null,
++			});
++			window.location.href = done;
++			return { ok: true, mode: "miniapp" };
+ 		}
+ 
+-		const done =
+-			options?.donePath ||
+-			`/pay/done?purpose=wallet${txRef ? `&tx_ref=${encodeURIComponent(txRef)}` : ""}`;
+ 		window.location.href = done;
+ 		return { ok: true, mode: "miniapp" };
+ 	}
+diff --git a/lib/telebirr.ts b/lib/telebirr.ts
+index 9777fa3..035d95c 100644
+--- a/lib/telebirr.ts
++++ b/lib/telebirr.ts
+@@ -506,7 +506,8 @@ export async function createTelebirrCheckout(params: {
+ 
+ 	const payload = buildCheckoutPayload(params.config, prepayId, tradeType);
+ 	return {
+-		checkoutUrl: payload.checkoutUrl,
++		// ponytail: InApp paygate URLs show "trade type … incorrect" in H5; SuperApp uses rawRequest only.
++		checkoutUrl: mode === "h5" ? payload.checkoutUrl : "",
+ 		rawRequest: payload.rawRequest,
+ 		merchOrderId,
+ 		prepayId,
+-- 
+2.51.0
+

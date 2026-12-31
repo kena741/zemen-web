@@ -1,0 +1,603 @@
+From 21dda041752dfcae303aa58f235ed0103fa87ea3 Mon Sep 17 00:00:00 2001
+From: Admas Terefe Girma <admasterefe00@gmail.com>
+Date: Tue, 8 Dec 2026 21:38:47 +0300
+Subject: [PATCH 22/35] feat(validation): implement Zod schemas for login and
+ signup validation
+
+---
+ app/login/page.tsx                 |  21 ++-
+ app/signup/page.tsx                | 258 +++++++++++++++++++++--------
+ components/ui/input.tsx            |   7 +-
+ lib/auth-validation.ts             |  61 +++++++
+ package.json                       |   3 +-
+ tests/unit/auth-validation.test.ts |  61 +++++++
+ 6 files changed, 332 insertions(+), 79 deletions(-)
+ create mode 100644 lib/auth-validation.ts
+ create mode 100644 tests/unit/auth-validation.test.ts
+
+diff --git a/app/login/page.tsx b/app/login/page.tsx
+index caad62d..27fb652 100644
+--- a/app/login/page.tsx
++++ b/app/login/page.tsx
+@@ -18,9 +18,9 @@ import {
+ 	InputGroupInput,
+ } from "@/components/ui/input-group";
+ import { BRAND_NAME, homePathForMode, type AppMode } from "@/lib/brand";
++import { createLoginSchema } from "@/lib/auth-validation";
+ import { clearGuestBrowse, enableGuestBrowse } from "@/lib/guest";
+ import { useLocale } from "@/lib/i18n";
+-import { validateEmailOrPhone } from "@/lib/phone";
+ import { cn } from "@/lib/utils";
+ import { useAuth } from "@/store/useAuth";
+ 
+@@ -83,17 +83,20 @@ function LoginForm() {
+ 		e.preventDefault();
+ 		setError("");
+ 
+-		const identifierError = validateEmailOrPhone(emailOrPhone);
+-		if (identifierError) {
+-			setError(identifierError);
+-			return;
+-		}
+-		if (password.length < 6) {
+-			setError(t("passwordMinLength"));
++		const validation = createLoginSchema(t("passwordMinLength")).safeParse({
++			emailOrPhone,
++			password,
++		});
++		if (!validation.success) {
++			setError(validation.error.issues[0]?.message ?? t("commonError"));
+ 			return;
+ 		}
+ 
+-		const success = await login(emailOrPhone, password, mode);
++		const success = await login(
++			validation.data.emailOrPhone,
++			validation.data.password,
++			mode,
++		);
+ 		if (!success) return;
+ 
+ 		try {
+diff --git a/app/signup/page.tsx b/app/signup/page.tsx
+index fb75da8..4bfa808 100644
+--- a/app/signup/page.tsx
++++ b/app/signup/page.tsx
+@@ -8,11 +8,16 @@ import { Loader2Icon } from "lucide-react";
+ import { AuthShell } from "@/components/auth/auth-shell";
+ import { Alert, AlertDescription } from "@/components/ui/alert";
+ import { Button } from "@/components/ui/button";
+-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
++import {
++	Field,
++	FieldError,
++	FieldGroup,
++	FieldLabel,
++} from "@/components/ui/field";
+ import { Input } from "@/components/ui/input";
+ import { type AppMode } from "@/lib/brand";
++import { createSignupSchema } from "@/lib/auth-validation";
+ import { useLocale } from "@/lib/i18n";
+-import { validateEmail, validateLoginPhoneNumber } from "@/lib/phone";
+ import { cn } from "@/lib/utils";
+ import { sanitizeSignupRef } from "@/lib/signup-ref";
+ import {
+@@ -22,6 +27,15 @@ import {
+ import { phoneAlreadyRegistered } from "@/services/auth/authApi";
+ import { useAuth } from "@/store/useAuth";
+ 
++type SignupField =
++	| "firstName"
++	| "lastName"
++	| "phone"
++	| "email"
++	| "password"
++	| "confirm"
++	| "terms";
++
+ function SignupForm() {
+ 	const router = useRouter();
+ 	const search = useSearchParams();
+@@ -39,6 +53,35 @@ function SignupForm() {
+ 	const [terms, setTerms] = useState(false);
+ 	const [busy, setBusy] = useState(false);
+ 	const [error, setError] = useState<string | null>(null);
++	const [touched, setTouched] = useState<Partial<Record<SignupField, boolean>>>(
++		{},
++	);
++	const [showAllValidation, setShowAllValidation] = useState(false);
++	const signupSchema = createSignupSchema(mode, {
++		requiredNames: `${t("firstName")} / ${t("lastName")}: ${t("commonRequired")}`,
++		acceptTerms: t("signupAcceptTerms"),
++		passwordMinLength: t("passwordMinLength"),
++		passwordMismatch: t("passwordMismatch"),
++	});
++	const validation = signupSchema.safeParse({
++		firstName,
++		lastName,
++		phone,
++		email,
++		password,
++		confirm,
++		terms,
++	});
++	const validationIssues = validation.success ? [] : validation.error.issues;
++
++	function fieldError(field: SignupField): string | undefined {
++		if (!showAllValidation && !touched[field]) return undefined;
++		return validationIssues.find((issue) => issue.path[0] === field)?.message;
++	}
++
++	function touchField(field: SignupField) {
++		setTouched((current) => ({ ...current, [field]: true }));
++	}
+ 
+ 	function modeLabel(option: AppMode) {
+ 		return option === "provider" ? t("provider") : t("customer");
+@@ -47,40 +90,22 @@ function SignupForm() {
+ 	async function handleSubmit(e: React.FormEvent) {
+ 		e.preventDefault();
+ 		setError(null);
+-		if (!firstName.trim() || !lastName.trim()) {
+-			setError(`${t("firstName")} / ${t("lastName")}: ${t("commonRequired")}`);
+-			return;
+-		}
+-		const phoneErr = validateLoginPhoneNumber(phone);
+-		if (phoneErr) {
+-			setError(phoneErr);
+-			return;
+-		}
+-		const emailTrimmed = email.trim();
+-		if (mode === "provider" || emailTrimmed) {
+-			const emailErr = validateEmail(emailTrimmed);
+-			if (emailErr) {
+-				setError(emailErr);
+-				return;
+-			}
+-		}
+-		if (!terms) {
+-			setError(t("signupAcceptTerms"));
+-			return;
+-		}
+-		if (password !== confirm) {
+-			setError(t("passwordMismatch"));
+-			return;
+-		}
+-		if (password.length < 6) {
+-			setError(t("passwordMinLength"));
++		setShowAllValidation(true);
++		if (!validation.success) {
+ 			return;
+ 		}
++		const {
++			firstName: validatedFirstName,
++			lastName: validatedLastName,
++			phone: validatedPhone,
++			email: validatedEmail,
++			password: validatedPassword,
++		} = validation.data;
+ 
+ 		if (mode === "service") {
+ 			setBusy(true);
+ 			try {
+-				const check = await phoneAlreadyRegistered(phone, "service");
++				const check = await phoneAlreadyRegistered(validatedPhone, "service");
+ 				if (check.taken == null) {
+ 					setError(t("commonError"));
+ 					return;
+@@ -95,23 +120,23 @@ function SignupForm() {
+ 			sessionStorage.setItem(
+ 				"zemen_signup_draft",
+ 				JSON.stringify({
+-					firstName: firstName.trim(),
+-					lastName: lastName.trim(),
+-					email: email.trim(),
+-					phone: phone.trim(),
+-					password,
++					firstName: validatedFirstName,
++					lastName: validatedLastName,
++					email: validatedEmail,
++					phone: validatedPhone,
++					password: validatedPassword,
+ 					signupSource,
+ 				}),
+ 			);
+ 			router.push(
+-				`/verify-phone?mode=service&signup=1&phone=${encodeURIComponent(phone)}`,
++				`/verify-phone?mode=service&signup=1&phone=${encodeURIComponent(validatedPhone)}`,
+ 			);
+ 			return;
+ 		}
+ 
+ 		setBusy(true);
+ 		try {
+-			const phoneCheck = await phoneAlreadyRegistered(phone, "provider");
++			const phoneCheck = await phoneAlreadyRegistered(validatedPhone, "provider");
+ 			if (phoneCheck.taken == null) {
+ 				setError(t("commonError"));
+ 				return;
+@@ -121,20 +146,20 @@ function SignupForm() {
+ 				return;
+ 			}
+ 			const result = await signUpProvider({
+-				firstName: firstName.trim(),
+-				lastName: lastName.trim(),
+-				email: email.trim(),
+-				phone: phone.trim(),
+-				password,
++				firstName: validatedFirstName,
++				lastName: validatedLastName,
++				email: validatedEmail,
++				phone: validatedPhone,
++				password: validatedPassword,
+ 				signupSource,
+ 			});
+ 			if (!result.userId) {
+ 				setError(result.error);
+ 				return;
+ 			}
+-			await finishSignupLogin(email, password, "provider");
++			await finishSignupLogin(validatedEmail, validatedPassword, "provider");
+ 			setMode("provider");
+-			const ok = await login(email, password, "provider");
++			const ok = await login(validatedEmail, validatedPassword, "provider");
+ 			if (ok) router.replace("/provider/verify-id?signup=1");
+ 			else router.replace("/login");
+ 		} finally {
+@@ -181,56 +206,152 @@ function SignupForm() {
+ 				</Alert>
+ 			) : null}
+ 
+-			<form onSubmit={(e) => void handleSubmit(e)} className="mt-6 flex flex-col gap-4">
++			<form
++				noValidate
++				onSubmit={(e) => void handleSubmit(e)}
++				className="mt-6 flex flex-col gap-4"
++			>
+ 				<FieldGroup>
+-					<Field>
+-						<FieldLabel>{t("firstName")}</FieldLabel>
+-						<Input required value={firstName} onChange={(e) => setFirstName(e.target.value)} />
++					<Field data-invalid={Boolean(fieldError("firstName"))}>
++						<FieldLabel htmlFor="firstName">{t("firstName")}</FieldLabel>
++						<Input
++							id="firstName"
++							required
++							value={firstName}
++							aria-invalid={Boolean(fieldError("firstName"))}
++							aria-describedby={fieldError("firstName") ? "firstName-error" : undefined}
++							onBlur={() => touchField("firstName")}
++							onValueChange={(value) => {
++								setFirstName(value);
++								touchField("firstName");
++							}}
++						/>
++						<FieldError id="firstName-error">{fieldError("firstName")}</FieldError>
+ 					</Field>
+-					<Field>
+-						<FieldLabel>{t("lastName")}</FieldLabel>
+-						<Input required value={lastName} onChange={(e) => setLastName(e.target.value)} />
++					<Field data-invalid={Boolean(fieldError("lastName"))}>
++						<FieldLabel htmlFor="lastName">{t("lastName")}</FieldLabel>
++						<Input
++							id="lastName"
++							required
++							value={lastName}
++							aria-invalid={Boolean(fieldError("lastName"))}
++							aria-describedby={fieldError("lastName") ? "lastName-error" : undefined}
++							onBlur={() => touchField("lastName")}
++							onValueChange={(value) => {
++								setLastName(value);
++								touchField("lastName");
++							}}
++						/>
++						<FieldError id="lastName-error">{fieldError("lastName")}</FieldError>
+ 					</Field>
+-					<Field>
+-						<FieldLabel>{t("phone")}</FieldLabel>
+-						<Input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+251…" />
++					<Field data-invalid={Boolean(fieldError("phone"))}>
++						<FieldLabel htmlFor="phone">{t("phone")}</FieldLabel>
++						<Input
++							id="phone"
++							required
++							value={phone}
++							placeholder="+251…"
++							aria-invalid={Boolean(fieldError("phone"))}
++							aria-describedby={fieldError("phone") ? "phone-error" : undefined}
++							onBlur={() => touchField("phone")}
++							onValueChange={(value) => {
++								setPhone(value);
++								touchField("phone");
++							}}
++						/>
++						<FieldError id="phone-error">{fieldError("phone")}</FieldError>
+ 					</Field>
+ 					{mode === "provider" ? (
+-						<Field>
+-							<FieldLabel>{t("email")}</FieldLabel>
+-							<Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
++						<Field data-invalid={Boolean(fieldError("email"))}>
++							<FieldLabel htmlFor="email">{t("email")}</FieldLabel>
++							<Input
++								id="email"
++								type="email"
++								required
++								value={email}
++								aria-invalid={Boolean(fieldError("email"))}
++								aria-describedby={fieldError("email") ? "email-error" : undefined}
++								onBlur={() => touchField("email")}
++								onValueChange={(value) => {
++									setEmail(value);
++									touchField("email");
++								}}
++							/>
++							<FieldError id="email-error">{fieldError("email")}</FieldError>
+ 						</Field>
+ 					) : (
+-						<Field>
+-							<FieldLabel>
++						<Field data-invalid={Boolean(fieldError("email"))}>
++							<FieldLabel htmlFor="email">
+ 								{t("email")} ({t("commonOptional")})
+ 							</FieldLabel>
+-							<Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
++							<Input
++								id="email"
++								type="email"
++								value={email}
++								aria-invalid={Boolean(fieldError("email"))}
++								aria-describedby={fieldError("email") ? "email-error" : undefined}
++								onBlur={() => touchField("email")}
++								onValueChange={(value) => {
++									setEmail(value);
++									touchField("email");
++								}}
++							/>
++							<FieldError id="email-error">{fieldError("email")}</FieldError>
+ 						</Field>
+ 					)}
+-					<Field>
+-						<FieldLabel>{t("password")}</FieldLabel>
++					<Field data-invalid={Boolean(fieldError("password"))}>
++						<FieldLabel htmlFor="password">{t("password")}</FieldLabel>
+ 						<Input
++							id="password"
+ 							type="password"
+ 							required
+ 							minLength={6}
+ 							value={password}
+-							onChange={(e) => setPassword(e.target.value)}
++							aria-invalid={Boolean(fieldError("password"))}
++							aria-describedby={fieldError("password") ? "password-error" : undefined}
++							onBlur={() => touchField("password")}
++							onValueChange={(value) => {
++								setPassword(value);
++								touchField("password");
++							}}
+ 						/>
++						<FieldError id="password-error">{fieldError("password")}</FieldError>
+ 					</Field>
+-					<Field>
+-						<FieldLabel>{t("confirmPassword")}</FieldLabel>
++					<Field data-invalid={Boolean(fieldError("confirm"))}>
++						<FieldLabel htmlFor="confirm">{t("confirmPassword")}</FieldLabel>
+ 						<Input
++							id="confirm"
+ 							type="password"
+ 							required
+ 							minLength={6}
+ 							value={confirm}
+-							onChange={(e) => setConfirm(e.target.value)}
++							aria-invalid={Boolean(fieldError("confirm"))}
++							aria-describedby={fieldError("confirm") ? "confirm-error" : undefined}
++							onBlur={() => touchField("confirm")}
++							onValueChange={(value) => {
++								setConfirm(value);
++								touchField("confirm");
++							}}
+ 						/>
++						<FieldError id="confirm-error">{fieldError("confirm")}</FieldError>
+ 					</Field>
+ 				</FieldGroup>
+-				<label className="flex items-start gap-2 text-sm text-muted-foreground">
+-					<input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-1" />
++				<label
++					className="flex items-start gap-2 text-sm text-muted-foreground"
++					data-invalid={Boolean(fieldError("terms"))}
++				>
++					<input
++						type="checkbox"
++						checked={terms}
++						aria-invalid={Boolean(fieldError("terms"))}
++						aria-describedby={fieldError("terms") ? "terms-error" : undefined}
++						onBlur={() => touchField("terms")}
++						onChange={(e) => {
++							setTerms(e.target.checked);
++							touchField("terms");
++						}}
++						className="mt-1"
++					/>
+ 					<span>
+ 						{t("signupTermsPrefix")}{" "}
+ 						<Link href="/legal/terms" className="text-primary hover:underline">
+@@ -242,6 +363,7 @@ function SignupForm() {
+ 						</Link>
+ 					</span>
+ 				</label>
++				<FieldError id="terms-error">{fieldError("terms")}</FieldError>
+ 				<Button type="submit" disabled={busy} className="h-10 w-full">
+ 					{busy ? <Loader2Icon className="animate-spin" /> : null}
+ 					{t("createAccount")}
+diff --git a/components/ui/input.tsx b/components/ui/input.tsx
+index 7d21bab..85f5bf4 100644
+--- a/components/ui/input.tsx
++++ b/components/ui/input.tsx
+@@ -3,10 +3,15 @@ import { Input as InputPrimitive } from "@base-ui/react/input"
+ 
+ import { cn } from "@/lib/utils"
+ 
+-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
++type InputProps = React.ComponentProps<"input"> & {
++  onValueChange?: (value: string) => void
++}
++
++function Input({ className, type, onValueChange, ...props }: InputProps) {
+   return (
+     <InputPrimitive
+       type={type}
++      onValueChange={onValueChange}
+       data-slot="input"
+       className={cn(
+         "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
+diff --git a/lib/auth-validation.ts b/lib/auth-validation.ts
+new file mode 100644
+index 0000000..0a0c929
+--- /dev/null
++++ b/lib/auth-validation.ts
+@@ -0,0 +1,61 @@
++import { z } from "zod";
++
++import type { AppMode } from "@/lib/brand";
++import {
++	validateEmail,
++	validateEmailOrPhone,
++	validateLoginPhoneNumber,
++} from "@/lib/phone";
++
++export function createLoginSchema(passwordMinLengthMessage: string) {
++	return z.object({
++		emailOrPhone: z.string().trim().superRefine((value, context) => {
++			const error = validateEmailOrPhone(value);
++			if (error) {
++				context.addIssue({ code: "custom", message: error });
++			}
++		}),
++		password: z.string().min(6, passwordMinLengthMessage),
++	});
++}
++
++export function createSignupSchema(
++	mode: AppMode,
++	messages: {
++		requiredNames: string;
++		acceptTerms: string;
++		passwordMinLength: string;
++		passwordMismatch: string;
++	},
++) {
++	return z
++		.object({
++			firstName: z.string().trim().min(1, messages.requiredNames),
++			lastName: z.string().trim().min(1, messages.requiredNames),
++			phone: z.string().trim().superRefine((value, context) => {
++				const error = validateLoginPhoneNumber(value);
++				if (error) {
++					context.addIssue({ code: "custom", message: error });
++				}
++			}),
++			email: z.string().trim().superRefine((value, context) => {
++				if (mode !== "provider" && !value) return;
++				const error = validateEmail(value);
++				if (error) {
++					context.addIssue({ code: "custom", message: error });
++				}
++			}),
++			terms: z.boolean().refine(Boolean, messages.acceptTerms),
++			confirm: z.string().min(6, messages.passwordMinLength),
++			password: z.string().min(6, messages.passwordMinLength),
++		})
++		.superRefine((values, context) => {
++			if (values.password !== values.confirm) {
++				context.addIssue({
++					code: "custom",
++					path: ["confirm"],
++					message: messages.passwordMismatch,
++				});
++			}
++		});
++}
+diff --git a/package.json b/package.json
+index be4ebac..f02d82a 100644
+--- a/package.json
++++ b/package.json
+@@ -26,7 +26,8 @@
+     "react-redux": "^9.3.0",
+     "recharts": "^2.15.4",
+     "tailwind-merge": "^3.6.0",
+-    "tw-animate-css": "^1.4.0"
++    "tw-animate-css": "^1.4.0",
++    "zod": "^4.6.7"
+   },
+   "devDependencies": {
+     "@playwright/test": "^1.63.0",
+diff --git a/tests/unit/auth-validation.test.ts b/tests/unit/auth-validation.test.ts
+new file mode 100644
+index 0000000..cd9dc1f
+--- /dev/null
++++ b/tests/unit/auth-validation.test.ts
+@@ -0,0 +1,61 @@
++import { describe, expect, it } from "vitest";
++
++import { createLoginSchema, createSignupSchema } from "@/lib/auth-validation";
++
++const signupMessages = {
++	requiredNames: "Names are required",
++	acceptTerms: "Please accept the terms",
++	passwordMinLength: "Password must be at least 6 characters",
++	passwordMismatch: "Passwords do not match",
++};
++
++const validSignup = {
++	firstName: "Ada",
++	lastName: "Lovelace",
++	phone: "911223344",
++	email: "",
++	password: "secret1",
++	confirm: "secret1",
++	terms: true,
++};
++
++describe("auth validation schemas", () => {
++	it("accepts a customer signup without an optional email", () => {
++		expect(createSignupSchema("service", signupMessages).safeParse(validSignup).success).toBe(
++			true,
++		);
++	});
++
++	it("requires provider email and validates phone, terms, and matching passwords", () => {
++		const result = createSignupSchema("provider", signupMessages).safeParse({
++			...validSignup,
++			phone: "123",
++			password: "secret1",
++			confirm: "other1",
++			terms: false,
++		});
++
++		expect(result.success).toBe(false);
++		if (!result.success) {
++			expect(result.error.issues.map((issue) => issue.message)).toEqual(
++				expect.arrayContaining([
++					"Email is Required",
++					"Phone number must be 9 or 10 digits",
++					"Please accept the terms",
++					"Passwords do not match",
++				]),
++			);
++		}
++	});
++
++	it("validates sign-in identifier and password", () => {
++		const schema = createLoginSchema("Password must be at least 6 characters");
++
++		expect(schema.safeParse({ emailOrPhone: "911223344", password: "secret1" }).success).toBe(
++			true,
++		);
++		expect(
++			schema.safeParse({ emailOrPhone: "invalid", password: "short" }).success,
++		).toBe(false);
++	});
++});
+-- 
+2.51.0
+

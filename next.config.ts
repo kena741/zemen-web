@@ -70,6 +70,15 @@ const LEGACY_SERVICE_REDIRECTS: [string, string][] = [
 	["/sofa-cleaning", "/services/domestic-help/sofa-and-carpet-cleaning"],
 	["/carpet-cleaning", "/services/domestic-help/sofa-and-carpet-cleaning"],
 	["/sofa-and-carpet-cleaning", "/services/domestic-help/sofa-and-carpet-cleaning"],
+	// Pages of the first site, still in Google's index on the www host.
+	["/terms-of-service", "/legal/terms"],
+	["/privacy-policy", "/legal/privacy"],
+	["/terms", "/legal/terms"],
+	["/privacy", "/legal/privacy"],
+	["/about-us", "/about"],
+	["/contact-us", "/contact"],
+	["/support", "/contact"],
+	["/housemaid-salary", "/tools/housemaid-salary-calculator"],
 	["/ev-charger", "/services/technical/ev-service"],
 	["/ev-charger-installation", "/services/technical/ev-service"],
 ];
@@ -78,7 +87,8 @@ const nextConfig: NextConfig = {
 	// Vercel injects an adapter that skips next-server.js.nft.json; standalone
 	// still requires it on Next 16.3 → ENOENT. Vercel ignores standalone anyway.
 	output: process.env.VERCEL ? undefined : "standalone",
-	allowedDevOrigins: ["127.0.0.1", "localhost"],
+	poweredByHeader: false,
+	allowedDevOrigins: ["127.0.0.1", "localhost", "10.157.147.143"],
 	async redirects() {
 		return [
 			{
@@ -87,6 +97,7 @@ const nextConfig: NextConfig = {
 				destination: `https://${CANONICAL_HOST}/:path*`,
 				permanent: true,
 			},
+			{ source: "/legal/about", destination: "/about", permanent: true },
 			...LEGACY_SERVICE_REDIRECTS.map(([source, destination]) => ({
 				source,
 				destination,
@@ -94,9 +105,23 @@ const nextConfig: NextConfig = {
 			})),
 		];
 	},
+	// Telebirr H5 paygate rejects empty Referer (60320006); keep origin on cross-origin nav.
+	async headers() {
+		return [
+			{
+				source: "/:path*",
+				headers: [{ key: "Referrer-Policy", value: "origin" }],
+			},
+		];
+	},
 	images: {
 		qualities: [65, 70, 75],
 		remotePatterns: [
+			{
+				protocol: "https",
+				hostname: "storage.googleapis.com",
+				pathname: "/zemen_services/**",
+			},
 			{
 				protocol: "https",
 				hostname: "*.supabase.co",

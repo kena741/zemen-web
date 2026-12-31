@@ -1,0 +1,209 @@
+From 4058a2e215cfdc41b7ab7a318f0fc68e0ed18b4a Mon Sep 17 00:00:00 2001
+From: fi-taa <fi27ta@gmail.com>
+Date: Thu, 10 Dec 2026 17:17:40 +0300
+Subject: [PATCH 29/35] feat(marketing): implement marketing font styles and
+ layouts for blog and home pages
+
+- Added new marketing font styles for titles in blog and home layouts.
+- Introduced marketing-type class for consistent typography across marketing sections.
+- Updated blog and home layout components to utilize the new marketing font.
+- Enhanced blog index and landing page components with marketing display styles.
+---
+ app/blog/layout.tsx                      | 11 +++++++++++
+ app/globals.css                          | 22 +++++++++++++++++++---
+ app/home/layout.tsx                      | 11 +++++++++++
+ components/marketing/blog-index-grid.tsx |  4 ++--
+ components/marketing/blog-pages.tsx      |  8 ++++----
+ components/marketing/landing-page.tsx    |  6 +++---
+ lib/marketing-fonts.ts                   |  8 ++++++++
+ 7 files changed, 58 insertions(+), 12 deletions(-)
+ create mode 100644 app/blog/layout.tsx
+ create mode 100644 app/home/layout.tsx
+ create mode 100644 lib/marketing-fonts.ts
+
+diff --git a/app/blog/layout.tsx b/app/blog/layout.tsx
+new file mode 100644
+index 0000000..a683cdf
+--- /dev/null
++++ b/app/blog/layout.tsx
+@@ -0,0 +1,11 @@
++import { marketingDisplay } from "@/lib/marketing-fonts";
++
++export default function BlogLayout({
++	children,
++}: {
++	children: React.ReactNode;
++}) {
++	return (
++		<div className={`marketing-type ${marketingDisplay.variable}`}>{children}</div>
++	);
++}
+diff --git a/app/globals.css b/app/globals.css
+index dce784e..5fd4d08 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -405,6 +405,17 @@
+     }
+   }
+ 
++  /* Marketing titles: Fraunces (scoped to /home + /blog via .marketing-type). */
++  .marketing-type .font-marketing-display {
++    font-family: var(--font-marketing-display), Georgia, "Times New Roman", serif;
++  }
++
++  .marketing-type .blog-title,
++  .marketing-type .blog-prose h2,
++  .marketing-type .blog-prose h3 {
++    font-family: var(--font-marketing-display), Georgia, "Times New Roman", serif;
++  }
++
+   .blog-prose {
+     max-width: 40rem;
+     color: #2a3a26;
+@@ -417,11 +428,16 @@
+     margin-top: 1.35em;
+   }
+ 
+-  /* Amharic (Ge'ez script): system Ethiopic faces, looser leading, no negative tracking. */
++  /* Amharic (Ge'ez script): Ethiopic faces over Fraunces/Latin display. */
+   :lang(am) .blog-prose,
+   .blog-prose:lang(am),
+-  .blog-title:lang(am) {
+-    font-family: var(--font-sans-app), "Noto Sans Ethiopic", Kefa, Nyala, "Abyssinica SIL", sans-serif;
++  .blog-title:lang(am),
++  .marketing-type :lang(am) .font-marketing-display,
++  .marketing-type .blog-title:lang(am),
++  .marketing-type .blog-prose:lang(am) h2,
++  .marketing-type .blog-prose:lang(am) h3 {
++    font-family: "Noto Sans Ethiopic", Kefa, Nyala, "Abyssinica SIL",
++      var(--font-sans-app), sans-serif;
+     letter-spacing: 0;
+   }
+ 
+diff --git a/app/home/layout.tsx b/app/home/layout.tsx
+new file mode 100644
+index 0000000..6981048
+--- /dev/null
++++ b/app/home/layout.tsx
+@@ -0,0 +1,11 @@
++import { marketingDisplay } from "@/lib/marketing-fonts";
++
++export default function HomeLayout({
++	children,
++}: {
++	children: React.ReactNode;
++}) {
++	return (
++		<div className={`marketing-type ${marketingDisplay.variable}`}>{children}</div>
++	);
++}
+diff --git a/components/marketing/blog-index-grid.tsx b/components/marketing/blog-index-grid.tsx
+index 97747f8..e3231f1 100644
+--- a/components/marketing/blog-index-grid.tsx
++++ b/components/marketing/blog-index-grid.tsx
+@@ -209,7 +209,7 @@ export function BlogIndexGrid({ posts }: { posts: BlogCardPost[] }) {
+ 								/>
+ 								<div className="space-y-3">
+ 									<Meta post={featured} />
+-									<h2 className="text-2xl leading-tight font-semibold tracking-tight text-balance text-[#0f1a0c] transition group-hover:text-[#1f5a0b] sm:text-3xl">
++									<h2 className="font-marketing-display text-2xl leading-tight font-semibold tracking-tight text-balance text-[#0f1a0c] transition group-hover:text-[#1f5a0b] sm:text-3xl">
+ 										{featured.title}
+ 									</h2>
+ 									{featured.excerpt ? (
+@@ -244,7 +244,7 @@ export function BlogIndexGrid({ posts }: { posts: BlogCardPost[] }) {
+ 											/>
+ 											<div className="mt-4 flex flex-1 flex-col gap-2.5">
+ 												<Meta post={post} />
+-												<h2 className="text-lg leading-snug font-semibold tracking-tight text-[#0f1a0c] transition group-hover:text-[#1f5a0b]">
++												<h2 className="font-marketing-display text-lg leading-snug font-semibold tracking-tight text-[#0f1a0c] transition group-hover:text-[#1f5a0b]">
+ 													{post.title}
+ 												</h2>
+ 												{post.excerpt ? (
+diff --git a/components/marketing/blog-pages.tsx b/components/marketing/blog-pages.tsx
+index be6a996..3708e22 100644
+--- a/components/marketing/blog-pages.tsx
++++ b/components/marketing/blog-pages.tsx
+@@ -116,7 +116,7 @@ function BlogHelpCta() {
+ 				<div className="max-w-xl">
+ 					<h2
+ 						id="blog-help"
+-						className="text-2xl font-semibold tracking-tight text-[#0f1a0c] sm:text-3xl"
++						className="font-marketing-display text-2xl font-semibold tracking-tight text-[#0f1a0c] sm:text-3xl"
+ 					>
+ 						Need Professional Help at Home?
+ 					</h2>
+@@ -153,7 +153,7 @@ export function BlogIndexPage({ posts }: { posts: PublicBlogPost[] }) {
+ 					<p className="text-xs font-semibold tracking-[0.14em] text-[#1f5a0b] uppercase">
+ 						{BRAND_NAME} Blog
+ 					</p>
+-					<h1 className="mt-3 text-3xl font-semibold tracking-tight text-[#0f1a0c] sm:text-4xl">
++					<h1 className="font-marketing-display mt-3 text-3xl font-semibold tracking-tight text-[#0f1a0c] sm:text-4xl">
+ 						Home service tips &amp; guides
+ 					</h1>
+ 					<p className="mt-3 text-base leading-relaxed text-[#52634c] sm:text-lg">
+@@ -236,7 +236,7 @@ export function BlogPostPage({
+ 											</span>
+ 										))}
+ 								</p>
+-								<h1 className="blog-title mt-4 text-3xl font-semibold tracking-tight text-balance text-[#0f1a0c] sm:text-5xl sm:leading-[1.08]">
++								<h1 className="blog-title font-marketing-display mt-4 text-3xl font-semibold tracking-tight text-balance text-[#0f1a0c] sm:text-5xl sm:leading-[1.08]">
+ 									{post.title}
+ 								</h1>
+ 								{post.excerpt ? (
+@@ -339,7 +339,7 @@ export function BlogPostPage({
+ 					<div className="flex items-end justify-between gap-4">
+ 						<h2
+ 							id="related-articles"
+-							className="text-2xl font-semibold tracking-tight text-[#0f1a0c]"
++							className="font-marketing-display text-2xl font-semibold tracking-tight text-[#0f1a0c]"
+ 						>
+ 							Related articles
+ 						</h2>
+diff --git a/components/marketing/landing-page.tsx b/components/marketing/landing-page.tsx
+index 98a5c59..fe77ef1 100644
+--- a/components/marketing/landing-page.tsx
++++ b/components/marketing/landing-page.tsx
+@@ -137,7 +137,7 @@ const VERIFICATION: IconItem[] = [
+ const FAQ_DEFAULT_COUNT = 6;
+ 
+ const SECTION_HEADING =
+-	"text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-[#0f1a0c] text-balance";
++	"font-marketing-display text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-[#0f1a0c] text-balance";
+ const CONTAINER = "mx-auto max-w-[1200px] px-4 sm:px-6";
+ 
+ function FaqItem({ question, answer }: { question: string; answer: string }) {
+@@ -207,7 +207,7 @@ export function LandingPage({
+ 						</p>
+ 
+ 						<h1 className="mt-5">
+-							<span className="block text-[clamp(2.25rem,4.6vw,3.5rem)] font-bold leading-[1.05] tracking-[-0.035em] text-primary text-balance">
++							<span className="font-marketing-display block text-[clamp(2.25rem,4.6vw,3.5rem)] font-bold leading-[1.05] tracking-[-0.035em] text-primary text-balance">
+ 								Your Home. Our Trusted Professionals.
+ 							</span>{" "}
+ 							<span className="mt-4 block text-[clamp(1.2rem,2.2vw,1.5rem)] font-semibold leading-snug tracking-tight text-[#0f1a0c]">
+@@ -462,7 +462,7 @@ export function LandingPage({
+ 				className="relative z-10 scroll-mt-20 bg-[#174309] py-16 text-white sm:py-20"
+ 			>
+ 				<div className={CONTAINER}>
+-					<h2 className="text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-balance">
++					<h2 className="font-marketing-display text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-tight tracking-tight text-balance">
+ 						Verified Before They Enter Your Home.
+ 					</h2>
+ 					<p className="mt-3 text-[17px] text-white/85">
+diff --git a/lib/marketing-fonts.ts b/lib/marketing-fonts.ts
+new file mode 100644
+index 0000000..5edb71a
+--- /dev/null
++++ b/lib/marketing-fonts.ts
+@@ -0,0 +1,8 @@
++import { Fraunces } from "next/font/google";
++
++/** Display serif for marketing titles (/home, /blog). Body stays Plus Jakarta. */
++export const marketingDisplay = Fraunces({
++	subsets: ["latin", "latin-ext"],
++	variable: "--font-marketing-display",
++	display: "swap",
++});
+-- 
+2.51.0
+

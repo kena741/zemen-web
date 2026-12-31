@@ -1,5 +1,9 @@
 import { isUpcomingBooking } from "@/lib/booking-status";
+import { apiFetch, apiFetchAllPages } from "@/lib/backend/client";
+import { isBackendMode } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase/client";
+import { fetchProviderServices } from "@/services/services/servicesApi";
+import { hydrateBookingServices } from "./hydrateServices";
 import {
 	mapBookingRow,
 	type Booking,
@@ -75,6 +79,27 @@ export async function fetchProviderBookings(
 		return { bookings: [], error: "Missing provider id" };
 	}
 
+	if (isBackendMode()) {
+		try {
+			const rows = await apiFetchAllPages<Record<string, unknown>>(
+					"/providers/me/bookings",
+				{},
+				{ auth: true },
+			);
+			return {
+				bookings: await hydrateBookingServices(
+					rows.map((row) => mapBookingRow(row)),
+				),
+				error: null,
+			};
+		} catch (e) {
+			return {
+				bookings: [],
+				error: e instanceof Error ? e.message : "Failed to load bookings",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("booked_service")
 		.select("*")
@@ -101,6 +126,21 @@ export async function fetchBookingById(
 	id: string,
 ): Promise<{ booking: Booking | null; error: string | null }> {
 	if (!id) return { booking: null, error: "Missing booking id" };
+
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<Record<string, unknown>>(`/bookings/${id}`, {
+				auth: true,
+			});
+			const [booking] = await hydrateBookingServices([mapBookingRow(row)]);
+			return { booking, error: null };
+		} catch (e) {
+			return {
+				booking: null,
+				error: e instanceof Error ? e.message : "Booking not found",
+			};
+		}
+	}
 
 	const { data, error } = await getSupabase()
 		.from("booked_service")
@@ -130,6 +170,23 @@ export async function updateBookingStatus(params: {
 	const payload: Record<string, unknown> = { status: params.status };
 	if (params.reason != null) payload.reason = params.reason;
 
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/providers/me/bookings/${params.bookingId}/status`, {
+				method: "POST",
+				auth: true,
+				body: payload,
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Update failed",
+			};
+		}
+
+	}
+
 	const { data, error } = await getSupabase()
 		.from("booked_service")
 		.update(payload)
@@ -150,6 +207,89 @@ export async function updateBookingStatus(params: {
 	return { ok: true, error: null };
 }
 
+export async function declineBooking(params: {
+	bookingId: string;
+	reason?: string | null;
+}): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/providers/me/bookings/${params.bookingId}/decline`, {
+				method: "POST",
+				auth: true,
+				body: { reason: params.reason ?? null },
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Decline failed",
+			};
+		}
+	}
+
+	const { error } = await getSupabase()
+		.from("booked_service")
+		.update({
+			status: "rejected",
+			reason: params.reason ?? null,
+		})
+		.eq("id", params.bookingId);
+	if (error) return { ok: false, error: error.message };
+	return { ok: true, error: null };
+}
+
+export async function refundBookingOnDecline(
+	bookingId: string,
+): Promise<{ ok: boolean; error: string | null }> {
+	if (!isBackendMode()) return { ok: true, error: null };
+	try {
+		await apiFetch(`/providers/me/bookings/${bookingId}/refund-on-decline`, {
+			method: "POST",
+			auth: true,
+			body: {},
+		});
+		return { ok: true, error: null };
+	} catch (e) {
+		return {
+			ok: false,
+			error: e instanceof Error ? e.message : "Refund failed",
+		};
+	}
+}
+
+export async function verifyBookingOtp(params: {
+	bookingId: string;
+	otp: string;
+	expectedOtp?: string | null;
+}): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			const row = await apiFetch<{ valid?: boolean }>(
+				`/providers/me/bookings/${params.bookingId}/verify-otp`,
+				{
+					method: "POST",
+					auth: true,
+					body: { otp: params.otp },
+				},
+			);
+			return {
+				ok: row.valid === true,
+				error: row.valid === true ? null : "Invalid OTP",
+			};
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "OTP verification failed",
+			};
+		}
+	}
+
+	return {
+		ok: params.otp.trim() === (params.expectedOtp ?? "").trim(),
+		error: null,
+	};
+}
+
 export async function assignBookingWorker(params: {
 	bookingId: string;
 	providerMySelf: boolean;
@@ -161,6 +301,29 @@ export async function assignBookingWorker(params: {
 		// DB column is snake_case (mobile writes handyman_id)
 		handyman_id: params.providerMySelf ? null : (params.handymanId ?? null),
 	};
+
+	if (isBackendMode()) {
+		try {
+			if (!params.providerMySelf && params.handymanId) {
+				await apiFetch(`/providers/me/bookings/${params.bookingId}/assign-handyman`, {
+					method: "POST",
+					auth: true,
+					body: { handymanId: params.handymanId },
+				});
+			} else {
+				await apiFetch(`/providers/me/bookings/${params.bookingId}/accept`, {
+					method: "POST",
+					auth: true,
+				});
+			}
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Assign failed",
+			};
+		}
+	}
 
 	const { data, error } = await getSupabase()
 		.from("booked_service")
@@ -183,6 +346,35 @@ export async function updateBookingFields(params: {
 	bookingId: string;
 	fields: Record<string, unknown>;
 }): Promise<{ ok: boolean; error: string | null }> {
+	if (isBackendMode()) {
+		try {
+			// ponytail: no generic PATCH; upsert via setOrder (POST /bookings) needs providerId
+			const current = await apiFetch<Record<string, unknown>>(
+				`/bookings/${params.bookingId}`,
+				{ auth: true },
+			);
+			const providerId = current.providerId ?? current.provider_id;
+			if (!providerId) {
+				return { ok: false, error: "Booking is missing providerId" };
+			}
+			await apiFetch(`/bookings`, {
+				method: "POST",
+				auth: true,
+				body: {
+					id: params.bookingId,
+					providerId: String(providerId),
+					...params.fields,
+				},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Update failed",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("booked_service")
 		.update(params.fields)
@@ -252,6 +444,22 @@ export async function saveBookingServiceProof(params: {
 		description,
 		image: params.imageUrls.slice(0, 5),
 	};
+	if (isBackendMode()) {
+		try {
+			await apiFetch(`/providers/me/bookings/${params.bookingId}/service-proof`, {
+				method: "POST",
+				auth: true,
+				body: { serviceProof: proof },
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Update failed",
+			};
+		}
+	}
+
 	return updateBookingFields({
 		bookingId: params.bookingId,
 		fields: { service_proof: proof },
@@ -262,6 +470,34 @@ export async function uploadProofImages(params: {
 	authUserId: string;
 	files: File[];
 }): Promise<{ urls: string[]; error: string | null }> {
+	if (isBackendMode()) {
+		const urls: string[] = [];
+		for (const file of params.files) {
+			const form = new FormData();
+			form.append("file", file);
+			try {
+				const res = await apiFetch<{ url?: string; publicUrl?: string }>(
+					"/storage/upload",
+					{
+						method: "POST",
+						auth: true,
+						formData: form,
+						query: { folder: `serviceProof/${params.authUserId}` },
+					},
+				);
+				const url = res.url ?? res.publicUrl;
+				if (!url) return { urls, error: "Upload returned no URL" };
+				urls.push(String(url));
+			} catch (e) {
+				return {
+					urls,
+					error: e instanceof Error ? e.message : "Upload failed",
+				};
+			}
+		}
+		return { urls, error: null };
+	}
+
 	const urls: string[] = [];
 	const supabase = getSupabase();
 	const bucket = "betegnabucket";
@@ -306,6 +542,49 @@ export async function fetchDashboardSnapshot(providerId: string): Promise<{
 	};
 
 	if (!providerId) return { ...empty, error: "Missing provider id" };
+
+	if (isBackendMode()) {
+		const [bookingsRes, servicesRes] = await Promise.all([
+			fetchProviderBookings(providerId),
+			fetchProviderServices(providerId),
+		]);
+		if (bookingsRes.error) return { ...empty, error: bookingsRes.error };
+		if (servicesRes.error) return { ...empty, error: servicesRes.error };
+		const { bookings } = bookingsRes;
+		const pending = bookings.filter((b) =>
+			["pending", "placed", "requested"].includes(
+				String(b.status ?? "").toLowerCase(),
+			),
+		).length;
+		const upcoming = bookings
+			.filter((b) => {
+				const s = String(b.status ?? "").toLowerCase();
+				return s === "accepted" || s === "inprogress" || s === "in_progress";
+			})
+			.slice(0, 8);
+		const now = new Date();
+		const month = now.getMonth();
+		const year = now.getFullYear();
+		let completedThisMonth = 0;
+		let revenueThisMonth = 0;
+		for (const b of bookings) {
+			if (String(b.status ?? "").toLowerCase() !== "completed") continue;
+			const created = b.createdAt ? new Date(b.createdAt) : null;
+			if (!created || created.getMonth() !== month || created.getFullYear() !== year)
+				continue;
+			completedThisMonth += 1;
+			revenueThisMonth += Number(b.totalAmount ?? 0) || 0;
+		}
+		return {
+			pending,
+			upcoming,
+			totalBookings: bookings.length,
+			activeServices: servicesRes.services.length,
+			completedThisMonth,
+			revenueThisMonth,
+			error: null,
+		};
+	}
 
 	const now = new Date();
 	const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
@@ -439,6 +718,29 @@ export async function fetchProviderCompletedPayments(
 
 	const hidden = new Set(["pending", "rejected", "cancelled", "canceled"]);
 
+	if (isBackendMode()) {
+		const { bookings: all, error } = await fetchProviderBookings(providerId);
+		if (error) return { bookings: [], todayTotal: 0, error };
+		const bookings = all.filter(
+			(b) => !hidden.has((b.status ?? "").trim().toLowerCase()),
+		);
+		void authUserId;
+		const start = new Date();
+		start.setHours(0, 0, 0, 0);
+		let todayTotal = 0;
+		for (const b of bookings) {
+			const date = bookingEarningDate(b);
+			if (!date || date < start) continue;
+			if (String(b.status ?? "").toLowerCase() !== "completed") continue;
+			todayTotal += bookingEarningAmount(b);
+		}
+		return {
+			bookings,
+			todayTotal: Math.round(todayTotal * 100) / 100,
+			error: null,
+		};
+	}
+
 	const { data, error } = await getSupabase()
 		.from("booked_service")
 		.select("*")
@@ -485,6 +787,31 @@ export async function fetchProviderCompletedPayments(
 	};
 }
 
+function aggregateYearlyRevenue(
+	bookings: Booking[],
+	year: number,
+): {
+	points: RevenueChartPoint[];
+	yearTotal: number;
+	currentMonthRevenue: number;
+} {
+	const monthlyTotals = Array.from({ length: 12 }, () => 0);
+	for (const booking of bookings) {
+		if (String(booking.status ?? "").toLowerCase() !== "completed") continue;
+		const date = bookingEarningDate(booking);
+		if (!date || date.getFullYear() !== year) continue;
+		monthlyTotals[date.getMonth()] += bookingEarningAmount(booking);
+	}
+	const points = MONTH_LABELS.map((month, i) => ({
+		month,
+		monthIndex: i,
+		revenue: Math.round(monthlyTotals[i]! * 100) / 100,
+	}));
+	const yearTotal = points.reduce((sum, p) => sum + p.revenue, 0);
+	const currentMonthRevenue = points[new Date().getMonth()]?.revenue ?? 0;
+	return { points, yearTotal, currentMonthRevenue };
+}
+
 /** Completed bookings aggregated by calendar month for the current year (Flutter home chart). */
 export async function fetchYearlyRevenueChart(
 	providerId: string,
@@ -510,6 +837,39 @@ export async function fetchYearlyRevenueChart(
 		};
 	}
 
+	if (isBackendMode()) {
+		try {
+			const rows = await apiFetch<
+				Array<{ month?: number; totalEarnings?: number }>
+			>("/providers/me/bookings/earnings/monthly", {
+				auth: true,
+				query: { year },
+			});
+			const monthlyTotals = Array.from({ length: 12 }, () => 0);
+			for (const row of rows ?? []) {
+				const month = Number(row.month);
+				if (month >= 1 && month <= 12) {
+					monthlyTotals[month - 1] += Number(row.totalEarnings ?? 0) || 0;
+				}
+			}
+			const points = MONTH_LABELS.map((month, i) => ({
+				month,
+				monthIndex: i,
+				revenue: Math.round(monthlyTotals[i]! * 100) / 100,
+			}));
+			const yearTotal = points.reduce((sum, p) => sum + p.revenue, 0);
+			const currentMonthRevenue = points[new Date().getMonth()]?.revenue ?? 0;
+			return { points, yearTotal, currentMonthRevenue, error: null };
+		} catch (e) {
+			return {
+				points: emptyPoints,
+				yearTotal: 0,
+				currentMonthRevenue: 0,
+				error: e instanceof Error ? e.message : "Failed to load earnings",
+			};
+		}
+	}
+
 	const { data, error } = await getSupabase()
 		.from("booked_service")
 		.select("status, subTotal, totalAmount, endTime, createdAt, bookingDate")
@@ -526,23 +886,9 @@ export async function fetchYearlyRevenueChart(
 		};
 	}
 
-	const monthlyTotals = Array.from({ length: 12 }, () => 0);
-	for (const row of data ?? []) {
-		const booking = mapBookingRow(row as Record<string, unknown>);
-		if (booking.status !== "completed") continue;
-		const date = bookingEarningDate(booking);
-		if (!date || date.getFullYear() !== year) continue;
-		monthlyTotals[date.getMonth()] += bookingEarningAmount(booking);
-	}
-
-	const points = MONTH_LABELS.map((month, i) => ({
-		month,
-		monthIndex: i,
-		revenue: Math.round(monthlyTotals[i]! * 100) / 100,
-	}));
-	const yearTotal = points.reduce((sum, p) => sum + p.revenue, 0);
-	const currentMonthRevenue = points[new Date().getMonth()]?.revenue ?? 0;
-
-	return { points, yearTotal, currentMonthRevenue, error: null };
+	const bookings = (data ?? []).map((row) =>
+		mapBookingRow(row as Record<string, unknown>),
+	);
+	return { ...aggregateYearlyRevenue(bookings, year), error: null };
 }
 

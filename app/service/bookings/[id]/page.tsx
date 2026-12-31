@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+	BanknoteIcon,
 	ImageIcon,
 	MapPinIcon,
-	MessageSquareIcon,
 	ShieldCheckIcon,
 } from "lucide-react";
 
+import { PartyCard } from "@/components/booking/party-card";
 import { RecurringBadge } from "@/components/recurring/recurring-badge";
 import { ProfileBackLink } from "@/components/provider/profile-back-link";
 import {
@@ -36,9 +37,14 @@ import {
 } from "@/lib/booking-status";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { formatAmount, formatDateTime } from "@/services/bookings/types";
+import {
+	bookingCurrentPeriodEnd,
+	formatAmount,
+	formatDateTime,
+} from "@/services/bookings/types";
 import {
 	calendarDaysUntil,
+	isShortRecurringCycle,
 	isNextCyclePaymentDue,
 	isRecurringPricingType,
 	periodNounKey,
@@ -287,15 +293,12 @@ export default function CustomerBookingDetailPage() {
 		refresh();
 	}
 
-	async function onPayGateway(
-		gateway: "chapa" | "telebirr",
-		opts?: {
-			amount: number;
-			nextCycle?: boolean;
-			remainingBalance?: boolean;
-			extraPayment?: boolean;
-		},
-	) {
+	async function onPayGateway(opts?: {
+		amount: number;
+		nextCycle?: boolean;
+		remainingBalance?: boolean;
+		extraPayment?: boolean;
+	}) {
 		if (!booking || !user?.id || busy) return;
 		const amount =
 			opts?.amount ??
@@ -309,7 +312,7 @@ export default function CustomerBookingDetailPage() {
 			userId: user.id,
 			accountType: "customer",
 			amount: String(amount),
-			gateway,
+			gateway: "telebirr",
 			bookingId: booking.id,
 			nextCycle: opts?.nextCycle === true,
 			remainingBalance: opts?.remainingBalance === true,
@@ -321,24 +324,21 @@ export default function CustomerBookingDetailPage() {
 		setShowNextCycleConfirm(false);
 		setShowRemainingPay(false);
 		setShowExtraPay(false);
-		const res = await fetch(
-			gateway === "chapa" ? "/api/pay/chapa" : "/api/pay/telebirr",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					amount,
-					email: user.email,
-					first_name: booking.firstName,
-					last_name: booking.lastName,
-					phone_number: booking.phoneNumber,
-					purpose: "booking",
-					return_path: `/pay/done?purpose=booking&amount=${amount}`,
-					booking_id: booking.id,
-					...(gateway === "telebirr" ? { mode: getTelebirrPayMode() } : {}),
-				}),
-			},
-		);
+		const res = await fetch("/api/pay/telebirr", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				amount,
+				email: user.email,
+				first_name: booking.firstName,
+				last_name: booking.lastName,
+				phone_number: booking.phoneNumber,
+				purpose: "booking",
+				return_path: `/pay/done?purpose=booking&amount=${amount}&bookingId=${encodeURIComponent(booking.id)}`,
+				booking_id: booking.id,
+				mode: getTelebirrPayMode(),
+			}),
+		});
 		const data = (await res.json()) as {
 			checkout_url?: string;
 			raw_request?: string;
@@ -347,18 +347,8 @@ export default function CustomerBookingDetailPage() {
 			error?: string;
 		};
 		setBusy(false);
-		if (
-			!res.ok ||
-			(gateway === "chapa"
-				? !data.checkout_url
-				: !data.checkout_url && !data.raw_request)
-		) {
-			setActionError(
-				data.error ||
-					(gateway === "chapa"
-						? t("bookServiceChapaFailed")
-						: t("bookServiceTelebirrFailed")),
-			);
+		if (!res.ok || (!data.checkout_url && !data.raw_request)) {
+			setActionError(data.error || t("bookServiceTelebirrFailed"));
 			return;
 		}
 		if (data.tx_ref) {
@@ -367,7 +357,7 @@ export default function CustomerBookingDetailPage() {
 				userId: user.id,
 				accountType: "customer",
 				amount: String(amount),
-				gateway,
+				gateway: "telebirr",
 				bookingId: booking.id,
 				nextCycle: opts?.nextCycle === true,
 				remainingBalance: opts?.remainingBalance === true,
@@ -377,21 +367,17 @@ export default function CustomerBookingDetailPage() {
 				txRef: data.tx_ref,
 			});
 		}
-		if (gateway === "chapa") {
-			window.location.href = data.checkout_url!;
-			return;
-		}
 		const launched = await launchTelebirrPayment(data, {
-			donePath: `/pay/done?purpose=booking&amount=${amount}&tx_ref=${encodeURIComponent(data.tx_ref ?? "")}`,
+			donePath: `/pay/done?purpose=booking&amount=${amount}&bookingId=${encodeURIComponent(booking.id)}&tx_ref=${encodeURIComponent(data.tx_ref ?? "")}`,
 		});
 		if (!launched.ok && !launched.canceled) {
 			setActionError(launched.error || t("bookServiceTelebirrFailed"));
 		}
 	}
 
-	async function onPayNextCycleGateway(gateway: "chapa" | "telebirr") {
+	async function onPayNextCycleGateway() {
 		const amount = Number(booking?.subTotal ?? booking?.totalAmount ?? 0) || 0;
-		await onPayGateway(gateway, { amount, nextCycle: true });
+		await onPayGateway({ amount, nextCycle: true });
 	}
 
 	async function onReview() {
@@ -439,11 +425,8 @@ export default function CustomerBookingDetailPage() {
 		!booking.paymentCompleted && offerStatus === "accepted";
 	const isAwaitingOfferApproval =
 		!booking.paymentCompleted && offerStatus === "pending";
-	// Remaining balance only after work is submitted for approval.
-	const workDoneForRemaining =
-		status === "pending_approval" || status === "pending_extra_payment";
-	const isRemainingBalanceDue =
-		remainingDue > 0 && !booking.nextCycleDue && workDoneForRemaining;
+	// Item 10: customer can pay the remaining balance any time after initial payment.
+	const isRemainingBalanceDue = remainingDue > 0 && !booking.nextCycleDue;
 	const canCancel =
 		(status === "pending" || status === "accepted") &&
 		!isAwaitingCustomPricePayment;
@@ -453,20 +436,35 @@ export default function CustomerBookingDetailPage() {
 	const showWalletPay =
 		isAwaitingCustomPricePayment || status === "pending_extra_payment";
 	const canReview = status === "completed" && !hasReview && booking.serviceId;
+	// A cancel or reject closes the booking. payment_status stays
+	// payment_completed until the money is back, then becomes payment_cancelled.
+	const closed = status === "rejected" || status === "cancelled" || status === "canceled";
+	const refundedPayment =
+		(booking.paymentStatus ?? "").trim().toLowerCase() === "payment_cancelled";
+	const showRefunded = closed && refundedPayment;
+	const showRefundPending = closed && booking.paymentCompleted && !refundedPayment;
+	const periodEnd = bookingCurrentPeriodEnd(booking);
 	const isRecurring =
 		isRecurringPricingType(booking.service?.pricingType ?? null) ||
 		booking.nextCycleDue ||
-		Boolean(booking.currentPeriodEnd);
+		Boolean(periodEnd);
 	const showNextCyclePay = isNextCyclePaymentDue({
 		isRecurring,
 		paymentCompleted: booking.paymentCompleted,
 		status: booking.status,
 		nextCycleDue: booking.nextCycleDue,
-		currentPeriodEnd: booking.currentPeriodEnd,
+		currentPeriodEnd: periodEnd,
 		paymentWindowDays: recurringSettings.paymentWindowDays,
 		billingInterval: booking.service?.billingInterval,
 	});
-	const daysLeft = calendarDaysUntil(booking.currentPeriodEnd);
+	const daysLeft = calendarDaysUntil(periodEnd);
+	const cycleLabel = isShortRecurringCycle(booking.service?.billingInterval)
+		? null
+		: daysLeft == null
+			? null
+			: daysLeft < 0
+				? t("bookingCycleEnded")
+				: t("bookingDaysLeft", { days: String(daysLeft) });
 	const periodNoun = t(periodNounKey(booking.service?.billingInterval));
 	const nextCycleAmount =
 		Number(booking.subTotal ?? booking.totalAmount ?? 0) || 0;
@@ -476,12 +474,12 @@ export default function CustomerBookingDetailPage() {
 		null;
 	const image = booking.service?.serviceImage?.[0] ?? null;
 	const detailTitle = showNextCyclePay
-		? t("bookingPayNow")
-		: isAwaitingCustomPricePayment
-			? t("bookingAwaitingPayment")
-			: isRemainingBalanceDue
-				? t("bookingPayRemaining", { amount: formatAmount(remainingDue) })
-				: formatBookingStatus(booking.status);
+			? t("bookingPayNow")
+			: isAwaitingCustomPricePayment
+				? t("bookingAwaitingPayment")
+				: isRemainingBalanceDue
+					? t("bookingPayRemaining", { amount: formatAmount(remainingDue) })
+					: formatBookingStatus(booking.status);
 	const showOtp = shouldShowCustomerBookingOtp(booking.otp, booking.status);
 	const proof = booking.serviceProof;
 	const hasProof =
@@ -514,7 +512,7 @@ export default function CustomerBookingDetailPage() {
 		Number(booking.discount ?? 0) ||
 			Math.round((priceLineAmount - obligationAmount) * 100) / 100,
 	);
-	const paymentLabel =
+	const paidLabel =
 		settlement === "partial"
 			? t("bookingPartiallyPaid", { percent: String(paidPct) })
 			: settlement === "paid"
@@ -524,6 +522,11 @@ export default function CustomerBookingDetailPage() {
 				: offer
 					? t("commonUnpaid")
 					: booking.paymentType || t("commonUnpaid");
+	const paymentLabel = showRefunded
+		? t("bookingPaymentRefunded")
+		: showRefundPending
+			? t("bookingPaymentRefundPending")
+			: paidLabel;
 	const extraAmount =
 		booking.extraChargeAmount ?? booking.extraCharge?.extraCharge ?? null;
 
@@ -587,11 +590,9 @@ export default function CustomerBookingDetailPage() {
 							<h1 className="min-w-0 flex-1 text-lg font-bold leading-snug text-balance">
 								{booking.service?.serviceName || t("bookingTitle")}
 							</h1>
-							{isRecurring && daysLeft != null ? (
+							{isRecurring && cycleLabel ? (
 								<span className="shrink-0 pt-0.5 text-sm font-extrabold text-[#F59E0B]">
-									{daysLeft < 0
-										? t("bookingCycleEnded")
-										: t("bookingDaysLeft", { days: String(daysLeft) })}
+									{cycleLabel}
 								</span>
 							) : null}
 						</div>
@@ -614,6 +615,52 @@ export default function CustomerBookingDetailPage() {
 							{booking.reason?.trim() || t("bookingNoReason")}
 						</p>
 					</section>
+				) : null}
+
+				{showRefunded || showRefundPending ? (
+					<div
+						className={cn(
+							"overflow-hidden rounded-2xl border",
+							showRefunded
+								? "border-primary/25 bg-primary/8"
+								: "border-[#F59E0B]/35 bg-[#FFFBEB]",
+						)}
+					>
+						<div className="flex items-start gap-3 px-4 py-3.5">
+							<span
+								className={cn(
+									"mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full",
+									showRefunded
+										? "bg-primary/15 text-primary"
+										: "bg-[#F59E0B]/20 text-[#B45309]",
+								)}
+							>
+								<BanknoteIcon className="size-4" />
+							</span>
+							<div className="min-w-0 flex-1">
+								<p
+									className={cn(
+										"text-[14px] font-bold",
+										showRefunded ? "text-primary" : "text-[#9A3412]",
+									)}
+								>
+									{showRefunded
+										? t("bookingRefundedTitle")
+										: t("bookingRefundPendingTitle")}
+								</p>
+								<p
+									className={cn(
+										"mt-0.5 text-[13px] leading-snug",
+										showRefunded ? "text-primary/85" : "text-[#9A3412]/90",
+									)}
+								>
+									{showRefunded
+										? t("bookingRefundedBody")
+										: t("bookingRefundPendingBody")}
+								</p>
+							</div>
+						</div>
+					</div>
 				) : null}
 
 				{isAwaitingOfferApproval ? (
@@ -719,9 +766,11 @@ export default function CustomerBookingDetailPage() {
 						<span className="text-muted-foreground">{t("bookingPayment")}: </span>
 						<span className="font-semibold">{paymentLabel}</span>
 					</div>
-					<div className="border-t border-border/60 px-3.5 py-3 text-[13px] text-muted-foreground">
-						{t("bookingPercentPaid", { percent: String(paidPct) })}
-					</div>
+					{showRefunded || showRefundPending ? null : (
+						<div className="border-t border-border/60 px-3.5 py-3 text-[13px] text-muted-foreground">
+							{t("bookingPercentPaid", { percent: String(paidPct) })}
+						</div>
+					)}
 				</Section>
 
 				{extraAmount ? (
@@ -828,24 +877,22 @@ export default function CustomerBookingDetailPage() {
 					</Section>
 				) : null}
 
-				{booking.providerId && booking.paymentCompleted ? (
-					<Section title={t("bookingAboutProvider")}>
-						<button
-							type="button"
-							onClick={() => router.push(`/service/inbox/${booking.providerId}`)}
-							className="flex w-full items-center justify-between gap-3 px-3.5 py-3.5 text-left transition-colors hover:bg-muted/40"
-						>
-							<span className="text-[14px] font-semibold">
-								{t("bookingMessageProvider")}
-							</span>
-							<MessageSquareIcon className="size-5 text-primary" />
-						</button>
-					</Section>
+				{booking.providerId ? (
+					<PartyCard
+						title={t("bookingAboutProvider")}
+						name={booking.providerName || t("provider")}
+						messageHref={
+							booking.paymentCompleted
+								? `/service/inbox/${booking.providerId}`
+								: null
+						}
+						messageLabel={t("bookingMessageProvider")}
+					/>
 				) : null}
 
-				{booking.currentPeriodEnd ? (
+				{periodEnd ? (
 					<p className="text-center text-[13px] text-muted-foreground">
-						{t("bookingPeriodEnds")}: {formatDateTime(booking.currentPeriodEnd)}
+						{t("bookingPeriodEnds")}: {formatDateTime(periodEnd)}
 					</p>
 				) : null}
 
@@ -867,17 +914,9 @@ export default function CustomerBookingDetailPage() {
 								variant="outline"
 								className="flex-1"
 								disabled={busy}
-								onClick={() => void onPayNextCycleGateway("telebirr")}
+								onClick={() => void onPayNextCycleGateway()}
 							>
 								{busy ? t("bookingStarting") : t("bookingPayWithTelebirr")}
-							</Button>
-							<Button
-								variant="outline"
-								className="flex-1"
-								disabled={busy}
-								onClick={() => void onPayNextCycleGateway("chapa")}
-							>
-								{busy ? t("bookingStarting") : t("bookingPayWithChapa")}
 							</Button>
 						</div>
 						<Button
@@ -1004,13 +1043,13 @@ export default function CustomerBookingDetailPage() {
 							className="w-full"
 							disabled={busy}
 							onClick={() =>
-								void onPayGateway("chapa", {
+								void onPayGateway({
 									amount: remainingDue,
 									remainingBalance: true,
 								})
 							}
 						>
-							{busy ? t("bookingStarting") : t("bookingPayWithChapa")}
+							{busy ? t("bookingStarting") : t("bookingPayWithTelebirr")}
 						</Button>
 						<Button
 							variant="ghost"
@@ -1067,13 +1106,13 @@ export default function CustomerBookingDetailPage() {
 							className="w-full"
 							disabled={busy}
 							onClick={() =>
-								void onPayGateway("chapa", {
+								void onPayGateway({
 									amount: Number(extraAmount) || 0,
 									extraPayment: true,
 								})
 							}
 						>
-							{busy ? t("bookingStarting") : t("bookingPayWithChapa")}
+							{busy ? t("bookingStarting") : t("bookingPayWithTelebirr")}
 						</Button>
 						<Button
 							variant="ghost"

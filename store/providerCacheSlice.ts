@@ -412,6 +412,9 @@ const providerCacheSlice = createSlice({
 		invalidateProviderInbox(state) {
 			state.inbox = emptyEntry([]);
 		},
+		invalidateProviderNotifications(state) {
+			state.notifications = emptyEntry([]);
+		},
 		upsertProviderBooking(
 			state,
 			action: PayloadAction<Booking>,
@@ -634,6 +637,7 @@ export const {
 	invalidateProviderWallet,
 	invalidateProviderBank,
 	invalidateProviderInbox,
+	invalidateProviderNotifications,
 	upsertProviderBooking,
 	patchProviderService,
 } = providerCacheSlice.actions;

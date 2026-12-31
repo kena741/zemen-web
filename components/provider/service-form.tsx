@@ -1,12 +1,16 @@
 "use client";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ImagePlusIcon, XIcon } from "lucide-react";
+
+import { saveServiceDraft } from "@/lib/service-draft";
 
 import { PlacesAddressField } from "@/components/addresses/places-address-field";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
+	parseBillingCycle,
 	type RecurringPaymentSettings,
 	RECURRING_PAYMENT_SETTINGS_DEFAULT,
 } from "@/lib/recurring";
@@ -16,6 +20,7 @@ import { fetchRecurringPaymentSettings } from "@/services/config/recurringSettin
 import {
 	fetchCategories,
 	fetchSubCategories,
+	uploadServiceImages,
 	upsertService,
 } from "@/services/services/servicesApi";
 import {
@@ -149,6 +154,7 @@ export function ServiceForm({
 	onSuccess,
 }: ServiceFormProps) {
 	const { t } = useLocale();
+	const router = useRouter();
 	const [categories, setCategories] = useState<ServiceCategory[]>([]);
 	const [subCategories, setSubCategories] = useState<ServiceSubCategory[]>([]);
 	const [serviceName, setServiceName] = useState(initial?.serviceName ?? "");
@@ -169,7 +175,7 @@ export function ServiceForm({
 		initial?.pricingType ?? "ONE_TIME",
 	);
 	const [billingInterval, setBillingInterval] = useState(
-		initial?.billingInterval ?? "MONTH",
+		parseBillingCycle(initial?.billingInterval) ?? "MONTH",
 	);
 	const isRecurring = pricingType === "RECURRING";
 	const [prePaymentPercent, setPrePaymentPercent] = useState(() => {
@@ -207,10 +213,19 @@ export function ServiceForm({
 	const [error, setError] = useState<string | null>(null);
 	const [recurringSettings, setRecurringSettings] =
 		useState<RecurringPaymentSettings>(RECURRING_PAYMENT_SETTINGS_DEFAULT);
+	const [listingConfirmed, setListingConfirmed] = useState(false);
 
 	useEffect(() => {
-		void fetchRecurringPaymentSettings().then(setRecurringSettings);
-	}, []);
+		void fetchRecurringPaymentSettings().then((settings) => {
+			setRecurringSettings(settings);
+			if (mode === "edit") return;
+			setBillingInterval((current) =>
+				settings.availableCycles.some((cycle) => cycle === current)
+					? current
+					: (settings.availableCycles[0] ?? "MONTH"),
+			);
+		});
+	}, [mode]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -269,16 +284,14 @@ export function ServiceForm({
 	);
 	const intervalOptions = useMemo(() => {
 		const allowed = new Set(recurringSettings.availableCycles);
-		const filtered = INTERVAL_OPTIONS.filter((o) => allowed.has(o.value));
+		const existingInterval = parseBillingCycle(initial?.billingInterval);
+		const filtered = INTERVAL_OPTIONS.filter(
+			(o) =>
+				allowed.has(o.value) ||
+				(mode === "edit" && o.value === existingInterval),
+		);
 		return filtered.length > 0 ? filtered : [...INTERVAL_OPTIONS];
-	}, [recurringSettings.availableCycles]);
-
-	useEffect(() => {
-		if (pricingType !== "RECURRING") return;
-		if (!intervalOptions.some((o) => o.value === billingInterval)) {
-			setBillingInterval(intervalOptions[0]?.value ?? "MONTH");
-		}
-	}, [pricingType, intervalOptions, billingInterval]);
+	}, [initial?.billingInterval, mode, recurringSettings.availableCycles]);
 
 	function onPickFiles(files: FileList | null) {
 		if (!files?.length) return;
@@ -327,45 +340,73 @@ export function ServiceForm({
 			}
 		}
 
+		if (mode === "create" && !listingConfirmed) {
+			setError(t("providerListingConfirmationRequired"));
+			setBusy(false);
+			return;
+		}
+
+		const baseInput = {
+			id: initial?.id,
+			providerId,
+			serviceName,
+			categoryId,
+			subCategoryId,
+			categoryName: selectedCategory?.categoryName ?? "",
+			subCategoryName: selectedSub?.subCategoryName ?? "",
+			price,
+			discount: discountTrim,
+			description,
+			address,
+			latitude,
+			longitude,
+			status,
+			existingImages,
+			createdAt: initial?.createdAt,
+			slug: initial?.slug,
+			reviewSum: initial?.reviewSum,
+			reviewCount: initial?.reviewCount,
+			feature: initial?.feature ?? false,
+			pricingType,
+			billingInterval,
+			billingIntervalCount: isRecurring ? 1 : undefined,
+			prePayment: !isRecurring,
+			prePaymentPercent: isRecurring ? 100 : prePaymentPercent,
+			allowsCustomOffer: isRecurring ? false : allowsCustomOffer,
+		};
 		const res = await upsertService({
 			authUserId,
 			isEdit: mode === "edit",
-			input: {
-				id: initial?.id,
-				providerId,
-				serviceName,
-				categoryId,
-				subCategoryId,
-				categoryName: selectedCategory?.categoryName ?? "",
-				subCategoryName: selectedSub?.subCategoryName ?? "",
-				price,
-				discount: discountTrim,
-				description,
-				address,
-				latitude,
-				longitude,
-				status,
-				existingImages,
-				newFiles,
-				createdAt: initial?.createdAt,
-				slug: initial?.slug,
-				reviewSum: initial?.reviewSum,
-				reviewCount: initial?.reviewCount,
-				feature: initial?.feature ?? false,
-				pricingType,
-				billingInterval,
-				billingIntervalCount: isRecurring ? 1 : undefined,
-				prePayment: !isRecurring,
-				prePaymentPercent: isRecurring ? 100 : prePaymentPercent,
-				allowsCustomOffer: isRecurring ? false : allowsCustomOffer,
-			},
+			input: { ...baseInput, newFiles },
 		});
 
-		setBusy(false);
 		if (!res.serviceId) {
+			// Plan payment needed: keep the filled form, then send provider to plans (item 4).
+			const needsPlan =
+				mode === "create" &&
+				Boolean(
+					res.error &&
+						(res.error.includes("listing plan") ||
+							res.error.includes("Service limit reached")),
+				);
+			if (needsPlan) {
+				const upload = await uploadServiceImages({
+					authUserId,
+					files: newFiles,
+				});
+				if (!upload.error) {
+					saveServiceDraft({
+						...baseInput,
+						existingImages: [...existingImages, ...upload.urls],
+					});
+					router.push("/provider/tier");
+				}
+			}
+			setBusy(false);
 			setError(res.error);
 			return;
 		}
+		setBusy(false);
 		onSuccess(res.serviceId);
 	}
 
@@ -551,10 +592,6 @@ export function ServiceForm({
 					aria-label={t("commonDiscount")}
 					suffix="%"
 				/>
-				<p className="px-0.5 text-[12px] text-muted-foreground">
-					{t("providerAdminCommission")}: -- · Max{" "}
-					{SERVICE_CONSTRAINTS.maxDiscount}%
-				</p>
 			</div>
 
 			{!isRecurring ? (
@@ -672,7 +709,19 @@ export function ServiceForm({
 				<p className="text-[12px] text-muted-foreground">
 					{t("providerServiceEditPendingHint")}
 				</p>
-			) : null}
+			) : (
+				<div className="rounded-xl border border-border bg-white p-4">
+					<label className="flex items-start gap-2 text-[13px] leading-snug">
+						<input
+							type="checkbox"
+							checked={listingConfirmed}
+							onChange={(e) => setListingConfirmed(e.target.checked)}
+							className="mt-0.5 size-4 shrink-0"
+						/>
+						<span>{t("providerListingConfirmation")}</span>
+					</label>
+				</div>
+			)}
 
 			<div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center p-4 lg:pl-60">
 				<div className="pointer-events-auto w-full max-w-2xl">

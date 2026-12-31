@@ -1,3 +1,5 @@
+import { authHref } from "@/lib/auth-links";
+
 const GUEST_KEY = "zemen_guest_browse";
 
 export function isGuestBrowse(): boolean {
@@ -18,6 +20,7 @@ export function clearGuestBrowse(): void {
 /** Paths guests may browse without auth (mobile parity). */
 export function isGuestAllowedPath(pathname: string | null): boolean {
 	if (!pathname) return false;
+	if (pathname === "/") return true;
 	if (pathname === "/service") return true;
 	if (pathname === "/service/profile") return true;
 	if (pathname === "/service/categories") return true;
@@ -28,6 +31,8 @@ export function isGuestAllowedPath(pathname: string | null): boolean {
 }
 
 export function loginPathForGuest(nextPath?: string | null): string {
-	if (!nextPath || nextPath === "/service") return "/login";
-	return `/login?next=${encodeURIComponent(nextPath)}`;
+	return authHref("/login", {
+		mode: "service",
+		next: nextPath === "/service" ? null : nextPath,
+	});
 }

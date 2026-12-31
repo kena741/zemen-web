@@ -1,0 +1,198 @@
+From 5909e8fd8ad618ac2df56f24a4ebb07fff98da76 Mon Sep 17 00:00:00 2001
+From: fi-taa <fi27ta@gmail.com>
+Date: Thu, 26 Nov 2026 13:05:49 +0300
+Subject: [PATCH 04/35] fix(payments): keep bookingId through Telebirr return
+ on main
+
+Pass bookingId in return/done URLs, prefer clean merch_order_id after H5 redirect, and relax booking ownership checks so verify can mark paid after Telebirr success.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ app/api/pay/verify/route.ts        | 23 +++++++++++++++--
+ app/pay/done/page.tsx              | 41 +++++++++++++++++++++++-------
+ app/service/book/[id]/page.tsx     |  4 +--
+ app/service/bookings/[id]/page.tsx |  4 +--
+ 4 files changed, 57 insertions(+), 15 deletions(-)
+
+diff --git a/app/api/pay/verify/route.ts b/app/api/pay/verify/route.ts
+index 97f76e2..4a95999 100644
+--- a/app/api/pay/verify/route.ts
++++ b/app/api/pay/verify/route.ts
+@@ -144,7 +144,9 @@ export async function POST(request: Request) {
+ 					}
+ 					const { data: booking, error: bookingError } = await admin
+ 						.from("booked_service")
+-						.select("customer_id, customerId")
++						.select(
++							"customer_id, customerId, customer_user_id, customerUserId",
++						)
+ 						.eq("id", bookingId)
+ 						.maybeSingle();
+ 					if (bookingError) {
+@@ -163,7 +165,24 @@ export async function POST(request: Request) {
+ 					const bookingCustomerId = String(
+ 						bookingRow.customer_id ?? bookingRow.customerId ?? "",
+ 					).trim();
+-					if (bookingCustomerId !== auth.userId) {
++					const bookingCustomerUserId = String(
++						bookingRow.customer_user_id ?? bookingRow.customerUserId ?? "",
++					).trim();
++					let ownsBooking =
++						bookingCustomerId === auth.userId ||
++						bookingCustomerUserId === auth.userId;
++					if (!ownsBooking && bookingCustomerId) {
++						const { data: customer } = await admin
++							.from("customer")
++							.select("id, user_id")
++							.eq("id", bookingCustomerId)
++							.maybeSingle();
++						const custUserId = String(
++							(customer as { user_id?: string } | null)?.user_id ?? "",
++						).trim();
++						ownsBooking = custUserId === auth.userId;
++					}
++					if (!ownsBooking) {
+ 						return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+ 					}
+ 					result =
+diff --git a/app/pay/done/page.tsx b/app/pay/done/page.tsx
+index 49bc4b8..6eb696e 100644
+--- a/app/pay/done/page.tsx
++++ b/app/pay/done/page.tsx
+@@ -13,26 +13,39 @@ import {
+ } from "@/lib/payment-pending";
+ import { sanitizeMerchOrderId } from "@/lib/telebirr";
+ 
+-function continueHref(purpose: string): string {
++function continueHref(purpose: string, bookingId?: string | null): string {
+ 	if (purpose === "activation" || purpose === "tier") return "/provider";
+ 	if (purpose === "featured") return "/provider/services";
+-	if (purpose === "booking") return "/service/bookings";
++	if (purpose === "booking") {
++		const id = bookingId?.trim();
++		return id ? `/service/bookings/${id}` : "/service/bookings";
++	}
+ 	return "/service/wallet";
+ }
+ 
++function cleanTxRef(raw: string): string {
++	const base = raw.trim().split("?")[0]?.split("&")[0]?.split("#")[0] ?? "";
++	if (!base) return "";
++	// Chapa tier refs keep hyphens (tier-…); Telebirr merch ids are alnum-only.
++	if (base.startsWith("tier-") || base.startsWith("web-")) return base.slice(0, 80);
++	return sanitizeMerchOrderId(base);
++}
++
+ function resolveTxRef(search: URLSearchParams): string {
+ 	const pending = readPaymentPending();
+-	const fromPending = sanitizeMerchOrderId(pending?.txRef ?? "");
++	const fromPending = cleanTxRef(pending?.txRef ?? "");
+ 	if (fromPending) return fromPending;
+ 
+-	const fromUrl = sanitizeMerchOrderId(
++	// Telebirr return often appends "?trans_end_time=…" onto tx_ref; merch_order_id stays clean.
++	const merch = cleanTxRef(search.get("merch_order_id") ?? "");
++	if (merch) return merch;
++
++	return cleanTxRef(
+ 		search.get("tx_ref") ??
+-			search.get("merch_order_id") ??
+ 			search.get("trx_ref") ??
+ 			search.get("ref") ??
+ 			"",
+ 	);
+-	return fromUrl;
+ }
+ 
+ function PayDoneContent() {
+@@ -41,6 +54,16 @@ function PayDoneContent() {
+ 	const purpose = search.get("purpose") ?? "wallet";
+ 	const txRef = resolveTxRef(search);
+ 	const amount = search.get("amount") ?? "";
++	const bookingIdFromUrl = (
++		search.get("bookingId") ??
++		search.get("booking_id") ??
++		""
++	).trim();
++	const pendingBootstrap = readPaymentPending();
++	const bookingId =
++		bookingIdFromUrl ||
++		(pendingBootstrap?.bookingId ?? "").trim() ||
++		null;
+ 
+ 	const [status, setStatus] = useState<"verifying" | "success" | "pending" | "error">(
+ 		txRef ? "verifying" : "pending",
+@@ -72,7 +95,7 @@ function PayDoneContent() {
+ 				accountType: pending?.accountType ?? "customer",
+ 				userId: pending?.userId,
+ 				providerId: pending?.providerId,
+-				bookingId: pending?.bookingId,
++				bookingId: pending?.bookingId?.trim() || bookingIdFromUrl || undefined,
+ 				serviceId: pending?.serviceId,
+ 				fromTierMax: pending?.fromTierMax,
+ 				toTierMax: pending?.toTierMax,
+@@ -116,7 +139,7 @@ function PayDoneContent() {
+ 		return () => {
+ 			cancelled = true;
+ 		};
+-	}, [txRef, purpose, amount, t]);
++	}, [txRef, purpose, amount, t, bookingIdFromUrl]);
+ 
+ 	return (
+ 		<AuthShell title={t("paymentTitle")}>
+@@ -139,7 +162,7 @@ function PayDoneContent() {
+ 				)}
+ 				{txRef ? <p className="font-mono text-xs">{txRef}</p> : null}
+ 				<Link
+-					href={continueHref(purpose)}
++					href={continueHref(purpose, bookingId)}
+ 					className="inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+ 				>
+ 					{t("commonContinue")}
+diff --git a/app/service/book/[id]/page.tsx b/app/service/book/[id]/page.tsx
+index 83d3333..4242caf 100644
+--- a/app/service/book/[id]/page.tsx
++++ b/app/service/book/[id]/page.tsx
+@@ -569,7 +569,7 @@ function BookServiceForm() {
+ 				last_name: lastName,
+ 				phone_number: customer.phone,
+ 				purpose: "booking",
+-				return_path: `/pay/done?purpose=booking&amount=${dueNow}`,
++				return_path: `/pay/done?purpose=booking&amount=${dueNow}&bookingId=${encodeURIComponent(res.bookingId)}`,
+ 				booking_id: res.bookingId,
+ 				mode: getTelebirrPayMode(),
+ 			}),
+@@ -597,7 +597,7 @@ function BookServiceForm() {
+ 			});
+ 		}
+ 		const launched = await launchTelebirrPayment(payData, {
+-			donePath: `/pay/done?purpose=booking&amount=${dueNow}&tx_ref=${encodeURIComponent(payData.tx_ref ?? "")}`,
++			donePath: `/pay/done?purpose=booking&amount=${dueNow}&bookingId=${encodeURIComponent(res.bookingId)}&tx_ref=${encodeURIComponent(payData.tx_ref ?? "")}`,
+ 		});
+ 		if (!launched.ok && !launched.canceled) {
+ 			setError(launched.error || t("bookServiceTelebirrFailed"));
+diff --git a/app/service/bookings/[id]/page.tsx b/app/service/bookings/[id]/page.tsx
+index f58e1a2..c243071 100644
+--- a/app/service/bookings/[id]/page.tsx
++++ b/app/service/bookings/[id]/page.tsx
+@@ -328,7 +328,7 @@ export default function CustomerBookingDetailPage() {
+ 				last_name: booking.lastName,
+ 				phone_number: booking.phoneNumber,
+ 				purpose: "booking",
+-				return_path: `/pay/done?purpose=booking&amount=${amount}`,
++				return_path: `/pay/done?purpose=booking&amount=${amount}&bookingId=${encodeURIComponent(booking.id)}`,
+ 				booking_id: booking.id,
+ 				mode: getTelebirrPayMode(),
+ 			}),
+@@ -362,7 +362,7 @@ export default function CustomerBookingDetailPage() {
+ 			});
+ 		}
+ 		const launched = await launchTelebirrPayment(data, {
+-			donePath: `/pay/done?purpose=booking&amount=${amount}&tx_ref=${encodeURIComponent(data.tx_ref ?? "")}`,
++			donePath: `/pay/done?purpose=booking&amount=${amount}&bookingId=${encodeURIComponent(booking.id)}&tx_ref=${encodeURIComponent(data.tx_ref ?? "")}`,
+ 		});
+ 		if (!launched.ok && !launched.canceled) {
+ 			setActionError(launched.error || t("bookServiceTelebirrFailed"));
+-- 
+2.51.0
+

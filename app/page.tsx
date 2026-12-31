@@ -1,64 +1,60 @@
-import type { Metadata } from "next";
+"use client";
 
-import { LandingHeroImage } from "@/components/marketing/landing-hero-image";
-import { LandingPage } from "@/components/marketing/landing-page";
-import { faqJsonLd, JsonLd } from "@/components/marketing/seo-json-ld";
-import { HOME_FAQS } from "@/lib/marketing";
-import {
-	buildOpenGraph,
-	buildTwitter,
-	SEO_DESCRIPTION,
-	SEO_OG_DESCRIPTION,
-	SEO_TITLE_DEFAULT,
-	SEO_TWITTER_DESCRIPTION,
-} from "@/lib/seo";
-import {
-	fetchPublicCategories,
-	fetchPublicFeaturedServices,
-} from "@/services/catalog/publicCatalog";
+import { useEffect, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 
-export const metadata: Metadata = {
-	title: {
-		absolute: SEO_TITLE_DEFAULT,
-	},
-	description: SEO_DESCRIPTION,
-	alternates: {
-		canonical: "/",
-	},
-	openGraph: buildOpenGraph({
-		title: SEO_TITLE_DEFAULT,
-		description: SEO_OG_DESCRIPTION,
-		path: "/",
-	}),
-	twitter: buildTwitter({
-		title: SEO_TITLE_DEFAULT,
-		description: SEO_TWITTER_DESCRIPTION,
-	}),
-};
+import { ServiceAppLayout } from "@/components/service/service-app-layout";
+import { ServiceHomePage } from "@/components/service/service-home-page";
+import { AppLoading } from "@/components/ui/app-loading";
+import { homePathForMode } from "@/lib/brand";
+import { enableGuestBrowse, isGuestBrowse } from "@/lib/guest";
+import { isTelebirrMiniApp } from "@/lib/telebirr-miniapp";
+import { selectAuthSessionPending } from "@/store/authSlice";
+import { useAppSelector } from "@/store/hooks";
+import { useAuth } from "@/store/useAuth";
 
-export const revalidate = 3600;
+function subscribeToMiniAppDetection() {
+	return () => {};
+}
 
-export default async function Home() {
-	const [categories, services] = await Promise.all([
-		fetchPublicCategories(),
-		fetchPublicFeaturedServices(8),
-	]);
-	const faq = faqJsonLd([...HOME_FAQS]);
+/** Customer home (guest or signed-in). Marketing is at `/home`. */
+export default function RootCustomerHome() {
+	const router = useRouter();
+	const isMiniApp = useSyncExternalStore(
+		subscribeToMiniAppDetection,
+		isTelebirrMiniApp,
+		() => false,
+	);
+	const { user } = useAuth();
+	const sessionPending = useAppSelector(selectAuthSessionPending);
+	// Miniapp, signed-in customer, or guest browse → app. Else marketing.
+	const allowApp =
+		isMiniApp || Boolean(user && user.mode !== "provider") || isGuestBrowse();
+
+	useEffect(() => {
+		if (sessionPending) return;
+		if (user?.mode === "provider") {
+			router.replace(homePathForMode("provider"));
+			return;
+		}
+		// ponytail: avoid / ↔ /home loop when landing redirects signed-in users to `/`
+		if (!allowApp) router.replace("/home");
+	}, [allowApp, user, router, sessionPending]);
+
+	// Sync before ServiceAppLayout auth gate so `/` does not bounce to login.
+	if (allowApp && !user && !sessionPending) enableGuestBrowse();
+
+	if (!allowApp || sessionPending || user?.mode === "provider") {
+		return (
+			<div className="flex min-h-svh items-center justify-center">
+				<AppLoading />
+			</div>
+		);
+	}
 
 	return (
-		<>
-			{faq ? <JsonLd data={faq} /> : null}
-			<LandingPage
-				heroImage={<LandingHeroImage />}
-				initialServices={services}
-				initialCategories={categories.map((c) => ({
-					id: c.id,
-					categoryName: c.categoryName,
-					image: c.image,
-					active: c.active,
-					slug: c.slug,
-				}))}
-			/>
-		</>
+		<ServiceAppLayout>
+			<ServiceHomePage />
+		</ServiceAppLayout>
 	);
 }

@@ -6,14 +6,14 @@ import { useRouter } from "next/navigation";
 import { ProfileBackLink } from "@/components/provider/profile-back-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { useLocale } from "@/lib/i18n";
-import { getSupabase } from "@/lib/supabase/client";
+import { changeAccountPassword } from "@/services/auth/changePasswordApi";
 import { useAuth } from "@/store/useAuth";
 
 export default function ChangePasswordPage() {
-	const { t } = useLocale();
+	const { t, te } = useLocale();
 	const router = useRouter();
 	const { user } = useAuth();
 	const [currentPassword, setCurrentPassword] = useState("");
@@ -48,32 +48,21 @@ export default function ChangePasswordPage() {
 		}
 
 		setBusy(true);
-		const supabase = getSupabase();
-
-		const verify = await supabase.auth.signInWithPassword({
+		const result = await changeAccountPassword({
 			email,
-			password: currentPassword,
+			oldPassword: currentPassword,
+			newPassword,
+			profile: user?.provider?.id
+				? { table: "provider", id: user.provider.id }
+				: undefined,
 		});
-		if (verify.error) {
-			setBusy(false);
-			setError(t("providerPasswordIncorrect"));
-			return;
-		}
-
-		const { error: updateError } = await supabase.auth.updateUser({
-			password: newPassword,
-		});
-
-		if (!updateError && user?.provider?.id) {
-			await supabase
-				.from("provider")
-				.update({ password: newPassword })
-				.eq("id", user.provider.id);
-		}
-
 		setBusy(false);
-		if (updateError) {
-			setError(updateError.message);
+		if (result.error) {
+			setError(
+				result.error === "authErrorCredentials"
+					? t("providerPasswordIncorrect")
+					: te(result.error),
+			);
 			return;
 		}
 
@@ -104,9 +93,8 @@ export default function ChangePasswordPage() {
 			<form onSubmit={handleSubmit} className="mt-6 space-y-3">
 				<div className="space-y-1.5">
 					<Label htmlFor="current">{t("providerCurrentPassword")}</Label>
-					<Input
+					<PasswordInput
 						id="current"
-						type="password"
 						required
 						value={currentPassword}
 						onChange={(e) => setCurrentPassword(e.target.value)}
@@ -114,9 +102,8 @@ export default function ChangePasswordPage() {
 				</div>
 				<div className="space-y-1.5">
 					<Label htmlFor="next">{t("newPassword")}</Label>
-					<Input
+					<PasswordInput
 						id="next"
-						type="password"
 						required
 						value={newPassword}
 						onChange={(e) => setNewPassword(e.target.value)}
@@ -124,9 +111,8 @@ export default function ChangePasswordPage() {
 				</div>
 				<div className="space-y-1.5">
 					<Label htmlFor="confirm">{t("providerConfirmNewPassword")}</Label>
-					<Input
+					<PasswordInput
 						id="confirm"
-						type="password"
 						required
 						value={confirmPassword}
 						onChange={(e) => setConfirmPassword(e.target.value)}

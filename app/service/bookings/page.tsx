@@ -15,6 +15,7 @@ import { CustomerBookingGridCard } from "@/components/service/customer-booking-g
 import { ServiceLoading } from "@/components/service/service-loading";
 import { Input } from "@/components/ui/input";
 import { BOOKING_STATUS, formatBookingStatus } from "@/lib/booking-status";
+import { isRecurringBookingTerminal } from "@/lib/recurring";
 import { useLocale } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/messages/en";
 import { cn } from "@/lib/utils";
@@ -88,12 +89,14 @@ function cardStatusLabel(
 	offer: ServiceOffer | undefined,
 	t: (key: MessageKey, params?: Record<string, string>) => string,
 ): string {
-	if (booking.nextCycleDue) return t("bookingPayNow");
-	const key = normalizeStatus(booking.status);
 	if (
-		key !== "rejected" &&
-		key !== "cancelled" &&
-		key !== "canceled" &&
+		booking.nextCycleDue &&
+		!isRecurringBookingTerminal(booking.status)
+	) {
+		return t("bookingPayNow");
+	}
+	if (
+		!isRecurringBookingTerminal(booking.status) &&
 		!booking.paymentCompleted &&
 		offer
 	) {

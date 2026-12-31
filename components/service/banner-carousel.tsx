@@ -60,7 +60,7 @@ export function BannerCarousel({
 				goTo(index + (dx < 0 ? 1 : -1));
 			}}
 		>
-			<div className="relative aspect-[3.8/1] w-full overflow-hidden rounded-xl bg-muted">
+			<div className="relative aspect-[3.3/1] w-full overflow-hidden rounded-xl bg-muted md:aspect-[4.1/1]">
 				<div
 					className="flex h-full transition-transform ease-in-out"
 					style={{

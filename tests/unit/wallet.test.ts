@@ -3,6 +3,7 @@ import {
 	customerBookingRefundAmount,
 	resolveCustomerCancelRefundAmount,
 } from "@/services/customer/bookingRefund";
+import { resolveCustomerWithdrawalWallet } from "@/services/wallet/walletApi";
 
 /** Mirrors requestWithdrawal: queue-only, check full wallet (no soft-hold). */
 function canRequest(balance: number, amount: number): boolean {
@@ -24,6 +25,17 @@ function rejectedRefundCredit(debitAmt: number): number {
 }
 
 describe("wallet withdrawal request", () => {
+	it("uses the authenticated customer's wallet row and its canonical id", () => {
+		expect(
+			resolveCustomerWithdrawalWallet(
+				{ id: "customer-profile", wallet_amount: "1307.22" },
+				{ id: "stale-profile", wallet_amount: "0" },
+				"fallback",
+			),
+		).toEqual({ ownerId: "customer-profile", balance: 1307.22 });
+		expect(resolveCustomerWithdrawalWallet(null, null, "fallback")).toBeNull();
+	});
+
 	it("allows request up to full balance with no hold", () => {
 		expect(canRequest(1000, 200)).toBe(true);
 		expect(canRequest(1000, 1000)).toBe(true);

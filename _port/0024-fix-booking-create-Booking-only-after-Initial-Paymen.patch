@@ -1,0 +1,821 @@
+From 24767531486f74f86ba0a74c2ff4255386d45f0e Mon Sep 17 00:00:00 2001
+From: fi-taa <fi27ta@gmail.com>
+Date: Thu, 10 Dec 2026 15:58:57 +0300
+Subject: [PATCH 24/35] fix(booking): create Booking only after Initial Payment
+ settles.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ CONTEXT.md                                    |  43 +++++
+ app/api/pay/verify/route.ts                   |  70 ++++++++-
+ app/pay/done/page.tsx                         |  12 +-
+ app/service/book/[id]/page.tsx                |  85 ++++------
+ docs/adr/0001-payment-before-booking.md       |   7 +
+ lib/booking-checkout-draft.ts                 |  46 ++++++
+ lib/payment-pending.ts                        |   4 +
+ services/customer/bookingsApi.ts              | 125 +++++++++++++++
+ .../createBookingFromInitialPayment.ts        | 147 ++++++++++++++++++
+ services/payments/telebirrServer.ts           |   2 +-
+ tests/unit/booking-checkout-draft.test.ts     |  27 ++++
+ 11 files changed, 506 insertions(+), 62 deletions(-)
+ create mode 100644 CONTEXT.md
+ create mode 100644 docs/adr/0001-payment-before-booking.md
+ create mode 100644 lib/booking-checkout-draft.ts
+ create mode 100644 services/payments/createBookingFromInitialPayment.ts
+ create mode 100644 tests/unit/booking-checkout-draft.test.ts
+
+diff --git a/CONTEXT.md b/CONTEXT.md
+new file mode 100644
+index 0000000..bc170b8
+--- /dev/null
++++ b/CONTEXT.md
+@@ -0,0 +1,43 @@
++# Zemen Service
++
++Customer booking and payment language for the customer web app and its staging backend.
++
++## Language
++
++### Booking & payment
++
++**Booking**:
++A confirmed service engagement. From new checkout it exists only after Initial Payment has settled (gateway verify, successful wallet debit, or zero-due/free). It is never persisted unpaid from that flow.
++_Avoid_: unpaid booking, pending_payment booking (as the outcome of new checkout)
++
++**Initial Payment**:
++The first successful settlement that creates a Booking for a new checkout (including zero-due as already settled).
++_Avoid_: deposit (unless we later define partial prepaid), booking hold
++
++**Checkout Draft** (client-only):
++The book payload the client holds until verify; it is not domain state and must not be stored as an unpaid Booking or server unpaid draft.
++_Avoid_: Payment Intent (as unpaid domain entity), unpaid draft row
++
++**Offer**:
++A negotiation artifact (custom price / bid) before a Booking exists. It may exist unpaid; it is not a Booking.
++_Avoid_: unpaid booking for custom offer, pending custom booking
++
++**Follow-on Payment**:
++A settlement against an existing Booking (remaining balance, extras, next cycle). It does not create a Booking and must not put that Booking into an unpaid Initial Payment state while money is in flight.
++_Avoid_: new booking per top-up, unpaid booking for remaining balance
++
++**Payment Reference** (`tx_ref`):
++The gateway settlement id. At most one Booking is created per Initial Payment reference; repeats resolve to that same Booking.
++_Avoid_: duplicate booking per refresh, new booking on re-verify
++
++**Orphan Settlement**:
++Gateway money that cleared without a Booking because Checkout Draft was missing or create failed. It is not a Booking; reconciliation is via Payment Reference / support — no auto-wallet credit, no invented Booking.
++_Avoid_: auto Booking, silent wallet top-up
++
++**Legacy Unpaid Booking**:
++A Booking created unpaid by the old create-then-pay flow. Forward-only: left as-is; may still show awaiting payment.
++_Avoid_: mandatory migration before shipping the new rule
++
++**Wallet Initial Payment**:
++Creating a Booking by debiting wallet in one atomic commit (Booking appears only if debit succeeds). Not create-then-debit.
++_Avoid_: unpaid booking then pay-wallet, delete-if-debit-fails
+diff --git a/app/api/pay/verify/route.ts b/app/api/pay/verify/route.ts
+index 5d69851..6ef760a 100644
+--- a/app/api/pay/verify/route.ts
++++ b/app/api/pay/verify/route.ts
+@@ -13,14 +13,18 @@ import {
+ 	verifyFeaturedRequestPayment as verifyFeaturedRequestPaymentTelebirr,
+ 	verifyProviderActivation as verifyProviderActivationTelebirr,
+ 	verifyServiceTierPayment as verifyServiceTierPaymentTelebirr,
++	verifyTelebirrPaid,
+ } from "@/services/payments/telebirrServer";
+ import {
+ 	getAuthUserFromRequest,
+ 	getSupabaseAdmin,
+ 	resolveProviderIdForAuthUser,
+ } from "@/lib/supabase/admin";
++import { isBookingCheckoutDraft } from "@/lib/booking-checkout-draft";
++import { loadChapaSecretKey, verifyChapaTransaction } from "@/lib/chapa";
+ import { sanitizeMerchOrderId } from "@/lib/telebirr";
+ import { advanceRecurringBookingPeriod } from "@/services/customer/recurringBookingsApi";
++import { createBookingFromInitialPayment } from "@/services/payments/createBookingFromInitialPayment";
+ 
+ export const runtime = "nodejs";
+ 
+@@ -41,6 +45,7 @@ interface VerifyBody {
+ 	extraPayment?: boolean;
+ 	billingInterval?: string;
+ 	billingIntervalCount?: number;
++	bookingDraft?: Record<string, unknown>;
+ }
+ 
+ async function sleep(ms: number) {
+@@ -136,9 +141,72 @@ export async function POST(request: Request) {
+ 				}
+ 				case "booking": {
+ 					const bookingId = (body.bookingId ?? "").trim();
++					const draft = isBookingCheckoutDraft(body.bookingDraft)
++						? body.bookingDraft
++						: null;
++
++					if (!bookingId && draft) {
++						let paidAmount = Number(amount) || 0;
++						if (gateway === "telebirr") {
++							const verified = await verifyTelebirrPaid({
++								admin,
++								txRef,
++								fallbackAmount: amount,
++							});
++							if (!verified.ok) {
++								result = {
++									ok: false,
++									pending: verified.pending,
++									error: verified.error,
++								};
++								break;
++							}
++							paidAmount = Number(verified.amount) || paidAmount;
++						} else {
++							const secret = await loadChapaSecretKey(admin);
++							if (!secret) {
++								result = { ok: false, error: "Chapa is not configured" };
++								break;
++							}
++							const verified = await verifyChapaTransaction(secret, txRef);
++							if (!verified.ok) {
++								result = {
++									ok: false,
++									pending: verified.pending,
++									error: verified.error,
++								};
++								break;
++							}
++							paidAmount =
++								Number(verified.data?.amount ?? amount) || paidAmount;
++						}
++						const created = await createBookingFromInitialPayment({
++							admin,
++							txRef,
++							gateway,
++							draft,
++							authUserId: auth.userId,
++							paidAmount,
++						});
++						if (!created.ok || !created.bookingId) {
++							result = {
++								ok: false,
++								error: created.error ?? "Failed to create booking",
++							};
++							break;
++						}
++						return NextResponse.json({
++							status: "success",
++							purpose,
++							gateway,
++							tx_ref: txRef,
++							bookingId: created.bookingId,
++						});
++					}
++
+ 					if (!bookingId) {
+ 						return NextResponse.json(
+-							{ error: "bookingId is required" },
++							{ error: "bookingId or bookingDraft is required" },
+ 							{ status: 400 },
+ 						);
+ 					}
+diff --git a/app/pay/done/page.tsx b/app/pay/done/page.tsx
+index 6eb696e..aeca495 100644
+--- a/app/pay/done/page.tsx
++++ b/app/pay/done/page.tsx
+@@ -60,7 +60,11 @@ function PayDoneContent() {
+ 		""
+ 	).trim();
+ 	const pendingBootstrap = readPaymentPending();
++	const [createdBookingId, setCreatedBookingId] = useState<string | null>(
++		null,
++	);
+ 	const bookingId =
++		createdBookingId ||
+ 		bookingIdFromUrl ||
+ 		(pendingBootstrap?.bookingId ?? "").trim() ||
+ 		null;
+@@ -96,6 +100,7 @@ function PayDoneContent() {
+ 				userId: pending?.userId,
+ 				providerId: pending?.providerId,
+ 				bookingId: pending?.bookingId?.trim() || bookingIdFromUrl || undefined,
++				bookingDraft: pending?.bookingDraft,
+ 				serviceId: pending?.serviceId,
+ 				fromTierMax: pending?.fromTierMax,
+ 				toTierMax: pending?.toTierMax,
+@@ -115,10 +120,15 @@ function PayDoneContent() {
+ 					},
+ 					body: JSON.stringify(body),
+ 				});
+-				const data = (await res.json()) as { status?: string; error?: string };
++				const data = (await res.json()) as {
++					status?: string;
++					error?: string;
++					bookingId?: string;
++				};
+ 				if (cancelled) return;
+ 
+ 				if (res.ok && data.status === "success") {
++					if (data.bookingId) setCreatedBookingId(String(data.bookingId));
+ 					clearPaymentPending();
+ 					setStatus("success");
+ 					setMessage(t("paymentSuccess"));
+diff --git a/app/service/book/[id]/page.tsx b/app/service/book/[id]/page.tsx
+index afb2ed5..f77a4ca 100644
+--- a/app/service/book/[id]/page.tsx
++++ b/app/service/book/[id]/page.tsx
+@@ -31,7 +31,11 @@ import {
+ 	serviceDiscountIsPercent,
+ } from "@/lib/booking-pricing";
+ import { formatAmount } from "@/services/bookings/types";
+-import { createCustomerBooking, payBookingWithWallet } from "@/services/customer/bookingsApi";
++import {
++	createBookingWithWallet,
++	createCustomerBooking,
++} from "@/services/customer/bookingsApi";
++import type { BookingCheckoutDraft } from "@/lib/booking-checkout-draft";
+ import { savePaymentPending } from "@/lib/payment-pending";
+ import {
+ 	getTelebirrPayMode,
+@@ -53,10 +57,7 @@ import {
+ 	markJobRequestPaid,
+ } from "@/services/jobs/jobsApi";
+ import type { ProviderService } from "@/services/services/types";
+-import {
+-	attachOfferToBooking,
+-	createCustomerServiceOffer,
+-} from "@/services/customer/offersApi";
++import { createCustomerServiceOffer } from "@/services/customer/offersApi";
+ import {
+ 	fetchCustomerAddresses,
+ 	type CustomerAddress,
+@@ -435,41 +436,8 @@ function BookServiceForm() {
+ 				setError(offerRes.error || t("bookServiceCreateCustomFailed"));
+ 				return;
+ 			}
+-			const bookRes = await createCustomerBooking({
+-				customerId: user.id,
+-				providerId,
+-				serviceId: service.id,
+-				firstName,
+-				lastName,
+-				phoneNumber: customer.phone || "",
+-				bookingDate,
+-				startTime: `${bookingDate}T${startTime}:00`,
+-				address: address.trim(),
+-				location: addressLocation,
+-				description: description.trim(),
+-				quantity,
+-				price: unitPrice,
+-				paymentType: "",
+-				paymentCompleted: false,
+-				subTotal: total,
+-				// Unpaid custom offer: store full price; pay flow charges subTotal.
+-				totalAmount: total,
+-				pricingType: service.pricingType,
+-				billingInterval: service.billingInterval,
+-				billingIntervalCount: service.billingIntervalCount,
+-			});
+-			if (!bookRes.bookingId) {
+-				setBusy(false);
+-				setError(bookRes.error || t("bookServiceCreateFailed"));
+-				return;
+-			}
+-			await attachOfferToBooking({
+-				offerId: offerRes.offer.id,
+-				bookingId: bookRes.bookingId,
+-			});
+-			dispatch(invalidateBookings());
+ 			setBusy(false);
+-			router.replace(`/service/bookings/${bookRes.bookingId}`);
++			router.replace("/service/offers");
+ 			return;
+ 		}
+ 
+@@ -489,7 +457,7 @@ function BookServiceForm() {
+ 			return;
+ 		}
+ 
+-		const res = await createCustomerBooking({
++		const draft: BookingCheckoutDraft = {
+ 			customerId: user.id,
+ 			providerId,
+ 			serviceId: service.id,
+@@ -504,7 +472,6 @@ function BookServiceForm() {
+ 			quantity,
+ 			price: unitPrice,
+ 			paymentType: dueNow > 0 ? paymentMethod : "free",
+-			paymentCompleted: dueNow <= 0,
+ 			coupon: couponSnapshot,
+ 			discount: serviceDiscount + discount,
+ 			subTotal: total,
+@@ -514,18 +481,22 @@ function BookServiceForm() {
+ 			pricingType: service.pricingType,
+ 			billingInterval: service.billingInterval,
+ 			billingIntervalCount: service.billingIntervalCount,
+-		});
+-		if (!res.bookingId) {
+-			setBusy(false);
+-			setError(res.error || t("bookServiceCreateFailed"));
+-			return;
+-		}
++		};
+ 
+ 		async function finishPostJobPaid() {
+ 			if (postJob) await markJobRequestPaid(params.id);
+ 		}
+ 
+ 		if (dueNow <= 0) {
++			const res = await createCustomerBooking({
++				...draft,
++				paymentCompleted: true,
++			});
++			if (!res.bookingId) {
++				setBusy(false);
++				setError(res.error || t("bookServiceCreateFailed"));
++				return;
++			}
+ 			await finishPostJobPaid();
+ 			dispatch(invalidateBookings());
+ 			setBusy(false);
+@@ -534,29 +505,26 @@ function BookServiceForm() {
+ 		}
+ 
+ 		if (paymentMethod === "wallet") {
+-			const paid = await payBookingWithWallet({
+-				bookingId: res.bookingId,
+-				customerId: user.id,
+-				amount: dueNow,
+-			});
++			const paid = await createBookingWithWallet(draft);
+ 			setBusy(false);
+-			if (!paid.ok) {
++			if (!paid.ok || !paid.bookingId) {
+ 				setError(paid.error || t("bookServiceWalletFailed"));
+ 				return;
+ 			}
+ 			await finishPostJobPaid();
+ 			dispatch(invalidateBookings());
+-			router.replace(`/service/bookings/${res.bookingId}`);
++			router.replace(`/service/bookings/${paid.bookingId}`);
+ 			return;
+ 		}
+ 
++		// Gateway: no Booking until verify succeeds (ADR 0001).
+ 		savePaymentPending({
+ 			purpose: "booking",
+ 			userId: user.id,
+ 			accountType: "customer",
+ 			amount: String(dueNow),
+ 			gateway: "telebirr",
+-			bookingId: res.bookingId,
++			bookingDraft: draft,
+ 		});
+ 		setBusy(false);
+ 		const payRes = await fetch("/api/pay/telebirr", {
+@@ -569,8 +537,7 @@ function BookServiceForm() {
+ 				last_name: lastName,
+ 				phone_number: customer.phone,
+ 				purpose: "booking",
+-				return_path: `/pay/done?purpose=booking&amount=${dueNow}&bookingId=${encodeURIComponent(res.bookingId)}`,
+-				booking_id: res.bookingId,
++				return_path: `/pay/done?purpose=booking&amount=${dueNow}`,
+ 				mode: getTelebirrPayMode(),
+ 			}),
+ 		});
+@@ -592,12 +559,12 @@ function BookServiceForm() {
+ 				accountType: "customer",
+ 				amount: String(dueNow),
+ 				gateway: "telebirr",
+-				bookingId: res.bookingId,
++				bookingDraft: draft,
+ 				txRef: payData.tx_ref,
+ 			});
+ 		}
+ 		const launched = await launchTelebirrPayment(payData, {
+-			donePath: `/pay/done?purpose=booking&amount=${dueNow}&bookingId=${encodeURIComponent(res.bookingId)}&tx_ref=${encodeURIComponent(payData.tx_ref ?? "")}`,
++			donePath: `/pay/done?purpose=booking&amount=${dueNow}&tx_ref=${encodeURIComponent(payData.tx_ref ?? "")}`,
+ 		});
+ 		if (!launched.ok && !launched.canceled) {
+ 			setError(launched.error || t("bookServiceTelebirrFailed"));
+diff --git a/docs/adr/0001-payment-before-booking.md b/docs/adr/0001-payment-before-booking.md
+new file mode 100644
+index 0000000..62b3bc8
+--- /dev/null
++++ b/docs/adr/0001-payment-before-booking.md
+@@ -0,0 +1,7 @@
++# Payment before Booking on new checkout
++
++New checkout must not persist an unpaid Booking. Gateway Initial Payment verifies first, then creates a paid Booking from a client Checkout Draft + `tx_ref`. Wallet Initial Payment is an atomic create+debit. Offer may exist unpaid; Follow-on Payment updates an existing Booking without an unpaid Initial Payment state. Same Payment Reference is idempotent; Orphan Settlements are support-reconciled. Legacy unpaid rows stay forward-only.
++
++**Considered:** create-then-pay (current; leaves 0% Bookings); unpaid draft/Payment Intent rows (rejected — “do not store unpaid”); create-then-delete on abandon (still creates unpaid).
++
++**Consequences:** `/api/pay/verify` must create Booking when `bookingId` is absent but Checkout Draft is present; Telebirr/Chapa init for Initial Payment must not require a Booking id; BE needs atomic wallet create+debit; FE `POST /bookings` may send `paymentCompleted: true` only after settlement.
+diff --git a/lib/booking-checkout-draft.ts b/lib/booking-checkout-draft.ts
+new file mode 100644
+index 0000000..3a285b0
+--- /dev/null
++++ b/lib/booking-checkout-draft.ts
+@@ -0,0 +1,46 @@
++/** Client Checkout Draft for Initial Payment (not a Booking). See CONTEXT.md / ADR 0001. */
++
++export type BookingCheckoutDraft = {
++	customerId: string;
++	providerId: string;
++	serviceId: string;
++	firstName: string;
++	lastName: string;
++	phoneNumber: string;
++	bookingDate: string;
++	startTime: string;
++	address: string;
++	location?: { lat: number; lng: number } | null;
++	description?: string;
++	quantity: number;
++	price: number;
++	paymentType?: string;
++	coupon?: Record<string, unknown> | null;
++	discount?: number | null;
++	subTotal?: number | null;
++	totalAmount?: number | null;
++	postJob?: boolean;
++	serviceDetails?: Record<string, unknown>[] | null;
++	pricingType?: string | null;
++	billingInterval?: string | null;
++	billingIntervalCount?: number | null;
++};
++
++export function isBookingCheckoutDraft(
++	value: unknown,
++): value is BookingCheckoutDraft {
++	if (!value || typeof value !== "object") return false;
++	const d = value as Record<string, unknown>;
++	return (
++		typeof d.customerId === "string" &&
++		typeof d.providerId === "string" &&
++		typeof d.serviceId === "string" &&
++		typeof d.firstName === "string" &&
++		typeof d.lastName === "string" &&
++		typeof d.bookingDate === "string" &&
++		typeof d.startTime === "string" &&
++		typeof d.address === "string" &&
++		typeof d.quantity === "number" &&
++		typeof d.price === "number"
++	);
++}
+diff --git a/lib/payment-pending.ts b/lib/payment-pending.ts
+index 55e71fa..f41b9e3 100644
+--- a/lib/payment-pending.ts
++++ b/lib/payment-pending.ts
+@@ -1,3 +1,5 @@
++import type { BookingCheckoutDraft } from "@/lib/booking-checkout-draft";
++
+ export type PaymentPurpose =
+ 	| "wallet"
+ 	| "activation"
+@@ -24,6 +26,8 @@ export interface PaymentPending {
+ 	extraPayment?: boolean;
+ 	billingInterval?: string;
+ 	billingIntervalCount?: number;
++	/** Client-only; Initial Payment create-on-verify. Not an unpaid Booking. */
++	bookingDraft?: BookingCheckoutDraft;
+ }
+ 
+ const KEY = "zemen_payment_pending";
+diff --git a/services/customer/bookingsApi.ts b/services/customer/bookingsApi.ts
+index b785bbf..d7cca9c 100644
+--- a/services/customer/bookingsApi.ts
++++ b/services/customer/bookingsApi.ts
+@@ -122,6 +122,131 @@ export type CreateBookingInput = {
+ 	billingIntervalCount?: number | null;
+ };
+ 
++export async function createBookingWithWallet(
++	input: CreateBookingInput,
++): Promise<{
++	ok: boolean;
++	bookingId: string | null;
++	newBalance: number | null;
++	error: string | null;
++}> {
++	const amount = Number(input.totalAmount ?? 0);
++	if (!(amount > 0)) {
++		const created = await createCustomerBooking({
++			...input,
++			paymentCompleted: true,
++			paymentType: "wallet",
++		});
++		return {
++			ok: Boolean(created.bookingId),
++			bookingId: created.bookingId,
++			newBalance: null,
++			error: created.error,
++		};
++	}
++
++	const supabase = getSupabase();
++	const { data: customer, error: custErr } = await supabase
++		.from("customer")
++		.select("id, wallet_amount")
++		.eq("id", input.customerId)
++		.maybeSingle();
++	if (custErr || !customer) {
++		return {
++			ok: false,
++			bookingId: null,
++			newBalance: null,
++			error: custErr?.message ?? "Customer not found.",
++		};
++	}
++	const balance =
++		Number((customer as { wallet_amount?: unknown }).wallet_amount ?? 0) || 0;
++	if (balance < amount) {
++		return {
++			ok: false,
++			bookingId: null,
++			newBalance: balance,
++			error: "Wallet amount insufficient.",
++		};
++	}
++	const newBalance = Math.round((balance - amount) * 100) / 100;
++	const holdRef = `wallet-hold-${crypto.randomUUID()}`;
++	const { error: txErr } = await supabase.from("wallet_transaction").insert({
++		id: crypto.randomUUID(),
++		amount: String(amount),
++		createdDate: new Date().toISOString(),
++		paymentType: "wallet",
++		transactionId: holdRef,
++		userId: input.customerId,
++		isCredit: false,
++		type: "customer",
++		note: "Booking wallet hold",
++	});
++	if (txErr) {
++		return {
++			ok: false,
++			bookingId: null,
++			newBalance: null,
++			error: txErr.message,
++		};
++	}
++	const { error: balErr } = await supabase
++		.from("customer")
++		.update({ wallet_amount: String(newBalance) })
++		.eq("id", input.customerId);
++	if (balErr) {
++		return {
++			ok: false,
++			bookingId: null,
++			newBalance: null,
++			error: balErr.message,
++		};
++	}
++
++	const created = await createCustomerBooking({
++		...input,
++		paymentCompleted: true,
++		paymentType: "wallet",
++	});
++	if (!created.bookingId) {
++		await supabase.from("wallet_transaction").insert({
++			id: crypto.randomUUID(),
++			amount: String(amount),
++			createdDate: new Date().toISOString(),
++			paymentType: "wallet",
++			transactionId: holdRef,
++			userId: input.customerId,
++			isCredit: true,
++			type: "customer",
++			note: "Booking wallet hold refund",
++		});
++		await supabase
++			.from("customer")
++			.update({ wallet_amount: String(balance) })
++			.eq("id", input.customerId);
++		return {
++			ok: false,
++			bookingId: null,
++			newBalance: balance,
++			error: created.error ?? "Failed to create booking",
++		};
++	}
++	await supabase
++		.from("wallet_transaction")
++		.update({
++			transactionId: created.bookingId,
++			note: "Service fee paid via wallet",
++		})
++		.eq("transactionId", holdRef)
++		.eq("isCredit", false);
++	return {
++		ok: true,
++		bookingId: created.bookingId,
++		newBalance,
++		error: null,
++	};
++}
++
+ export async function createCustomerBooking(
+ 	input: CreateBookingInput,
+ ): Promise<{ bookingId: string | null; error: string | null }> {
+diff --git a/services/payments/createBookingFromInitialPayment.ts b/services/payments/createBookingFromInitialPayment.ts
+new file mode 100644
+index 0000000..5a7ffa5
+--- /dev/null
++++ b/services/payments/createBookingFromInitialPayment.ts
+@@ -0,0 +1,147 @@
++import type { SupabaseClient } from "@supabase/supabase-js";
++
++import type { BookingCheckoutDraft } from "@/lib/booking-checkout-draft";
++import {
++	isRecurringPricingType,
++	stampRecurringPeriod,
++} from "@/lib/recurring";
++
++/**
++ * After gateway verify succeeds: create a paid Booking once per tx_ref.
++ * Idempotent via wallet_transaction.transactionId = tx_ref.
++ */
++export async function createBookingFromInitialPayment(params: {
++	admin: SupabaseClient;
++	txRef: string;
++	gateway: "telebirr" | "chapa";
++	draft: BookingCheckoutDraft;
++	authUserId: string;
++	paidAmount: number;
++}): Promise<{ ok: boolean; bookingId: string | null; error: string | null }> {
++	const { admin, txRef, gateway, draft, authUserId, paidAmount } = params;
++
++	const { data: existingTx } = await admin
++		.from("wallet_transaction")
++		.select("id, note")
++		.eq("transactionId", txRef)
++		.eq("type", "customer")
++		.eq("isCredit", false)
++		.maybeSingle();
++
++	if (existingTx) {
++		const note = String(
++			(existingTx as { note?: string }).note ?? "",
++		);
++		const m = /booking:([0-9a-f-]{36})/i.exec(note);
++		if (m?.[1]) {
++			return { ok: true, bookingId: m[1], error: null };
++		}
++		return {
++			ok: false,
++			bookingId: null,
++			error: "Payment reference already used",
++		};
++	}
++
++	if (draft.customerId !== authUserId) {
++		const { data: customer } = await admin
++			.from("customer")
++			.select("id, user_id")
++			.eq("id", draft.customerId)
++			.maybeSingle();
++		const custUserId = String(
++			(customer as { user_id?: string } | null)?.user_id ?? "",
++		).trim();
++		if (custUserId !== authUserId && draft.customerId !== authUserId) {
++			return { ok: false, bookingId: null, error: "Forbidden" };
++		}
++	}
++
++	const bookingId = crypto.randomUUID();
++	const otp = String(Math.floor(100000 + Math.random() * 900000));
++	const now = new Date().toISOString();
++	const lineGross = draft.price * draft.quantity;
++	const discount = Number(draft.discount ?? 0) || 0;
++	const subTotal =
++		draft.subTotal != null
++			? Number(draft.subTotal)
++			: Math.max(0, lineGross - discount);
++	const totalAmount =
++		Number.isFinite(paidAmount) && paidAmount > 0
++			? paidAmount
++			: draft.totalAmount != null
++				? Number(draft.totalAmount)
++				: subTotal;
++	const isPostJob = Boolean(draft.postJob);
++
++	const payload: Record<string, unknown> = {
++		id: bookingId,
++		customer_id: draft.customerId,
++		provider_id: draft.providerId,
++		service_id: isPostJob ? null : draft.serviceId,
++		firstName: draft.firstName,
++		lastName: draft.lastName,
++		phoneNumber: draft.phoneNumber ?? "",
++		bookingDate: draft.bookingDate,
++		startTime: draft.startTime,
++		status: "pending",
++		quantity: draft.quantity,
++		subTotal,
++		totalAmount,
++		paymentType: draft.paymentType?.trim() || gateway,
++		paymentCompleted: true,
++		description: draft.description?.trim() || "",
++		otp,
++		bookingAddress: {
++			address: draft.address,
++			...(draft.location
++				? { latitude: draft.location.lat, longitude: draft.location.lng }
++				: {}),
++		},
++		createdAt: now,
++		providerMySelf: false,
++		postJob: isPostJob,
++		postJobPayment: isPostJob,
++	};
++	if (draft.serviceDetails?.length) {
++		payload.serviceDetails = draft.serviceDetails;
++	}
++	if (draft.coupon) payload.coupon = draft.coupon;
++	if (discount > 0) payload.discount = String(discount);
++
++	if (isRecurringPricingType(draft.pricingType)) {
++		const period = stampRecurringPeriod({
++			billingInterval: draft.billingInterval,
++			billingIntervalCount: draft.billingIntervalCount,
++		});
++		payload.currentPeriodStart = period.currentPeriodStart;
++		payload.currentPeriodEnd = period.currentPeriodEnd;
++		payload.nextCycleDue = period.nextCycleDue;
++	}
++
++	const { error: insertErr } = await admin
++		.from("booked_service")
++		.insert(payload);
++	if (insertErr) {
++		return { ok: false, bookingId: null, error: insertErr.message };
++	}
++
++	const note = `booking:${bookingId} Service fee paid via ${gateway === "chapa" ? "Chapa" : "Telebirr"}`;
++	const { error: txErr } = await admin.from("wallet_transaction").insert({
++		id: crypto.randomUUID(),
++		userId: draft.customerId,
++		amount: totalAmount.toFixed(2),
++		createdDate: now,
++		paymentType: gateway,
++		transactionId: txRef,
++		isCredit: false,
++		type: "customer",
++		note,
++	});
++	if (txErr) {
++		await admin.from("booked_service").delete().eq("id", bookingId);
++		return { ok: false, bookingId: null, error: txErr.message };
++	}
++
++	return { ok: true, bookingId, error: null };
++}
+diff --git a/services/payments/telebirrServer.ts b/services/payments/telebirrServer.ts
+index 4a4a742..0251cd5 100644
+--- a/services/payments/telebirrServer.ts
++++ b/services/payments/telebirrServer.ts
+@@ -69,7 +69,7 @@ export async function creditWalletTopUp(params: {
+ 	return { ok: true, error: null };
+ }
+ 
+-async function verifyTelebirrPaid(params: {
++export async function verifyTelebirrPaid(params: {
+ 	admin: SupabaseClient;
+ 	txRef: string;
+ 	fallbackAmount: string;
+diff --git a/tests/unit/booking-checkout-draft.test.ts b/tests/unit/booking-checkout-draft.test.ts
+new file mode 100644
+index 0000000..c2ebeb7
+--- /dev/null
++++ b/tests/unit/booking-checkout-draft.test.ts
+@@ -0,0 +1,27 @@
++import { describe, expect, it } from "vitest";
++import { isBookingCheckoutDraft } from "@/lib/booking-checkout-draft";
++
++describe("isBookingCheckoutDraft", () => {
++	it("accepts a full draft", () => {
++		expect(
++			isBookingCheckoutDraft({
++				customerId: "c1",
++				providerId: "p1",
++				serviceId: "s1",
++				firstName: "A",
++				lastName: "B",
++				phoneNumber: "09",
++				bookingDate: "2026-01-01",
++				startTime: "2026-01-01T10:00:00",
++				address: "Addis",
++				quantity: 1,
++				price: 100,
++			}),
++		).toBe(true);
++	});
++
++	it("rejects incomplete payload", () => {
++		expect(isBookingCheckoutDraft({ customerId: "c1" })).toBe(false);
++		expect(isBookingCheckoutDraft(null)).toBe(false);
++	});
++});
+-- 
+2.51.0
+

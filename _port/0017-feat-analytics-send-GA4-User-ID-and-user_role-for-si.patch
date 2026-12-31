@@ -1,0 +1,96 @@
+From ec38f8bfe952fadf7cc088531d9f20adfa81983a Mon Sep 17 00:00:00 2001
+From: Ketema Girma <ketemagirma15@gmail.com>
+Date: Sun, 6 Dec 2026 16:15:10 +0300
+Subject: [PATCH 17/35] feat(analytics): send GA4 User-ID and user_role for
+ signed-in users
+
+Ties GA4 hits to the Supabase user id so a person is counted once across
+the website and the mobile app, which sends the same id. Cleared on
+sign-out; retries briefly if gtag.js hasn't loaded when the session is
+restored.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ lib/analytics.ts        | 32 +++++++++++++++++++++++++++++++-
+ store/ReduxProvider.tsx |  8 ++++++++
+ 2 files changed, 39 insertions(+), 1 deletion(-)
+
+diff --git a/lib/analytics.ts b/lib/analytics.ts
+index 74ed753..1e6bf95 100644
+--- a/lib/analytics.ts
++++ b/lib/analytics.ts
+@@ -5,7 +5,10 @@ type GtagParams = Record<string, string | number | boolean | undefined>;
+ 
+ declare global {
+ 	interface Window {
+-		gtag?: (command: "event" | "config" | "js", target: string | Date, params?: GtagParams) => void;
++		gtag?: {
++			(command: "event" | "config" | "js", target: string | Date, params?: GtagParams): void;
++			(command: "set", params: Record<string, unknown>): void;
++		};
+ 	}
+ }
+ 
+@@ -15,6 +18,33 @@ export function trackEvent(name: string, params: GtagParams = {}) {
+ 	window.gtag("event", name, params);
+ }
+ 
++/**
++ * Ties later GA4 hits to the signed-in account (GA4 User-ID), so one person
++ * is counted once across the website and the mobile app, which sends the same
++ * Supabase user id. Pass `null` on sign-out. The id is an opaque UUID, never
++ * an email or phone number.
++ */
++export function setAnalyticsUser(userId: string | null, role?: "customer" | "provider") {
++	if (typeof window === "undefined" || !GA_MEASUREMENT_ID) return;
++	const call = ++analyticsUserCall;
++	const apply = (attempt: number) => {
++		// A newer sign-in/sign-out superseded this one.
++		if (call !== analyticsUserCall) return;
++		if (!window.gtag) {
++			// gtag.js loads after hydration; the session can be restored first.
++			if (attempt < 20) window.setTimeout(() => apply(attempt + 1), 500);
++			return;
++		}
++		window.gtag("set", {
++			user_id: userId,
++			user_properties: { user_role: userId ? (role ?? null) : null },
++		});
++	};
++	apply(0);
++}
++
++let analyticsUserCall = 0;
++
+ /* ---------------------------------------------------------------- Clarity */
+ 
+ /**
+diff --git a/store/ReduxProvider.tsx b/store/ReduxProvider.tsx
+index 493699c..d5d683e 100644
+--- a/store/ReduxProvider.tsx
++++ b/store/ReduxProvider.tsx
+@@ -3,6 +3,8 @@
+ import { type ReactNode, useEffect } from "react";
+ import { Provider } from "react-redux";
+ 
++import { setAnalyticsUser } from "@/lib/analytics";
++
+ import {
+ 	hydrateAppMode,
+ 	initializeAuthSession,
+@@ -20,6 +22,12 @@ function AuthBootstrap({ children }: { children: ReactNode }) {
+ 		void dispatch(initializeAuthSession());
+ 	}, [dispatch]);
+ 
++	const userId = user?.id ?? null;
++	const role = user?.mode === "service" ? "customer" : "provider";
++	useEffect(() => {
++		setAnalyticsUser(userId, role);
++	}, [userId, role]);
++
+ 	useEffect(() => {
+ 		function onVisible() {
+ 			if (document.visibilityState !== "visible") return;
+-- 
+2.51.0
+
