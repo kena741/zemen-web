@@ -36,6 +36,8 @@ import {
 	formatBookingStatus,
 } from "@/lib/booking-status";
 import { useLocale } from "@/lib/i18n";
+import { isPlatformFeeBooking, platformFeeAmount } from "@/lib/platform-fee";
+import { fetchProviderPhone } from "@/services/customer/providerContactApi";
 import { cn } from "@/lib/utils";
 import {
 	bookingCurrentPeriodEnd,
@@ -151,6 +153,17 @@ export default function CustomerBookingDetailPage() {
 	const [showCancel, setShowCancel] = useState(false);
 	const [cancelReason, setCancelReason] = useState("");
 	const [proofOpen, setProofOpen] = useState(false);
+	const [providerPhone, setProviderPhone] = useState<string | null>(null);
+
+	// Contact details are shown only once the platform fee is paid.
+	const contactProviderId =
+		booking?.paymentCompleted && isPlatformFeeBooking(booking.createdAt)
+			? booking.providerId
+			: null;
+	useEffect(() => {
+		if (!contactProviderId) return;
+		void fetchProviderPhone(contactProviderId).then(setProviderPhone);
+	}, [contactProviderId]);
 
 	useEffect(() => {
 		void fetchRecurringPaymentSettings().then(setRecurringSettings);
@@ -213,18 +226,27 @@ export default function CustomerBookingDetailPage() {
 			Number(
 				booking.extraChargeAmount ?? booking.extraCharge?.extraCharge ?? 0,
 			) || 0;
-		const amount = opts?.remainingBalance
-			? remaining
-			: statusNow === "pending_extra_payment" && extra > 0
-				? extra
-				: Number(booking.totalAmount ?? booking.subTotal ?? 0) || 0;
+		// An accepted custom price pays only the platform fee on the agreed price.
+		const payingFee =
+			!booking.paymentCompleted && isPlatformFeeBooking(booking.createdAt);
+		const amount = payingFee
+			? platformFeeAmount(
+					Number(offer?.offeredPrice ?? booking.subTotal ?? 0) || 0,
+				)
+			: opts?.remainingBalance
+				? remaining
+				: statusNow === "pending_extra_payment" && extra > 0
+					? extra
+					: Number(booking.totalAmount ?? booking.subTotal ?? 0) || 0;
 		if (amount <= 0) {
 			setActionError(t("bookServicePriceRequired"));
 			return;
 		}
 		if (
 			!window.confirm(
-				t("bookingPayWalletConfirm", { amount: formatAmount(amount) }),
+				t(payingFee ? "platformFeeConfirmPay" : "bookingPayWalletConfirm", {
+					amount: formatAmount(amount),
+				}),
 			)
 		) {
 			return;
@@ -426,12 +448,16 @@ export default function CustomerBookingDetailPage() {
 	const isAwaitingOfferApproval =
 		!booking.paymentCompleted && offerStatus === "pending";
 	// Item 10: customer can pay the remaining balance any time after initial payment.
-	const isRemainingBalanceDue = remainingDue > 0 && !booking.nextCycleDue;
+	const feeBooking = isPlatformFeeBooking(booking.createdAt);
+	const feePaid = feeBooking && booking.paymentCompleted;
+	const isRemainingBalanceDue =
+		!feeBooking && remainingDue > 0 && !booking.nextCycleDue;
 	const canCancel =
 		(status === "pending" || status === "accepted") &&
-		!isAwaitingCustomPricePayment;
+		!isAwaitingCustomPricePayment &&
+		!feePaid;
 	const canComplete =
-		(status === "pending_approval" && remainingDue <= 0) ||
+		(status === "pending_approval" && (feeBooking || remainingDue <= 0)) ||
 		status === "pending_extra_payment";
 	const showWalletPay =
 		isAwaitingCustomPricePayment || status === "pending_extra_payment";
@@ -448,7 +474,7 @@ export default function CustomerBookingDetailPage() {
 		isRecurringPricingType(booking.service?.pricingType ?? null) ||
 		booking.nextCycleDue ||
 		Boolean(periodEnd);
-	const showNextCyclePay = isNextCyclePaymentDue({
+	const showNextCyclePay = !feeBooking && isNextCyclePaymentDue({
 		isRecurring,
 		paymentCompleted: booking.paymentCompleted,
 		status: booking.status,
@@ -526,7 +552,9 @@ export default function CustomerBookingDetailPage() {
 		? t("bookingPaymentRefunded")
 		: showRefundPending
 			? t("bookingPaymentRefundPending")
-			: paidLabel;
+			: feePaid
+				? t("platformFeePaid")
+				: paidLabel;
 	const extraAmount =
 		booking.extraChargeAmount ?? booking.extraCharge?.extraCharge ?? null;
 
@@ -750,11 +778,20 @@ export default function CustomerBookingDetailPage() {
 								value={formatAmount(obligationAmount)}
 							/>
 							<MoneyRow
-								label={t("bookingTotalAmount")}
+								label={
+									feePaid ? t("platformFeeLabel") : t("bookingTotalAmount")
+								}
 								value={formatAmount(paidAmount)}
 								strong
 							/>
-							{remainingDue > 0 ? (
+							{feePaid ? (
+								<MoneyRow
+									label={t("platformFeePayProvider")}
+									value={formatAmount(
+										Math.max(0, obligationAmount - paidAmount),
+									)}
+								/>
+							) : remainingDue > 0 ? (
 								<MoneyRow
 									label={t("bookingRemaining")}
 									value={formatAmount(remainingDue)}
@@ -766,7 +803,7 @@ export default function CustomerBookingDetailPage() {
 						<span className="text-muted-foreground">{t("bookingPayment")}: </span>
 						<span className="font-semibold">{paymentLabel}</span>
 					</div>
-					{showRefunded || showRefundPending ? null : (
+					{showRefunded || showRefundPending || feePaid ? null : (
 						<div className="border-t border-border/60 px-3.5 py-3 text-[13px] text-muted-foreground">
 							{t("bookingPercentPaid", { percent: String(paidPct) })}
 						</div>
@@ -877,10 +914,21 @@ export default function CustomerBookingDetailPage() {
 					</Section>
 				) : null}
 
+				{feePaid && !closed ? (
+					<p className="rounded-xl bg-primary/10 px-3.5 py-3 text-[14px] font-medium text-primary">
+						{t("platformFeeContactNotice")}
+					</p>
+				) : null}
+
 				{booking.providerId ? (
 					<PartyCard
 						title={t("bookingAboutProvider")}
 						name={booking.providerName || t("provider")}
+						phone={
+							feePaid && !closed
+								? booking.providerPhone || providerPhone
+								: null
+						}
 						messageHref={
 							booking.paymentCompleted
 								? `/service/inbox/${booking.providerId}`
@@ -1066,7 +1114,7 @@ export default function CustomerBookingDetailPage() {
 				!isAwaitingCustomPricePayment &&
 				!showExtraPay ? (
 					<>
-						{extraAmount ? (
+						{extraAmount && !feeBooking ? (
 							<Button
 								className="w-full"
 								disabled={busy}

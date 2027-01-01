@@ -9,7 +9,7 @@ import { buildPageMetadata } from "@/lib/seo-services";
 
 export const metadata: Metadata = buildPageMetadata({
 	title: "Provider Verification & Customer Protection",
-	description: "How Zemen Service checks providers with Fayda National ID and document review, how payments are held, and what to do if a job goes wrong.",
+	description: "How Zemen Service checks providers with Fayda National ID and document review, how payment works, and what to do if a job goes wrong.",
 	path: "/trust",
 });
 
@@ -31,9 +31,9 @@ const SECTIONS: { title: string; items: string[] }[] = [
 		title: "When you book and pay",
 		items: [
 			"The listing price is shown before you book.",
-			"You pay through the website or app, with Telebirr or your Zemen Service wallet.",
-			"The payment is held in escrow while the job is open.",
-			"If you cancel before work starts, the amount you paid returns to your wallet.",
+			"On the website, you pay a platform service fee of 10% of the listed price, with Telebirr or your Zemen Service wallet.",
+			"You then contact the provider and pay them the rest directly.",
+			"The service fee is not refunded, and a paid booking cannot be cancelled.",
 		],
 	},
 	{
@@ -42,7 +42,7 @@ const SECTIONS: { title: string; items: string[] }[] = [
 			`Call ${SHORT_CODE} or message us on WhatsApp as soon as you can.`,
 			"Explain what was agreed and what happened, and send photos if they help.",
 			"Our support team follows up with you and the provider.",
-			"Keep payments and agreements on the platform so there is a record to check.",
+			"Keep a record of what you agreed with the provider and what you paid them.",
 		],
 	},
 ];

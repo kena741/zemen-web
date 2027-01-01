@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { proxyToBackend } from "@/lib/backend/proxy";
+import { isPlatformFeeBooking } from "@/lib/platform-fee";
 import {
 	getAuthUserFromRequest,
 	getSupabaseAdmin,
@@ -92,7 +93,9 @@ export async function POST(req: Request) {
 		const paid = Math.max(0, asNumber(row.totalAmount));
 		const full = Math.max(0, asNumber(row.subTotal) || paid);
 		// Prepaid leftover must be settled before completion (provider credit = paid).
-		if (status === "pending_approval" && full - paid >= 0.01) {
+		// Platform fee bookings: the balance is paid to the provider directly.
+		const feeBooking = isPlatformFeeBooking(row.createdAt);
+		if (!feeBooking && status === "pending_approval" && full - paid >= 0.01) {
 			return NextResponse.json(
 				{ error: "Pay the remaining balance before completing" },
 				{ status: 400 },
@@ -158,6 +161,11 @@ export async function POST(req: Request) {
 			}
 			return true;
 		};
+
+		// What the customer paid is the platform fee, so there is no payout.
+		if (feeBooking) {
+			return NextResponse.json({ ok: true, netProviderPayout: 0 });
+		}
 
 		const { data: existingRows, error: existingErr } = await admin
 			.from("wallet_transaction")

@@ -18,10 +18,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { RecurringBadge } from "@/components/recurring/recurring-badge";
 import { loginPathForGuest } from "@/lib/guest";
 import { useLocale } from "@/lib/i18n";
-import {
-	effectivePrePaymentPercent,
-	isRecurringPricingType,
-} from "@/lib/recurring";
+import { isRecurringPricingType } from "@/lib/recurring";
 import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/services/bookings/types";
 import { toggleServiceFavorite } from "@/services/catalog/catalogApi";
@@ -85,11 +82,6 @@ export default function ServiceDetailPage() {
 	const image = service?.serviceImage[imgIndex] ?? service?.serviceImage[0];
 	const detailPath = `/service/services/${params.id}`;
 	const isRecurring = isRecurringPricingType(service?.pricingType ?? null);
-	const prePayPercent = effectivePrePaymentPercent({
-		pricingType: service?.pricingType,
-		prePaymentPercent: service?.prePaymentPercent,
-	});
-	const hasPartialPrePayment = !isRecurring && prePayPercent < 100;
 
 	useEffect(() => {
 		if (!params.id) return;
@@ -360,22 +352,17 @@ export default function ServiceDetailPage() {
 									<span>{service.address}</span>
 								</p>
 							) : null}
-							{(isRecurring || hasPartialPrePayment) && (
-								<div className="mt-3 flex flex-wrap gap-2">
-									{isRecurring ? (
-										<RecurringBadge
-											interval={service.billingInterval}
-											count={service.billingIntervalCount}
-										/>
-									) : (
-										<span className="rounded-md bg-[#EFEFEF] px-2.5 py-1 text-[12px] font-semibold text-[#525252]">
-											{t("bookingPayPercentNow", {
-												percent: String(prePayPercent),
-											})}
-										</span>
-									)}
-								</div>
-							)}
+							<div className="mt-3 flex flex-wrap gap-2">
+								{isRecurring ? (
+									<RecurringBadge
+										interval={service.billingInterval}
+										count={service.billingIntervalCount}
+									/>
+								) : null}
+								<span className="rounded-md bg-[#EFEFEF] px-2.5 py-1 text-[12px] font-semibold text-[#525252]">
+									{t("platformFeeLabel")}
+								</span>
+							</div>
 						</section>
 
 						<section>

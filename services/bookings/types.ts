@@ -48,6 +48,7 @@ export interface Booking {
 	phoneNumber: string | null;
 	/** Display names and contact email sent by the backend booking payload. */
 	providerName?: string | null;
+	providerPhone?: string | null;
 	customerName?: string | null;
 	email?: string | null;
 	bookingDate: string | null;
@@ -275,6 +276,7 @@ export function mapBookingRow(row: Record<string, unknown>): Booking {
 		lastName: asString(row.lastName),
 		phoneNumber: asString(row.phoneNumber),
 		providerName: asString(row.providerName ?? row.provider_name),
+		providerPhone: asString(row.providerPhone ?? row.provider_phone),
 		customerName: asString(row.customerName ?? row.customer_name),
 		email: asString(row.email),
 		bookingDate: asString(row.bookingDate),
