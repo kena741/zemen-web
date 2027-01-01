@@ -1,9 +1,5 @@
-import {
-	dueNowAmount,
-	effectivePrePaymentPercent,
-	isRecurringPricingType,
-	remainingAmount,
-} from "@/lib/recurring";
+import { PLATFORM_FEE_PERCENT, platformFeeAmount } from "@/lib/platform-fee";
+import { isRecurringPricingType, remainingAmount } from "@/lib/recurring";
 
 /** Matches mobile ServiceModel.discountAmount (≤100 = %, else fixed per unit). */
 export function serviceDiscountAmount(
@@ -30,7 +26,8 @@ export function serviceDiscountIsPercent(
 }
 
 /**
- * Unit price → optional service discount → coupon → due now (prepay) + remaining.
+ * Unit price → optional service discount → coupon → total.
+ * Due now is the platform fee on the listed price; the rest goes to the provider.
  * Pass skipDiscount for custom/edited prices (matches mobile isPriceEdited).
  */
 export function computeBookingPrice(params: {
@@ -41,6 +38,7 @@ export function computeBookingPrice(params: {
 	skipDiscount?: boolean;
 	couponAmount?: number;
 	pricingType?: string | null;
+	/** Ignored: the platform fee replaces per-service prepayment. */
 	prePayment?: boolean;
 	prePaymentPercent?: number | null;
 	/** Custom offer / bid: no charge now. */
@@ -56,21 +54,12 @@ export function computeBookingPrice(params: {
 	const couponAmount = Math.max(0, params.couponAmount ?? 0);
 	const total = Math.max(0, afterServiceDiscount - couponAmount);
 	const isRecurring = isRecurringPricingType(params.pricingType);
-	const prePayPercent = effectivePrePaymentPercent({
-		pricingType: params.pricingType,
-		prePaymentPercent: params.prePaymentPercent,
-	});
+	const prePayPercent = PLATFORM_FEE_PERCENT;
 	const chargedNow = params.deferPayment
 		? 0
-		: dueNowAmount({
-				total,
-				pricingType: params.pricingType,
-				prePayment: params.prePayment,
-				prePaymentPercent: params.prePaymentPercent,
-			});
+		: platformFeeAmount(unitPrice, quantity);
 	const remaining = remainingAmount(total, chargedNow);
-	const hasPartialPrePayment =
-		!params.deferPayment && !isRecurring && prePayPercent < 100;
+	const hasPartialPrePayment = chargedNow > 0;
 
 	return {
 		subtotal,

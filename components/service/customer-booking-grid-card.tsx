@@ -17,6 +17,7 @@ import {
 	formatBookingStatus,
 } from "@/lib/booking-status";
 import { useLocale } from "@/lib/i18n";
+import { isPlatformFeeBooking } from "@/lib/platform-fee";
 import { cn } from "@/lib/utils";
 import { formatAmount, type Booking } from "@/services/bookings/types";
 
@@ -90,7 +91,9 @@ export function CustomerBookingGridCard({
 					{bookingTitle(booking)}
 				</p>
 				<p className="truncate text-[11px] font-medium text-muted-foreground">
-					{t("bookingPercentPaid", { percent: String(pct) })}
+					{booking.paymentCompleted && isPlatformFeeBooking(booking.createdAt)
+						? t("platformFeePaid")
+						: t("bookingPercentPaid", { percent: String(pct) })}
 				</p>
 				<div className="mt-auto flex items-end justify-between gap-1">
 					<p className="min-w-0 truncate text-[12px] font-semibold tabular-nums text-[#525252]">

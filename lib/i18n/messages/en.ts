@@ -1,5 +1,14 @@
 export const en = {
 	commonLater: "Do it Later",
+	platformFeeLabel: "Platform service fee (10%)",
+	platformFeePayProvider: "Pay directly to provider",
+	platformFeeNotice:
+		"You cannot cancel after paying, and the 10% platform service fee is not refunded. Pay the rest directly to the provider.",
+	platformFeeContactNotice:
+		"Contact your provider to arrange the service and pay them directly.",
+	platformFeePaid: "Platform fee paid",
+	platformFeeConfirmPay:
+		"Pay the {amount} platform service fee from your wallet? It is not refunded and the booking cannot be cancelled.",
 	signIn: "Sign in",
 	signUp: "Sign up",
 	signOut: "Sign out",

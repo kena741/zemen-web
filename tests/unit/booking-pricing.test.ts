@@ -16,7 +16,7 @@ describe("serviceDiscountAmount", () => {
 });
 
 describe("computeBookingPrice", () => {
-	it("applies discount before prepayment percent", () => {
+	it("charges 10% of the listed price, before discount", () => {
 		const price = computeBookingPrice({
 			unitPrice: 1000,
 			quantity: 1,
@@ -26,8 +26,8 @@ describe("computeBookingPrice", () => {
 		});
 		expect(price.serviceDiscount).toBe(100);
 		expect(price.total).toBe(900);
-		expect(price.dueNow).toBe(450);
-		expect(price.remaining).toBe(450);
+		expect(price.dueNow).toBe(100);
+		expect(price.remaining).toBe(800);
 		expect(price.hasPartialPrePayment).toBe(true);
 	});
 

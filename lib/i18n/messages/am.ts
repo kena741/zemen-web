@@ -3,6 +3,15 @@ import type { MessageKey } from "./en";
 export const am: Record<MessageKey, string> = 
 {
 	commonLater: "በኋላ ያስገቡ",
+	platformFeeLabel: "የመድረክ አገልግሎት ክፍያ (10%)",
+	platformFeePayProvider: "በቀጥታ ለአቅራቢው የሚከፈል",
+	platformFeeNotice:
+		"ከከፈሉ በኋላ ቦታ ማስያዙን መሰረዝ አይችሉም፤ የ10% የመድረክ አገልግሎት ክፍያም ተመላሽ አይሆንም። ቀሪውን በቀጥታ ለአቅራቢው ይክፈሉ።",
+	platformFeeContactNotice:
+		"አገልግሎቱን ለማቀናጀት አቅራቢዎን ያግኙ፤ ክፍያውንም በቀጥታ ይክፈሉ።",
+	platformFeePaid: "የመድረክ ክፍያ ተከፍሏል",
+	platformFeeConfirmPay:
+		"የ{amount} የመድረክ አገልግሎት ክፍያ ከዋሌትዎ ይከፈል? ተመላሽ አይሆንም፤ ቦታ ማስያዙም ሊሰረዝ አይችልም።",
 	signIn: "ግባ",
 	signUp: "ተመዝገብ",
 	signOut: "ውጣ",

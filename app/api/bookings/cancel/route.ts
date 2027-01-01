@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { proxyToBackend } from "@/lib/backend/proxy";
+import { isPlatformFeeBooking } from "@/lib/platform-fee";
 import {
 	getAuthUserFromRequest,
 	getSupabaseAdmin,
@@ -78,6 +79,18 @@ export async function POST(request: Request) {
 		const status = String(bookingRow.status ?? "")
 			.trim()
 			.toLowerCase();
+		// Platform fee policy: a paid booking cannot be cancelled. A booking the
+		// provider already rejected can still reach the refund below.
+		if (
+			(status === "pending" || status === "accepted") &&
+			bookingRow.paymentCompleted === true &&
+			isPlatformFeeBooking(bookingRow.createdAt)
+		) {
+			return NextResponse.json(
+				{ error: "This booking cannot be cancelled after payment." },
+				{ status: 409 },
+			);
+		}
 		if (status === "pending" || status === "accepted") {
 			const { data: updated, error: statusError } = await admin
 				.from("booked_service")

@@ -308,7 +308,6 @@ function BookServiceForm() {
 		total,
 		dueNow,
 		remaining,
-		prePayPercent,
 		hasPartialPrePayment,
 		isRecurring,
 	} = computeBookingPrice({
@@ -1115,9 +1114,7 @@ function BookServiceForm() {
 										</div>
 										<div className="mx-3 mb-1 flex items-center justify-between gap-3 rounded-xl bg-primary/10 px-3 py-3 text-[14px]">
 											<span className="font-semibold text-primary">
-												{t("bookingPayPercentNow", {
-													percent: String(prePayPercent),
-												})}
+												{t("platformFeeLabel")}
 											</span>
 											<span className="font-bold tabular-nums text-primary">
 												{formatAmount(dueNow)}
@@ -1125,7 +1122,7 @@ function BookServiceForm() {
 										</div>
 										<div className="flex items-center justify-between gap-3 px-4 py-3 text-[14px]">
 											<span className="text-[#6b6b6b]">
-												{t("bookServiceRemainingAfter")}
+												{t("platformFeePayProvider")}
 											</span>
 											<span className="tabular-nums text-[#6b6b6b]">
 												{formatAmount(remaining)}
@@ -1208,7 +1205,7 @@ function BookServiceForm() {
 						<div className="mt-3 flex gap-2 rounded-lg border border-[#E8A317]/40 bg-[#E8A317]/12 px-2.5 py-2">
 							<ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-[#C47F0A]" />
 							<p className="text-[12px] leading-snug text-[#C47F0A]">
-								{t("bookServiceEscrowNotice")}
+								{t("platformFeeNotice")}
 							</p>
 						</div>
 						<p className="mt-4 text-[15px] font-bold text-[#1a1a1a]">
@@ -1296,9 +1293,7 @@ function BookServiceForm() {
 								<div className="flex items-center justify-between py-1.5 text-[14px]">
 									<span className="font-medium text-[#1a1a1a]">
 										{hasPartialPrePayment
-											? t("bookingPayPercentNow", {
-													percent: String(prePayPercent),
-												})
+											? t("platformFeeLabel")
 											: t("bookServiceServiceAmount")}
 									</span>
 									<span className="font-bold tabular-nums text-[#2e7d32]">
@@ -1308,7 +1303,7 @@ function BookServiceForm() {
 								{remaining > 0 ? (
 									<div className="flex items-center justify-between py-1.5 text-[14px]">
 										<span className="font-medium text-[#1a1a1a]">
-											{t("bookServiceRemainingAfter")}
+											{t("platformFeePayProvider")}
 										</span>
 										<span className="font-bold tabular-nums text-[#2e7d32]">
 											{formatAmount(remaining)}
@@ -1329,9 +1324,7 @@ function BookServiceForm() {
 								<div className="flex items-center justify-between py-1.5 text-[14px]">
 									<span className="font-bold text-[#1a1a1a]">
 										{hasPartialPrePayment
-											? t("bookingPayPercentNow", {
-													percent: String(prePayPercent),
-												})
+											? t("platformFeeLabel")
 											: t("bookServiceTotalAmount")}
 									</span>
 									<span className="font-bold tabular-nums text-[#2e7d32]">

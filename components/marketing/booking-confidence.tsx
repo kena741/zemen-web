@@ -17,9 +17,9 @@ const linkClass =
 
 /**
  * Pricing, payment, cancellation and support at a glance. Each line mirrors the
- * booking flow: listing price shown before booking, Telebirr or wallet payment
- * held in escrow, cancel while pending or accepted with the paid amount
- * refunded to the Zemen wallet.
+ * booking flow: listing price shown before booking, 10% platform service fee
+ * by Telebirr or wallet, the rest paid to the provider, and no cancellation or
+ * fee refund after payment.
  */
 const ITEMS: { icon: LucideIcon; title: string; body: ReactNode }[] = [
 	{
@@ -30,12 +30,12 @@ const ITEMS: { icon: LucideIcon; title: string; body: ReactNode }[] = [
 	{
 		icon: ShieldCheckIcon,
 		title: "Secure Payments",
-		body: `Pay with Telebirr or your ${BRAND_NAME} wallet, held in escrow.`,
+		body: `Pay a 10% service fee with Telebirr or your ${BRAND_NAME} wallet. Pay the rest to your provider.`,
 	},
 	{
 		icon: CalendarCheckIcon,
-		title: "Flexible Booking",
-		body: "Cancel before work starts and get paid amounts back in your wallet.",
+		title: "Confirmed Booking",
+		body: "The service fee is not refunded and paid bookings cannot be cancelled.",
 	},
 	{
 		icon: HeadsetIcon,
