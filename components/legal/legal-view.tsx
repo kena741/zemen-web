@@ -64,32 +64,34 @@ function AnalyticsNotice() {
 	);
 }
 
-/** Refund policy shown under Terms (item 13). */
+/** Booking and refund policy shown under Terms. */
 function RefundPolicyNotice() {
 	return (
 		<section id="refunds" className="prose prose-sm mt-8 max-w-none dark:prose-invert">
-			<h2>Cancellation and refund policy</h2>
+			<h2>Cancellation and refunds</h2>
 			<p>
-				<strong>Customer cancellation.</strong> A customer can cancel a booking while it is
-				pending or accepted. The paid amount is refunded to the customer wallet when the
-				booking is cancelled. The refund is reversed from the platform wallet. The customer
-				can then withdraw the balance to their Telebirr account.
+				<strong>Platform service fee.</strong> When you book a service on the Zemen web
+				app, you pay a platform service fee of 10% of the listed price. This fee is not
+				refundable.
+			</p>
+			<p>
+				<strong>After you pay.</strong> Contact the provider to agree on the work and
+				start the service. You cannot cancel a paid booking, and the platform service fee
+				is not refunded.
+			</p>
+			<p>
+				<strong>Before you pay.</strong> You can cancel a booking that is pending or
+				accepted before you pay, with no charge.
 			</p>
 			<p>
 				<strong>Provider rejection.</strong> If a provider rejects a booking before work
-				starts, the full paid amount is refunded to the customer wallet. The customer can
-				withdraw it to their Telebirr account.
+				starts, the amount you paid is refunded to your Zemen wallet. You can then withdraw
+				the balance to your Telebirr account.
 			</p>
 			<p>
-				<strong>Charges.</strong> No cancellation fee applies to a booking that is still
-				pending or accepted. After the provider starts the work, the customer pays the
-				remaining balance before completion. Extra charges approved by the customer are paid
-				shown before payment.
-			</p>
-			<p>
-				<strong>Processing time.</strong> The refund is recorded in the wallet at once. A
-				withdrawal to Telebirr is processed after review, normally within 1-3 working days.
-				You receive a transaction record in your wallet history.
+				<strong>Processing time.</strong> A wallet refund is added at once. A withdrawal to
+				Telebirr is processed after review, normally within 1-3 working days. You get a
+				transaction record in your wallet history.
 			</p>
 		</section>
 	);
@@ -133,7 +135,9 @@ export function LegalView({
 				/>
 			)}
 			{slug === "privacy" ? <AnalyticsNotice /> : null}
-			{slug === "terms" ? <RefundPolicyNotice /> : null}
+			{slug === "terms" && !/cancellation\s+and\s+refunds/i.test(html) ? (
+				<RefundPolicyNotice />
+			) : null}
 		</div>
 	);
 }

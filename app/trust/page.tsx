@@ -31,7 +31,7 @@ const SECTIONS: { title: string; items: string[] }[] = [
 		title: "When you book and pay",
 		items: [
 			"The listing price is shown before you book.",
-			"On the website, you pay a platform service fee of 10% of the listed price, with Telebirr or your Zemen Service wallet.",
+			"On the website, you pay a platform service fee of 10% of the listed price, with Telebirr.",
 			"You then contact the provider and pay them the rest directly.",
 			"The service fee is not refunded, and a paid booking cannot be cancelled.",
 		],

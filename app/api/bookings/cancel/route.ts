@@ -149,6 +149,10 @@ export async function POST(request: Request) {
 			);
 		}
 
+		// A paid booking keeps payment_completed until the money is back, so the
+		// detail page can show the refund as pending.
+		const wasPaid = bookingRow.paymentCompleted === true;
+
 		const refund = await refundBookingToWallet({
 			admin,
 			bookingId,
@@ -162,11 +166,30 @@ export async function POST(request: Request) {
 			);
 		}
 
+		const moneyMoved = refund.refunded > 0 || refund.alreadyRefunded === true;
+		const refundStatus: "refunded" | "refund_pending" | null = moneyMoved
+			? "refunded"
+			: wasPaid
+				? "refund_pending"
+				: null;
+		// Mark the payment as cancelled only when the money is back, so the
+		// detail page shows pending refunds until then.
+		if (moneyMoved && wasPaid) {
+			const { error: refundStatusError } = await admin
+				.from("booked_service")
+				.update({ payment_status: "payment_cancelled" })
+				.eq("id", bookingId);
+			if (refundStatusError) {
+				console.error("cancel refund status update", refundStatusError);
+			}
+		}
+
 		return NextResponse.json({
 			ok: true,
 			refunded: refund.refunded,
 			newBalance: refund.newBalance,
 			method: refund.method ?? "wallet",
+			refundStatus,
 		});
 	} catch (error) {
 		const message = error instanceof Error ? error.message : "Cancel failed";

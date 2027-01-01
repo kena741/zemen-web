@@ -8,6 +8,7 @@ import {
 	resolveCustomerCancelRefundAmount,
 } from "@/services/customer/bookingRefund";
 import { createServerNotification } from "@/services/notifications/serverNotify";
+import { sendServerSms } from "@/services/sms/smsServer";
 import { adjustWalletBalance } from "@/services/wallet/walletAdjustServer";
 
 function asNumber(value: unknown): number {
@@ -140,7 +141,7 @@ export async function refundBookingToWallet(params: {
 	if (bookingCustomerId) {
 		const { data, error } = await admin
 			.from("customer")
-			.select("id, user_id, wallet_amount")
+			.select("id, user_id, wallet_amount, phone")
 			.or(`id.eq.${bookingCustomerId},user_id.eq.${bookingCustomerId}`)
 			.maybeSingle();
 		if (error) {
@@ -160,17 +161,31 @@ export async function refundBookingToWallet(params: {
 		};
 	}
 
-	const { data: debits, error: debitErr } = await admin
+	// Pay-first bookings are stored under the gateway reference with
+	// `booking:{id}` in the note; later payments under the booking id.
+	const { data: paidRows, error: debitErr } = await admin
 		.from("wallet_transaction")
-		.select("amount, userId")
-		.eq("transactionId", bookingId)
+		.select("amount, userId, transactionId, note")
 		.eq("type", "customer")
-		.eq("isCredit", false);
+		.eq("isCredit", false)
+		.or(`transactionId.eq.${bookingId},note.like.%booking:${bookingId}%`);
 	if (debitErr) {
 		return { ok: false, refunded: 0, newBalance: null, error: debitErr.message };
 	}
 
-	const debitTotal = customerBookingRefundAmount(debits ?? []);
+	const allDebits = (paidRows ?? []).filter(
+		(row) =>
+			row.transactionId === bookingId ||
+			String(row.note ?? "").includes(`booking:${bookingId}`),
+	);
+	// Recurring bookings with later cycle payments keep the earlier rule, so
+	// cancelling does not also refund the first, already used period.
+	const cycleDebits = allDebits.filter((row) => row.transactionId === bookingId);
+	const debits =
+		bookingRow.currentPeriodEnd && cycleDebits.length > 0
+			? cycleDebits
+			: allDebits;
+	const debitTotal = customerBookingRefundAmount(debits);
 	const paymentType = String(bookingRow.paymentType ?? "");
 	let escrowAmount: number | null = null;
 	if (paymentType.toLowerCase().includes("chapa")) {
@@ -213,7 +228,7 @@ export async function refundBookingToWallet(params: {
 	}
 
 	const txUserId = String(
-		debits?.[0]?.userId ?? customerId ?? bookingCustomerId,
+		debits[0]?.userId ?? customerId ?? bookingCustomerId,
 	);
 	const orderShort = bookingId.slice(0, 6);
 	const note = params.note ?? `Order #${orderShort} cancel refund`;
@@ -246,7 +261,9 @@ export async function refundBookingToWallet(params: {
 	}
 
 	let telebirrRefunded = 0;
-	if (paymentType.toLowerCase().includes("telebirr")) {
+	// A booking's payment type shows only the latest payment, so also check for
+	// earlier Telebirr payments when the last one came from the wallet.
+	{
 		const gateway = await refundTelebirrPayments({
 			admin,
 			bookingId,
@@ -254,7 +271,11 @@ export async function refundBookingToWallet(params: {
 			reason: note,
 		});
 		telebirrRefunded = gateway.refunded;
-		if (gateway.error && telebirrRefunded <= 0) {
+		if (
+			gateway.error &&
+			telebirrRefunded <= 0 &&
+			gateway.error !== "No Telebirr payment reference"
+		) {
 			console.warn("Telebirr refund failed; crediting customer wallet", {
 				bookingId,
 				error: gateway.error,
@@ -331,11 +352,17 @@ export async function refundBookingToWallet(params: {
 	}
 
 	const destination =
-		method === "telebirr"
-			? "your Telebirr account"
-			: method === "wallet"
-				? "your Zemen wallet"
-				: "your account";
+		telebirrRefunded > 0 && walletCredit > 0
+			? `your Telebirr account (${telebirrRefunded.toFixed(2)} ETB) and Zemen wallet (${walletCredit.toFixed(2)} ETB)`
+			: method === "telebirr"
+				? "your Telebirr account"
+				: method === "wallet"
+					? "your Zemen wallet"
+					: "your account";
+	await sendServerSms(
+		String(customer.phone ?? ""),
+		`Zemen: Order #${orderShort} refund of ${refunded.toFixed(2)} ETB to ${destination}.`,
+	);
 	await createServerNotification({
 		admin,
 		customerId,
