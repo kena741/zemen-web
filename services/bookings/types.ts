@@ -275,8 +275,21 @@ export function mapBookingRow(row: Record<string, unknown>): Booking {
 		firstName: asString(row.firstName),
 		lastName: asString(row.lastName),
 		phoneNumber: asString(row.phoneNumber),
-		providerName: asString(row.providerName ?? row.provider_name),
-		providerPhone: asString(row.providerPhone ?? row.provider_phone),
+		providerName: asString(
+			row.providerName ??
+				row.provider_name ??
+				(row.provider as Record<string, unknown> | null)?.name ??
+				(row.provider as Record<string, unknown> | null)?.providerName,
+		),
+		providerPhone: asString(
+			row.providerPhone ??
+				row.provider_phone ??
+				row.providerPhoneNumber ??
+				row.provider_phone_number ??
+				(row.provider as Record<string, unknown> | null)?.phoneNumber ??
+				(row.provider as Record<string, unknown> | null)?.phone_number ??
+				(row.provider as Record<string, unknown> | null)?.phone,
+		),
 		customerName: asString(row.customerName ?? row.customer_name),
 		email: asString(row.email),
 		bookingDate: asString(row.bookingDate),

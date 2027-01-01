@@ -47,22 +47,17 @@ import {
 import {
 	calendarDaysUntil,
 	isShortRecurringCycle,
-	isNextCyclePaymentDue,
 	isRecurringPricingType,
 	periodNounKey,
-	type RecurringPaymentSettings,
-	RECURRING_PAYMENT_SETTINGS_DEFAULT,
 } from "@/lib/recurring";
 import { savePaymentPending } from "@/lib/payment-pending";
 import {
 	getTelebirrPayMode,
 	launchTelebirrPayment,
 } from "@/lib/telebirr-client-pay";
-import { fetchRecurringPaymentSettings } from "@/services/config/recurringSettingsApi";
 import {
 	cancelCustomerBooking,
 	completeCustomerBooking,
-	payBookingWithWallet,
 } from "@/services/customer/bookingsApi";
 import {
 	fetchOfferByBookingId,
@@ -145,29 +140,21 @@ export default function CustomerBookingDetailPage() {
 	const [showReview, setShowReview] = useState(false);
 	const [rating, setRating] = useState(5);
 	const [comment, setComment] = useState("");
-	const [recurringSettings, setRecurringSettings] =
-		useState<RecurringPaymentSettings>(RECURRING_PAYMENT_SETTINGS_DEFAULT);
-	const [showNextCycleConfirm, setShowNextCycleConfirm] = useState(false);
-	const [showRemainingPay, setShowRemainingPay] = useState(false);
 	const [showExtraPay, setShowExtraPay] = useState(false);
 	const [showCancel, setShowCancel] = useState(false);
 	const [cancelReason, setCancelReason] = useState("");
 	const [proofOpen, setProofOpen] = useState(false);
 	const [providerPhone, setProviderPhone] = useState<string | null>(null);
 
-	// Contact details are shown only once the platform fee is paid.
-	const contactProviderId =
-		booking?.paymentCompleted && isPlatformFeeBooking(booking.createdAt)
-			? booking.providerId
-			: null;
+	// Contact details show once the booking is paid; a paid booking is treated
+	// as accepted, so the customer gets full access to the provider.
+	const contactProviderId = booking?.paymentCompleted
+		? booking.providerId
+		: null;
 	useEffect(() => {
 		if (!contactProviderId) return;
 		void fetchProviderPhone(contactProviderId).then(setProviderPhone);
 	}, [contactProviderId]);
-
-	useEffect(() => {
-		void fetchRecurringPaymentSettings().then(setRecurringSettings);
-	}, []);
 
 	useEffect(() => {
 		if (!booking?.id) return;
@@ -217,104 +204,6 @@ export default function CustomerBookingDetailPage() {
 		router.replace("/service/bookings");
 	}
 
-	async function onPayWallet(opts?: { remainingBalance?: boolean }) {
-		if (!booking || !user?.id || busy) return;
-		const statusNow = (booking.status || "").toLowerCase();
-		const amounts = bookingAmountsFromRow(booking);
-		const remaining = remainingServiceBalance(amounts);
-		const extra =
-			Number(
-				booking.extraChargeAmount ?? booking.extraCharge?.extraCharge ?? 0,
-			) || 0;
-		// An accepted custom price pays only the platform fee on the agreed price.
-		const payingFee =
-			!booking.paymentCompleted && isPlatformFeeBooking(booking.createdAt);
-		const amount = payingFee
-			? platformFeeAmount(
-					Number(offer?.offeredPrice ?? booking.subTotal ?? 0) || 0,
-				)
-			: opts?.remainingBalance
-				? remaining
-				: statusNow === "pending_extra_payment" && extra > 0
-					? extra
-					: Number(booking.totalAmount ?? booking.subTotal ?? 0) || 0;
-		if (amount <= 0) {
-			setActionError(t("bookServicePriceRequired"));
-			return;
-		}
-		if (
-			!window.confirm(
-				t(payingFee ? "platformFeeConfirmPay" : "bookingPayWalletConfirm", {
-					amount: formatAmount(amount),
-				}),
-			)
-		) {
-			return;
-		}
-		setBusy(true);
-		setActionError(null);
-		const res = await payBookingWithWallet({
-			bookingId: booking.id,
-			customerId: user.customer?.id ?? user.id,
-			amount,
-			extraPayment: !opts?.remainingBalance && statusNow === "pending_extra_payment",
-			remainingBalance: opts?.remainingBalance === true,
-			fullObligation: opts?.remainingBalance
-				? customerObligationAmount(amounts)
-				: undefined,
-		});
-		setBusy(false);
-		if (!res.ok) {
-			setActionError(res.error);
-			return;
-		}
-		if (res.newBalance != null && user.customer) {
-			dispatch(
-				patchAuthUser({
-					customer: {
-						...user.customer,
-						walletAmount: String(res.newBalance),
-					},
-				}),
-			);
-		}
-		dispatch(invalidateBookings());
-		refresh();
-	}
-
-	async function onPayNextCycleWallet() {
-		if (!booking || !user?.id || busy) return;
-		const amount = Number(booking.subTotal ?? booking.totalAmount ?? 0) || 0;
-		setBusy(true);
-		setActionError(null);
-		const res = await payBookingWithWallet({
-			bookingId: booking.id,
-			customerId: user.customer?.id ?? user.id,
-			amount,
-			nextCycle: true,
-			billingInterval: booking.service?.billingInterval ?? undefined,
-			billingIntervalCount: booking.service?.billingIntervalCount ?? undefined,
-		});
-		setBusy(false);
-		setShowNextCycleConfirm(false);
-		if (!res.ok) {
-			setActionError(res.error);
-			return;
-		}
-		if (res.newBalance != null && user.customer) {
-			dispatch(
-				patchAuthUser({
-					customer: {
-						...user.customer,
-						walletAmount: String(res.newBalance),
-					},
-				}),
-			);
-		}
-		dispatch(invalidateBookings());
-		refresh();
-	}
-
 	async function onPayGateway(opts?: {
 		amount: number;
 		nextCycle?: boolean;
@@ -343,8 +232,6 @@ export default function CustomerBookingDetailPage() {
 			billingIntervalCount: booking.service?.billingIntervalCount ?? undefined,
 		});
 		setBusy(true);
-		setShowNextCycleConfirm(false);
-		setShowRemainingPay(false);
 		setShowExtraPay(false);
 		const res = await fetch("/api/pay/telebirr", {
 			method: "POST",
@@ -397,11 +284,6 @@ export default function CustomerBookingDetailPage() {
 		}
 	}
 
-	async function onPayNextCycleGateway() {
-		const amount = Number(booking?.subTotal ?? booking?.totalAmount ?? 0) || 0;
-		await onPayGateway({ amount, nextCycle: true });
-	}
-
 	async function onReview() {
 		if (!booking?.serviceId || !user?.id || busy) return;
 		setBusy(true);
@@ -437,7 +319,13 @@ export default function CustomerBookingDetailPage() {
 		);
 	}
 
-	const status = (booking.status || "").toLowerCase();
+	const rawStatus = (booking.status || "").toLowerCase();
+	// A paid booking is considered accepted; drop the "pending" label.
+	const status =
+		booking.paymentCompleted &&
+		(rawStatus === "pending" || rawStatus === "")
+			? "accepted"
+			: rawStatus;
 	const offerStatus = (offer?.status ?? "").toLowerCase();
 	const paymentAmounts = bookingAmountsFromRow(booking);
 	const remainingDue = remainingServiceBalance(paymentAmounts);
@@ -450,17 +338,11 @@ export default function CustomerBookingDetailPage() {
 	// Item 10: customer can pay the remaining balance any time after initial payment.
 	const feeBooking = isPlatformFeeBooking(booking.createdAt);
 	const feePaid = feeBooking && booking.paymentCompleted;
-	const isRemainingBalanceDue =
-		!feeBooking && remainingDue > 0 && !booking.nextCycleDue;
-	const canCancel =
-		(status === "pending" || status === "accepted") &&
-		!isAwaitingCustomPricePayment &&
-		!feePaid;
+	const isRemainingBalanceDue = false;
+	const canCancel = false;
 	const canComplete =
 		(status === "pending_approval" && (feeBooking || remainingDue <= 0)) ||
 		status === "pending_extra_payment";
-	const showWalletPay =
-		isAwaitingCustomPricePayment || status === "pending_extra_payment";
 	const canReview = status === "completed" && !hasReview && booking.serviceId;
 	// A cancel or reject closes the booking. payment_status stays
 	// payment_completed until the money is back, then becomes payment_cancelled.
@@ -474,15 +356,10 @@ export default function CustomerBookingDetailPage() {
 		isRecurringPricingType(booking.service?.pricingType ?? null) ||
 		booking.nextCycleDue ||
 		Boolean(periodEnd);
-	const showNextCyclePay = !feeBooking && isNextCyclePaymentDue({
-		isRecurring,
-		paymentCompleted: booking.paymentCompleted,
-		status: booking.status,
-		nextCycleDue: booking.nextCycleDue,
-		currentPeriodEnd: periodEnd,
-		paymentWindowDays: recurringSettings.paymentWindowDays,
-		billingInterval: booking.service?.billingInterval,
-	});
+	// Web app only supports the platform (initial) payment; later-cycle,
+	// remaining-balance, extra-charge, cancel and withdrawal flows are not
+	// supported on web.
+	const showNextCyclePay = false;
 	const daysLeft = calendarDaysUntil(periodEnd);
 	const cycleLabel = isShortRecurringCycle(booking.service?.billingInterval)
 		? null
@@ -492,8 +369,6 @@ export default function CustomerBookingDetailPage() {
 				? t("bookingCycleEnded")
 				: t("bookingDaysLeft", { days: String(daysLeft) });
 	const periodNoun = t(periodNounKey(booking.service?.billingInterval));
-	const nextCycleAmount =
-		Number(booking.subTotal ?? booking.totalAmount ?? 0) || 0;
 	const address =
 		booking.bookingAddress?.address ||
 		booking.bookingAddress?.locality ||
@@ -563,7 +438,6 @@ export default function CustomerBookingDetailPage() {
 		isAwaitingCustomPricePayment ||
 		isRemainingBalanceDue ||
 		canComplete ||
-		showWalletPay ||
 		canReview ||
 		canCancel;
 
@@ -925,7 +799,7 @@ export default function CustomerBookingDetailPage() {
 						title={t("bookingAboutProvider")}
 						name={booking.providerName || t("provider")}
 						phone={
-							feePaid && !closed
+							booking.paymentCompleted && !closed
 								? booking.providerPhone || providerPhone
 								: null
 						}
@@ -944,39 +818,7 @@ export default function CustomerBookingDetailPage() {
 					</p>
 				) : null}
 
-				{showNextCyclePay && showNextCycleConfirm ? (
-					<div className="space-y-2 rounded-xl bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
-						<p className="text-sm font-medium">{t("bookingConfirmPayTitle")}</p>
-						<p className="text-xs text-muted-foreground">
-							{formatAmount(nextCycleAmount)}
-						</p>
-						<div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-							<Button
-								className="flex-1"
-								disabled={busy}
-								onClick={() => void onPayNextCycleWallet()}
-							>
-								{busy ? t("bookingPaying") : t("bookingPayWithWallet")}
-							</Button>
-							<Button
-								variant="outline"
-								className="flex-1"
-								disabled={busy}
-								onClick={() => void onPayNextCycleGateway()}
-							>
-								{busy ? t("bookingStarting") : t("bookingPayWithTelebirr")}
-							</Button>
-						</div>
-						<Button
-							variant="ghost"
-							className="w-full"
-							disabled={busy}
-							onClick={() => setShowNextCycleConfirm(false)}
-						>
-							{t("commonCancel")}
-						</Button>
-					</div>
-				) : null}
+				
 
 				{canReview && showReview ? (
 					<div className="space-y-2 rounded-xl bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
@@ -1045,84 +887,34 @@ export default function CustomerBookingDetailPage() {
 			</div>
 
 			<div className="sticky bottom-0 -mx-4 mt-auto space-y-2 border-t border-border/60 bg-background/95 px-4 py-3 backdrop-blur-sm md:-mx-6 md:px-6">
-				{showNextCyclePay && !showNextCycleConfirm ? (
-					<Button
-						className="w-full"
-						disabled={busy}
-						onClick={() => setShowNextCycleConfirm(true)}
-					>
-						{t("bookingPayNow")} · {formatAmount(nextCycleAmount)}
-					</Button>
-				) : null}
+				
 
 				{isAwaitingCustomPricePayment ? (
-					<Button className="w-full" disabled={busy} onClick={() => void onPayWallet()}>
-						{busy ? t("bookingPaying") : t("bookingPayNow")}
-					</Button>
-				) : null}
-
-				{isRemainingBalanceDue &&
-				!showNextCyclePay &&
-				!isAwaitingCustomPricePayment &&
-				!showRemainingPay ? (
 					<Button
 						className="w-full"
 						disabled={busy}
-						onClick={() => setShowRemainingPay(true)}
+						onClick={() =>
+							void onPayGateway({
+								amount: feeBooking
+									? platformFeeAmount(
+											Number(offer?.offeredPrice ?? booking.subTotal ?? 0) || 0,
+									  )
+									: Number(booking.totalAmount ?? booking.subTotal ?? 0) || 0,
+							})
+						}
 					>
-						{t("bookingPayRemaining", { amount: formatAmount(remainingDue) })}
+						{busy ? t("bookingStarting") : t("bookingPayWithTelebirr")}
 					</Button>
 				) : null}
 
-				{showRemainingPay && isRemainingBalanceDue ? (
-					<div className="space-y-2 rounded-xl bg-white p-3 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
-						<p className="text-sm font-medium">
-							{t("bookingPayRemaining", { amount: formatAmount(remainingDue) })}
-						</p>
-						<Button
-							className="w-full"
-							disabled={busy}
-							onClick={() => void onPayWallet({ remainingBalance: true })}
-						>
-							{busy ? t("bookingPaying") : t("bookingPayWithWallet")}
-						</Button>
-						<Button
-							variant="outline"
-							className="w-full"
-							disabled={busy}
-							onClick={() =>
-								void onPayGateway({
-									amount: remainingDue,
-									remainingBalance: true,
-								})
-							}
-						>
-							{busy ? t("bookingStarting") : t("bookingPayWithTelebirr")}
-						</Button>
-						<Button
-							variant="ghost"
-							className="w-full"
-							disabled={busy}
-							onClick={() => setShowRemainingPay(false)}
-						>
-							{t("commonCancel")}
-						</Button>
-					</div>
-				) : null}
+				
+
+				
 
 				{status === "pending_extra_payment" &&
 				!isAwaitingCustomPricePayment &&
 				!showExtraPay ? (
 					<>
-						{extraAmount && !feeBooking ? (
-							<Button
-								className="w-full"
-								disabled={busy}
-								onClick={() => setShowExtraPay(true)}
-							>
-								{t("bookingPayExtra", { amount: formatAmount(extraAmount) })}
-							</Button>
-						) : null}
 						<Button
 							variant="outline"
 							className="w-full"
@@ -1134,44 +926,7 @@ export default function CustomerBookingDetailPage() {
 					</>
 				) : null}
 
-				{showExtraPay &&
-				status === "pending_extra_payment" &&
-				extraAmount != null &&
-				Number(extraAmount) > 0 ? (
-					<div className="space-y-2 rounded-xl bg-white p-3 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
-						<p className="text-sm font-medium">
-							{t("bookingPayExtra", { amount: formatAmount(extraAmount) })}
-						</p>
-						<Button
-							className="w-full"
-							disabled={busy}
-							onClick={() => void onPayWallet()}
-						>
-							{busy ? t("bookingPaying") : t("bookingPayWithWallet")}
-						</Button>
-						<Button
-							variant="outline"
-							className="w-full"
-							disabled={busy}
-							onClick={() =>
-								void onPayGateway({
-									amount: Number(extraAmount) || 0,
-									extraPayment: true,
-								})
-							}
-						>
-							{busy ? t("bookingStarting") : t("bookingPayWithTelebirr")}
-						</Button>
-						<Button
-							variant="ghost"
-							className="w-full"
-							disabled={busy}
-							onClick={() => setShowExtraPay(false)}
-						>
-							{t("commonCancel")}
-						</Button>
-					</div>
-				) : null}
+				
 
 				{status === "pending_approval" ? (
 					<>
@@ -1206,21 +961,7 @@ export default function CustomerBookingDetailPage() {
 					</Button>
 				) : null}
 
-				{canCancel && !showCancel && !showNextCyclePay && !isAwaitingCustomPricePayment ? (
-					<Button
-						variant="outline"
-						className={cn(
-							"w-full",
-							booking.paymentCompleted
-								? "border-primary/40 bg-primary text-primary-foreground hover:bg-primary/90"
-								: "border-destructive/30 text-destructive hover:bg-destructive/5",
-						)}
-						disabled={busy}
-						onClick={() => setShowCancel(true)}
-					>
-						{t("bookingCancel")}
-					</Button>
-				) : null}
+				
 
 				{!primaryActions ? (
 					<div

@@ -287,7 +287,7 @@ export async function createCustomerBooking(
 		phoneNumber: input.phoneNumber,
 		bookingDate: input.bookingDate,
 		startTime: input.startTime,
-		status: "pending",
+		status: input.paymentCompleted ? "accepted" : "pending",
 		quantity: input.quantity,
 		subTotal,
 		totalAmount,
@@ -453,6 +453,7 @@ export async function payBookingWithWallet(params: {
 		const bookUpdate: Record<string, unknown> = {
 			paymentCompleted: true,
 			paymentType: "wallet",
+			status: "accepted",
 		};
 		if (params.extraPayment) {
 			bookUpdate.status = "pending_approval";

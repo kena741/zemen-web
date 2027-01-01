@@ -295,6 +295,33 @@ export async function requestCustomerWithdrawal(params: {
 	if (!phone) {
 		return { ok: false, error: "Enter your Telebirr phone number" };
 	}
+	if (isBackendMode()) {
+		try {
+			const holder = params.holderName.trim();
+			const note = params.note?.trim();
+			await apiFetch("/wallet/withdrawals", {
+				method: "POST",
+				auth: true,
+				body: {
+					amount: params.amount,
+					paymentMethodId: null,
+					note: [
+						`Telebirr payout to ${phone}`,
+						holder,
+						note,
+					]
+						.filter(Boolean)
+						.join(" · "),
+				},
+			});
+			return { ok: true, error: null };
+		} catch (e) {
+			return {
+				ok: false,
+				error: e instanceof Error ? e.message : "Withdrawal failed",
+			};
+		}
+	}
 	const supabase = getSupabase();
 	const { data: customer, error: balErr } = await supabase
 		.from("customer")

@@ -30,7 +30,7 @@ const ITEMS: { icon: LucideIcon; title: string; body: ReactNode }[] = [
 	{
 		icon: ShieldCheckIcon,
 		title: "Secure Payments",
-		body: `Pay a 10% service fee with Telebirr or your ${BRAND_NAME} wallet. Pay the rest to your provider.`,
+		body: `Pay a 10% service fee with Telebirr. Pay the rest to your provider.`,
 	},
 	{
 		icon: CalendarCheckIcon,
